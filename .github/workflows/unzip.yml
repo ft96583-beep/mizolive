@@ -6,7 +6,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  workflows: write
 jobs:
   extract:
     runs-on: ubuntu-latest
@@ -25,12 +24,15 @@ jobs:
               break
             fi
           done
+          echo "===== BUILD-APK.YML BEGIN ====="
+          cat .github/workflows/build-apk.yml
+          echo "===== BUILD-APK.YML END ====="
+          mv .github/workflows/build-apk.yml /tmp/build-apk.yml
           rm -f paklive22-v1.2-fixed.zip
           rm -rf __MACOSX
           rm -f android/local.properties .flutter-plugins-dependencies
           rm -rf android/build android/.kotlin
           find . -name '*.iml' -delete
-          rm -f .github/workflows/unzip.yml
           ls -la
           git config user.name "ft96583-beep"
           git config user.email "ft96583-beep@users.noreply.github.com"
