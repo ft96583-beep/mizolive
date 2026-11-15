@@ -19,9 +19,8 @@ jobs:
           for d in */; do
             if [ -f "${d}pubspec.yaml" ]; then
               echo "Project found in top-level folder: $d"
-              shopt -s dotglob
-              mv "${d}"* .
-              rmdir "$d"
+              cp -a "${d}." .
+              rm -rf "$d"
               break
             fi
           done
