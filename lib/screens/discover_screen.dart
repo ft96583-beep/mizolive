@@ -220,7 +220,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
                           child: Row(
                             children: [
-                              const Icon(Icons.search_rounded, size: 21, color: AppColors.textMuted),
+                              Icon(Icons.search_rounded, size: 21, color: AppColors.textMuted),
                               const SizedBox(width: 10),
                               Expanded(child: Text('Search hosts, shows…', style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
                             ],
@@ -294,7 +294,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                           fit: StackFit.expand,
                                           children: [
                                             if (!post.isVideo)
-                                              Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: const Icon(Icons.broken_image_outlined, color: AppColors.textMuted)))
+                                              Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted)))
                                             else
                                               Container(
                                                 color: AppColors.bgDeep,
