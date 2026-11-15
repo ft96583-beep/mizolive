@@ -150,9 +150,9 @@ void main() {
     await tester.tap(createBtn);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
-    expect(find.text('Enter your code'), findsOneWidget);
+    expect(find.text("Let's verify your email"), findsOneWidget);
     final otpField = find.descendant(of: find.byType(OtpScreen), matching: find.byType(TextField));
-    await tester.enterText(otpField, '123456');
+    await tester.enterText(otpField, '1234');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 1200));
     await tester.pump(const Duration(milliseconds: 500));
