@@ -5,16 +5,34 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/common.dart';
 
-/// OTP verification with dedicated box animations:
-///  • each box pops (scale bounce) and tints emerald as it fills,
-///  • a soft caret ring pulses on the active box,
-///  • a wrong/incomplete attempt shakes the row,
-///  • on success all boxes flash emerald and an animated check
-///    draws in before entering the app.
+/// Email OTP verification — TikTok style (video @learnwithhassan313,
+/// "Animated OTP Verification using Reactjs CSS").
+///  • Dark screen, 4 filled rounded boxes (NOT 6), centred.
+///  • Focused box: red/orange glowing border + red caret.
+///  • Auto-advance; the 4th digit AUTO-VERIFIES — there is NO
+///    Verify/Submit button anywhere on this screen.
+///  • No timer / countdown. Resend is a plain text link:
+///    "Didn't receive the code? Resend".
+///  • Success flips the screen green: "Email Verified!", big green
+///    circled check, the 4 boxes become green checkmarks, the
+///    padlock unlocks.
+///  • Email (not mobile) — the code goes to the email the user
+///    registered with, shown masked on screen.
+///  • Animations: digit pop, focus glow sliding box to box,
+///    illustration float/pulse, success check scale-in, shake +
+///    red boxes on a wrong code.
+///  • Backspace empties the previous box, paste fills all 4 boxes
+///    (single hidden field captures the input; the boxes are UI).
+///  • Video issues #27/#28 kept fixed: the hidden field is fully
+///    Offstage (1x1, every border disabled, no cursor — nothing of
+///    it can ever paint a stray line), and [_refocus] unfocuses
+///    first then focuses on the next frame + TextInput.show so the
+///    keyboard reliably reopens after being dismissed.
 /// Verification goes through ApiService.verifyOtp. Per the
 /// client's testing rule, while the backend is not connected any
-/// COMPLETE 6-digit code is accepted (review mode); once the
-/// backend address is configured, the server verifies the code.
+/// COMPLETE 4-digit code is accepted (review mode — labelled on
+/// screen); once the backend address is configured, the server
+/// verifies the code.
 class OtpScreen extends StatefulWidget {
   final String target;
   final VoidCallback onVerified;
@@ -25,50 +43,59 @@ class OtpScreen extends StatefulWidget {
 }
 
 class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
+  // TikTok video palette (dark card, orange/red focus, green success).
+  static const Color _bg = Color(0xFF0B0B0F);
+  static const Color _card = Color(0xFF141419);
+  static const Color _boxFill = Color(0xFF1E1E26);
+  static const Color _boxBorder = Color(0xFF2C2C38);
+  static const Color _ink = Color(0xFFFFFFFF);
+  static const Color _muted = Color(0xFF9C9CA8);
+  static const Color _focus = Color(0xFFFF5A1F); // red/orange glow border
+  static const Color _focusSoft = Color(0xFFFF7A1A);
+  static const Color _lock = Color(0xFFFFA62B); // orange padlock / dots
+  static const Color _ok = Color(0xFF22E07A); // video's success green
+  static const Color _bad = Color(0xFFFF4D4D);
+
+  static const int _codeLength = 4;
+
   final _controller = TextEditingController();
   final _focus = FocusNode();
   late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
   late final AnimationController _success = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+  late final AnimationController _float = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat(reverse: true);
   bool _verifying = false;
+  bool _resending = false;
   bool _done = false;
   String? _error;
-  int _resendIn = 30;
-  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _startResendTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
-  }
-
-  void _startResendTimer() {
-    _timer?.cancel();
-    setState(() => _resendIn = 30);
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      if (_resendIn <= 1) {
-        t.cancel();
-        setState(() => _resendIn = 0);
-      } else {
-        setState(() => _resendIn--);
-      }
-    });
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
     _controller.dispose();
     _focus.dispose();
     _shake.dispose();
     _success.dispose();
     _pulse.dispose();
+    _float.dispose();
     super.dispose();
   }
 
   String get _code => _controller.text;
+
+  /// Masks the email for display: t***@example.com — the user sees
+  /// where the code went without the full address on screen.
+  String get _maskedEmail {
+    final email = widget.target;
+    final at = email.indexOf('@');
+    if (at <= 0) return email;
+    return '${email[0]}***${email.substring(at)}';
+  }
 
   /// Re-opens the keyboard reliably (video issue #28): after the
   /// keyboard is dismissed once, a plain requestFocus() can be a
@@ -84,12 +111,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
     });
   }
 
+  /// Auto-verify: called once the 4th digit lands. There is no
+  /// Verify button on this screen by design (TikTok video).
   Future<void> _verify() async {
-    if (_code.length < 6) {
-      _shake.forward(from: 0);
-      setState(() => _error = 'Please enter the complete 6-digit code.');
-      return;
-    }
+    if (_code.length < _codeLength || _verifying || _done) return;
     setState(() {
       _verifying = true;
       _error = null;
@@ -117,14 +142,19 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
     setState(() => _error = r.message);
   }
 
+  /// Resend has NO countdown (TikTok video: the link is always
+  /// visible). A tap in flight is ignored so double-taps cannot
+  /// spam requests; the server rate-limits once the backend is live.
   Future<void> _resend() async {
+    if (_resending || _done) return;
+    setState(() => _resending = true);
     final r = await ApiService.requestOtp(widget.target);
     if (!mounted) return;
+    setState(() => _resending = false);
     if (r.isSuccess) {
       showAppSnack(context, 'A new code was sent to ${widget.target}');
       _controller.clear();
-      setState(() {});
-      _startResendTimer();
+      setState(() => _error = null);
       _refocus();
     } else {
       showAppSnack(context, r.message);
@@ -134,172 +164,259 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: AppBar(leading: IconButton(icon: Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop())),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FadeSlideIn(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Icon medallion with a soft pulsing ring.
-                  AnimatedBuilder(
-                    animation: _pulse,
-                    builder: (context, child) {
-                      final t = _pulse.value;
-                      return SizedBox(
-                        width: 74,
-                        height: 74,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              width: 58 + t * 14,
-                              height: 58 + t * 14,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppColors.primary.withValues(alpha: 0.35 * (1 - t) + 0.08), width: 2),
-                              ),
-                            ),
-                            child!,
-                          ],
-                        ),
-                      );
-                    },
-                    child: Container(
-                      width: 58,
-                      height: 58,
-                      decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(19)),
-                      child: const Icon(Icons.mark_email_read_outlined, size: 29, color: AppColors.primary),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text('Enter your code', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
-                  const SizedBox(height: 7),
-                  Text('We sent a 6-digit code to ${widget.target}.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 30),
-            // Hidden field captures input; the boxes are the UI.
-            // (Video issue #27: the old zero-height field painted a
-            // stray line above the boxes — it is now fully
-            // offstage, 1×1, with every border disabled and no
-            // cursor, so nothing of it can ever paint.)
-            Offstage(
-              child: Opacity(
-                opacity: 0,
-                child: SizedBox(
-                  width: 1,
-                  height: 1,
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                    showCursor: false,
-                    enableInteractiveSelection: false,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (v) {
-                      setState(() => _error = null);
-                      if (v.length == 6 && !_verifying && !_done) {
-                        Future<void>.delayed(const Duration(milliseconds: 260), () {
-                          if (mounted && _code.length == 6) _verify();
-                        });
-                      }
-                    },
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      counterText: '',
-                    ),
-                  ),
+      backgroundColor: _bg,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 10, 24, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, color: _ink),
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
               ),
-            ),
-            FadeSlideIn(
-              index: 1,
-              child: AnimatedBuilder(
-                animation: _shake,
-                builder: (context, child) {
-                  final dx = _shake.isAnimating ? (1 - _shake.value) * 10 * ((_shake.value * 8).truncate().isEven ? 1 : -1) : 0.0;
-                  return Transform.translate(offset: Offset(dx, 0), child: child);
-                },
-                child: GestureDetector(
-                  // Opaque: a tap anywhere on the row — including
-                  // the gaps between boxes — must reopen the
-                  // keyboard (video issue #28).
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _refocus,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(6, _box),
-                  ),
+              const SizedBox(height: 6),
+              // Miniature phone illustration (video): envelope on the
+              // left, shield on the right, phone with padlock + dots
+              // in the middle. Floats gently; the padlock unlocks
+              // and the phone outline turns green on success.
+              FadeSlideIn(child: _illustration()),
+              const SizedBox(height: 26),
+              FadeSlideIn(
+                index: 1,
+                child: AnimatedSwitcher(
+                  duration: AppMotion.med,
+                  child: _done
+                      ? Text('Email Verified!', key: const ValueKey('title-done'), style: ts(26, FontWeight.w900, _ok), textAlign: TextAlign.center)
+                      : Text("Let's verify your email", key: const ValueKey('title-form'), style: ts(26, FontWeight.w900, _ink), textAlign: TextAlign.center),
                 ),
               ),
-            ),
-            if (_error != null) ...[
+              const SizedBox(height: 10),
+              FadeSlideIn(
+                index: 2,
+                child: AnimatedSwitcher(
+                  duration: AppMotion.med,
+                  child: _done
+                      ? Text('Your email has been verified', key: const ValueKey('sub-done'), style: ts(14, FontWeight.w500, _muted, height: 1.5), textAlign: TextAlign.center)
+                      : Text("We've sent a 4-digit code to your email.\nIt'll auto-verify once entered.", key: const ValueKey('sub-form'), style: ts(14, FontWeight.w500, _muted, height: 1.5), textAlign: TextAlign.center),
+                ),
+              ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(Icons.error_outline, size: 15, color: AppColors.rose),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(_error!, style: ts(12.5, FontWeight.w600, AppColors.rose))),
-                ],
+              // The email the code went to (masked).
+              FadeSlideIn(
+                index: 3,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(999), border: Border.all(color: _boxBorder)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.mail_outline_rounded, size: 15, color: _lock),
+                      const SizedBox(width: 7),
+                      Text(_maskedEmail, style: ts(13, FontWeight.w700, _ink)),
+                    ],
+                  ),
+                ),
               ),
-            ],
-            const SizedBox(height: 26),
-            FadeSlideIn(
-              index: 2,
-              child: AnimatedSwitcher(
+              if (!ApiConfig.isConfigured) ...[
+                const SizedBox(height: 10),
+                Text('Demo: any 4-digit code works until the backend is connected.', style: ts(11, FontWeight.w500, _muted), textAlign: TextAlign.center),
+              ],
+              const SizedBox(height: 30),
+              // Big green check, scale-in on success (video).
+              AnimatedSwitcher(
                 duration: AppMotion.med,
                 child: _done
-                    ? Row(
-                        key: const ValueKey('done'),
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          ScaleTransition(
-                            scale: CurvedAnimation(parent: _success, curve: Curves.elasticOut),
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppColors.primaryGradient),
-                              child: const Icon(Icons.check, size: 18, color: Colors.white),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text('Verified — welcome to Pak Live', style: ts(14, FontWeight.w800, AppColors.primaryText)),
-                        ],
+                    ? ScaleTransition(
+                        key: const ValueKey('big-check'),
+                        scale: CurvedAnimation(parent: _success, curve: Curves.elasticOut),
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: _ok),
+                          child: const Icon(Icons.check_rounded, size: 36, color: Colors.white),
+                        ),
                       )
-                    : GradientButton(
-                        key: const ValueKey('verify'),
-                        label: 'Verify & continue',
-                        loading: _verifying,
-                        onTap: _verifying ? null : _verify,
-                      ),
+                    : const SizedBox(key: ValueKey('no-check'), height: 0),
               ),
-            ),
-            const SizedBox(height: 18),
-            FadeSlideIn(
-              index: 3,
-              child: Center(
-                child: _resendIn > 0
-                    ? Text('Resend code in ${_resendIn}s', style: ts(13, FontWeight.w600, AppColors.textMuted))
-                    : GestureDetector(
-                        onTap: _resend,
-                        child: Text('Resend code', style: ts(13.5, FontWeight.w900, AppColors.primary)),
+              if (_done) const SizedBox(height: 22),
+              // Hidden field captures input; the boxes are the UI.
+              // (Video issue #27: the old zero-height field painted
+              // a stray line above the boxes — it is now fully
+              // offstage, 1x1, with every border disabled and no
+              // cursor, so nothing of it can ever paint.)
+              Offstage(
+                child: Opacity(
+                  opacity: 0,
+                  child: SizedBox(
+                    width: 1,
+                    height: 1,
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(_codeLength)],
+                      showCursor: false,
+                      enableInteractiveSelection: false,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onChanged: (v) {
+                        // Backspace empties the previous box, paste
+                        // fills all boxes at once — both come through
+                        // this single field (digits-only, max 4).
+                        setState(() => _error = null);
+                        if (v.length == _codeLength && !_verifying && !_done) {
+                          Future<void>.delayed(const Duration(milliseconds: 260), () {
+                            if (mounted && _code.length == _codeLength) _verify();
+                          });
+                        }
+                      },
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        counterText: '',
                       ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+              FadeSlideIn(
+                index: 4,
+                child: AnimatedBuilder(
+                  animation: _shake,
+                  builder: (context, child) {
+                    final dx = _shake.isAnimating ? (1 - _shake.value) * 10 * ((_shake.value * 8).truncate().isEven ? 1 : -1) : 0.0;
+                    return Transform.translate(offset: Offset(dx, 0), child: child);
+                  },
+                  child: GestureDetector(
+                    // Opaque: a tap anywhere on the row — including
+                    // the gaps between boxes — must reopen the
+                    // keyboard (video issue #28).
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _refocus,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (int i = 0; i < _codeLength; i++) ...[
+                          if (i > 0) const SizedBox(width: 12),
+                          _box(i),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline, size: 15, color: _bad),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(_error!, style: ts(12.5, FontWeight.w600, _bad))),
+                  ],
+                ),
+              ],
+              if (_verifying) ...[
+                const SizedBox(height: 20),
+                const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _focus)),
+              ],
+              const SizedBox(height: 30),
+              // Resend — plain text link, NO timer/countdown (video).
+              FadeSlideIn(
+                index: 5,
+                child: GestureDetector(
+                  onTap: _resend,
+                  child: RichText(
+                    textAlign: TextAlign.center,
+                    text: TextSpan(
+                      style: ts(13.5, FontWeight.w500, _muted),
+                      children: [
+                        const TextSpan(text: "Didn't receive the code? "),
+                        TextSpan(text: _resending ? 'Sending…' : 'Resend', style: ts(13.5, FontWeight.w900, _ink)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  /// Miniature phone illustration from the video: envelope (left),
+  /// phone with padlock + 4 dots + Verify/Verified pill (centre),
+  /// shield outline (right). Floats up/down gently; on success the
+  /// phone outline and padlock turn green and the pill reads
+  /// "Verified".
+  Widget _illustration() {
+    return AnimatedBuilder(
+      animation: _float,
+      builder: (context, child) {
+        return Transform.translate(offset: Offset(0, -3 + _float.value * 6), child: child);
+      },
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Icon(Icons.mail_outline_rounded, size: 26, color: Color(0xFFFF6B5E)),
+          const SizedBox(width: 18),
+          AnimatedBuilder(
+            animation: _pulse,
+            builder: (context, _) {
+              return Container(
+                width: 78,
+                height: 128,
+                decoration: BoxDecoration(
+                  color: _card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: _done ? _ok : _boxBorder, width: 2),
+                  boxShadow: [
+                    BoxShadow(color: (_done ? _ok : _focus).withValues(alpha: 0.18 + _pulse.value * 0.12), blurRadius: 18, spreadRadius: 1),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(_done ? Icons.lock_open_rounded : Icons.lock_rounded, size: 26, color: _done ? _ok : _lock),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(
+                        _codeLength,
+                        (i) => Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: _done ? _ok : _lock),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: _done ? _ok : _lock,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(_done ? 'Verified' : 'Verify', style: ts(10.5, FontWeight.w900, _bg)),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 18),
+          const Icon(Icons.shield_outlined, size: 26, color: Color(0xFF38BDF8)),
+        ],
       ),
     );
   }
@@ -325,32 +442,52 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
       child: AnimatedBuilder(
         animation: _pulse,
         builder: (context, _) {
-          final ringAlpha = active ? 0.35 + _pulse.value * 0.4 : 0.0;
+          // Focus glow "slides" box to box: the active box carries
+          // the red/orange border + glow, AnimatedContainer eases
+          // the change as the active index moves.
+          final borderColor = _done
+              ? _ok
+              : _error != null
+                  ? _bad
+                  : filled
+                      ? _boxBorder
+                      : active
+                          ? _focus
+                          : _boxBorder;
+          final glow = active
+              ? [
+                  BoxShadow(color: _focus.withValues(alpha: 0.45 + _pulse.value * 0.25), blurRadius: 14, spreadRadius: 1),
+                  BoxShadow(color: _focusSoft.withValues(alpha: 0.20), blurRadius: 26, spreadRadius: 2),
+                ]
+              : _done
+                  ? [BoxShadow(color: _ok.withValues(alpha: 0.25), blurRadius: 12, spreadRadius: 1)]
+                  : null;
           return AnimatedScale(
+            // Digit pop: the box scales up briefly as it fills.
             scale: filled ? 1.06 : 1.0,
             duration: AppMotion.fast,
             curve: Curves.easeOutBack,
             child: AnimatedContainer(
               duration: AppMotion.fast,
-              width: 50,
-              height: 60,
+              width: 56,
+              height: 64,
               decoration: BoxDecoration(
-                color: _done ? AppColors.primarySoft : (filled ? AppColors.primarySoft : AppColors.surface),
+                color: _boxFill,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _done || filled ? AppColors.primary : (active ? AppColors.primary.withValues(alpha: ringAlpha + 0.45) : AppColors.border),
-                  width: filled || active || _done ? 1.8 : 1,
-                ),
-                boxShadow: filled || _done ? AppShadows.card : null,
+                border: Border.all(color: borderColor, width: (active || _done || _error != null) ? 2 : 1),
+                boxShadow: glow,
               ),
               alignment: Alignment.center,
               child: AnimatedSwitcher(
                 duration: AppMotion.fast,
-                child: filled
-                    ? Text(digit, key: ValueKey('d$i-$digit'), style: ts(23, FontWeight.w900, AppColors.primaryText))
-                    : (active
-                        ? Container(key: ValueKey('caret$i'), width: 2.5, height: 26, decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.55 + _pulse.value * 0.45), borderRadius: BorderRadius.circular(2)))
-                        : const SizedBox(key: ValueKey('empty'), width: 2.5, height: 26)),
+                transitionBuilder: (child, animation) => ScaleTransition(scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack), child: child),
+                child: _done
+                    ? const Icon(Icons.check_rounded, key: ValueKey('ok'), size: 26, color: _ok)
+                    : filled
+                        ? Text(digit, key: ValueKey('d$i-$digit'), style: ts(24, FontWeight.w900, _ink))
+                        : (active
+                            ? Container(key: ValueKey('caret$i'), width: 2.5, height: 26, decoration: BoxDecoration(color: _focus.withValues(alpha: 0.55 + _pulse.value * 0.45), borderRadius: BorderRadius.circular(2)))
+                            : const SizedBox(key: ValueKey('empty'), width: 2.5, height: 26)),
               ),
             ),
           );
