@@ -31,7 +31,7 @@ class ApiConfig {
   static const String apiKey = '';
 
   /// Client ka testing usool: jab tak backend connect nahi,
-  /// OTP screen koi bhi mukammal 6-digit code qabool karti hai
+  /// OTP screen koi bhi mukammal 4-digit code qabool karti hai
   /// taake client har flow review kar sake. Backend connect
   /// hote hi (baseUrl set) verification hamesha server se hoti
   /// hai. Agar is se pehle sakhti chahiye to isay false kar dein —
@@ -146,9 +146,9 @@ class ApiService {
   static Future<ApiResult<bool>> verifyOtp(String target, String code) async {
     if (!ApiConfig.isConfigured) {
       if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-in service is not available yet.');
-      // Client testing rule: any COMPLETE code is accepted in
-      // review mode only. Incomplete codes never pass.
-      return code.length == 6 ? ApiResult.success(true) : ApiResult.error('Please enter the complete 6-digit code.');
+      // Client testing rule: any COMPLETE 4-digit code is accepted
+      // in review mode only. Incomplete codes never pass.
+      return code.length == 4 ? ApiResult.success(true) : ApiResult.error('Please enter the complete 4-digit code.');
     }
     final r = await _request('POST', '/auth/verify-otp', body: {'target': target, 'code': code});
     if (!r.isSuccess) return ApiResult.error(r.message);
