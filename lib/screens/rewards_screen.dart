@@ -170,7 +170,7 @@ class RewardsScreen extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.rule_outlined, size: 18, color: AppColors.primaryText),
+                          Icon(Icons.rule_outlined, size: 18, color: AppColors.primaryText),
                           const SizedBox(width: 8),
                           Text('Reward terms', style: ts(13.5, FontWeight.w800, AppColors.textPrimary)),
                         ],
