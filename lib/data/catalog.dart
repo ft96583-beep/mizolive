@@ -1,0 +1,309 @@
+import 'package:flutter/material.dart';
+
+/// Data layer for the Pak Live frontend.
+///
+/// Content collections (hosts, live rooms, chats, notifications,
+/// transactions) start EMPTY — they are populated from the backend
+/// API (see services/api_service.dart) and every screen renders a
+/// professional empty state until real content arrives.
+///
+/// What lives here permanently is the app's own catalogue data:
+/// the gift catalogue, coin packages and browse categories. Those
+/// are product configuration, not sample content.
+
+class Host {
+  final String id;
+  final String name;
+  final String username;
+  final int level;
+  final int followers;
+  final int seed;
+  final String country;
+  final bool verified;
+  final String tagline;
+  const Host({
+    required this.id,
+    required this.name,
+    required this.username,
+    required this.level,
+    required this.followers,
+    required this.seed,
+    required this.country,
+    required this.tagline,
+    this.verified = false,
+  });
+  String get initials {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  /// Backend shape: GET /users/:id, nested inside rooms/threads.
+  factory Host.fromJson(Map<String, dynamic> j) => Host(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? 'Host'}',
+        username: '${j['username'] ?? ''}',
+        level: (j['level'] as num?)?.toInt() ?? 1,
+        followers: (j['followers'] as num?)?.toInt() ?? 0,
+        seed: (j['seed'] as num?)?.toInt() ?? 2,
+        country: '${j['country'] ?? 'PK'}',
+        tagline: '${j['tagline'] ?? ''}',
+        verified: j['verified'] == true,
+      );
+}
+
+class LiveRoom {
+  final String id;
+  final Host host;
+  final String title;
+  final String category;
+  final int viewers;
+  final bool isAudio;
+  final bool isPk;
+  final int seed;
+  const LiveRoom({
+    required this.id,
+    required this.host,
+    required this.title,
+    required this.category,
+    required this.viewers,
+    required this.seed,
+    this.isAudio = false,
+    this.isPk = false,
+  });
+
+  /// Backend shape: GET /rooms/live items.
+  factory LiveRoom.fromJson(Map<String, dynamic> j) => LiveRoom(
+        id: '${j['id'] ?? ''}',
+        host: Host.fromJson((j['host'] as Map?)?.cast<String, dynamic>() ?? const {}),
+        title: '${j['title'] ?? ''}',
+        category: '${j['category'] ?? 'Chat'}',
+        viewers: (j['viewers'] as num?)?.toInt() ?? 0,
+        seed: (j['seed'] as num?)?.toInt() ?? 2,
+        isAudio: j['isAudio'] == true,
+        isPk: j['isPk'] == true,
+      );
+}
+
+class GiftItem {
+  final String id;
+  final String name;
+  final int coins;
+  final IconData icon;
+  final List<Color> colors;
+  final GiftTier tier;
+  const GiftItem({
+    required this.id,
+    required this.name,
+    required this.coins,
+    required this.icon,
+    required this.colors,
+    required this.tier,
+  });
+}
+
+enum GiftTier { classic, grand, luxury }
+
+class ChatMsg {
+  final String user;
+  final String text;
+  final int seed;
+  final int level;
+  final String? giftName;
+  const ChatMsg({required this.user, required this.text, required this.seed, this.level = 3, this.giftName});
+  bool get isGift => giftName != null;
+}
+
+class CoinPackage {
+  final int coins;
+  final int bonus;
+  final int priceRs;
+  final bool popular;
+  const CoinPackage({required this.coins, required this.priceRs, this.bonus = 0, this.popular = false});
+}
+
+class Txn {
+  final String title;
+  final String subtitle;
+  final int amount;
+  final bool isCredit;
+  final bool isDiamond;
+  final String when;
+  const Txn({required this.title, required this.subtitle, required this.amount, required this.isCredit, required this.when, this.isDiamond = false});
+
+  /// Backend shape: GET /wallet/transactions items.
+  factory Txn.fromJson(Map<String, dynamic> j) => Txn(
+        title: '${j['title'] ?? ''}',
+        subtitle: '${j['subtitle'] ?? ''}',
+        amount: (j['amount'] as num?)?.toInt() ?? 0,
+        isCredit: j['isCredit'] == true,
+        isDiamond: j['isDiamond'] == true,
+        when: '${j['when'] ?? ''}',
+      );
+}
+
+class AppNotification {
+  final String title;
+  final String body;
+  final String when;
+  final IconData icon;
+  final Color color;
+  final bool unread;
+  const AppNotification({required this.title, required this.body, required this.when, required this.icon, required this.color, this.unread = false});
+
+  /// Backend shape: GET /notifications items. `kind` selects the icon.
+  factory AppNotification.fromJson(Map<String, dynamic> j) {
+    final kind = '${j['kind'] ?? 'info'}';
+    final (icon, color) = switch (kind) {
+      'live' => (Icons.live_tv, const Color(0xFF00B34D)),
+      'gift' => (Icons.card_giftcard, const Color(0xFFF5B301)),
+      'follow' => (Icons.person_add_alt_1, const Color(0xFF0B7A5C)),
+      'wallet' => (Icons.account_balance_wallet, const Color(0xFF0284C7)),
+      'vip' => (Icons.workspace_premium, const Color(0xFF9A6200)),
+      _ => (Icons.notifications, const Color(0xFF0D9488)),
+    };
+    return AppNotification(
+      title: '${j['title'] ?? ''}',
+      body: '${j['body'] ?? ''}',
+      when: '${j['when'] ?? ''}',
+      icon: icon,
+      color: color,
+      unread: j['unread'] == true,
+    );
+  }
+}
+
+class ChatThread {
+  final Host peer;
+  final String lastMessage;
+  final String when;
+  final int unread;
+  final bool online;
+  const ChatThread({required this.peer, required this.lastMessage, required this.when, this.unread = 0, this.online = false});
+
+  /// Backend shape: GET /chats items.
+  factory ChatThread.fromJson(Map<String, dynamic> j) => ChatThread(
+        peer: Host.fromJson((j['peer'] as Map?)?.cast<String, dynamic>() ?? const {}),
+        lastMessage: '${j['lastMessage'] ?? ''}',
+        when: '${j['when'] ?? ''}',
+        unread: (j['unread'] as num?)?.toInt() ?? 0,
+        online: j['online'] == true,
+      );
+}
+
+/// The official Pak Live Team identity — sender of the pinned
+/// welcome conversation every new account receives.
+const Host teamHost = Host(
+  id: 'paklive-team',
+  name: 'Pak Live Team',
+  username: '@paklive',
+  level: 50,
+  followers: 0,
+  seed: 4,
+  country: 'PK',
+  tagline: 'Official Pak Live announcements',
+  verified: true,
+);
+
+/// The pinned system conversation shown at the top of Chats once
+/// an account's welcome thread has been created.
+const ChatThread welcomeThread = ChatThread(
+  peer: teamHost,
+  lastMessage: 'Welcome to Pak Live! Here is how everything works.',
+  when: 'Welcome',
+  online: true,
+);
+
+/// The welcome conversation itself: a greeting plus plain-language
+/// instructions for the main things a new user can do. Read-only.
+const List<String> welcomeMessages = [
+  'Assalam-o-Alaikum, and welcome to Pak Live! We are happy to have you here. This message explains, in a few short steps, how everything in the app works.',
+  'WATCHING: On the Home tab you will find shows that are live right now. Tap any show to join it, chat with everyone, tap the heart to show love, and send gifts to support your favourite hosts. The Discover tab helps you find new hosts and categories.',
+  'GOING LIVE: Tap the round green button in the middle of the bottom bar. Audio is selected by default, so you can start a voice-only room without any camera. Choose Video when you want to appear on camera — the app will ask for camera and microphone permission first.',
+  'YOUR WALLET: Coins are used to send gifts. Recharge works with JazzCash and EasyPaisa, and coins are added only after your payment is confirmed — the app will always tell you honestly when a service is not connected yet. Hosts earn diamonds from gifts, which can be cashed out from the Wallet tab.',
+  'PREMIUM CLUB: Premium members get golden frames, a profile badge, priority entry and priority support. You can see the plans any time from the Premium Club card on Home or your Profile.',
+  'YOUR PROFILE: Make Pak Live yours — open Profile, tap Edit, add your photo from your gallery, your name and a short bio. Stay kind, follow the community rules, and enjoy the shows!',
+];
+
+class AppData {
+  // ---------- Live content (filled by the backend) ----------
+
+  /// Hosts on the platform. Empty until the backend is connected.
+  static const List<Host> hosts = [];
+
+  /// Live rooms on the platform. Empty until the backend is connected.
+  static const List<LiveRoom> rooms = [];
+
+  /// The signed-in user's conversations. Empty until the backend
+  /// is connected.
+  static const List<ChatThread> threads = [];
+
+  /// The signed-in user's notifications. Empty until the backend
+  /// is connected.
+  static const List<AppNotification> notifications = [];
+
+  /// The signed-in user's wallet history. Real entries are added by
+  /// backend wallet calls; nothing is pre-filled.
+  static const List<Txn> transactions = [];
+
+  // ---------- Product catalogue (app configuration) ----------
+
+  static const List<String> categories = ['Popular', 'Following', 'New', 'Music', 'Chat', 'PK', 'Audio'];
+
+  /// Browse tiles on Discover: (name, icon) pairs.
+  static const List<({String name, IconData icon})> browseCategories = [
+    (name: 'Music', icon: Icons.music_note),
+    (name: 'Chat', icon: Icons.chat_bubble_outline),
+    (name: 'PK Battles', icon: Icons.sports_mma),
+    (name: 'Audio Rooms', icon: Icons.headphones),
+    (name: 'Comedy', icon: Icons.sentiment_very_satisfied),
+    (name: 'Poetry', icon: Icons.auto_stories),
+    (name: 'Gaming', icon: Icons.sports_esports),
+    (name: 'Dance', icon: Icons.nightlife),
+  ];
+
+  static const List<GiftItem> gifts = [
+    GiftItem(id: 'g1', name: 'Rose', coins: 10, icon: Icons.local_florist, colors: [Color(0xFFF43F5E), Color(0xFFFB7185)], tier: GiftTier.classic),
+    GiftItem(id: 'g2', name: 'Heart', coins: 25, icon: Icons.favorite, colors: [Color(0xFFEC4899), Color(0xFFF43F5E)], tier: GiftTier.classic),
+    GiftItem(id: 'g3', name: 'Star', coins: 50, icon: Icons.star, colors: [Color(0xFFF5B301), Color(0xFFFFD34D)], tier: GiftTier.classic),
+    GiftItem(id: 'g4', name: 'Teddy', coins: 99, icon: Icons.smart_toy, colors: [Color(0xFF8D6E63), Color(0xFFBCAAA4)], tier: GiftTier.classic),
+    GiftItem(id: 'g5', name: 'Perfume', coins: 199, icon: Icons.spa, colors: [Color(0xFF06B6D4), Color(0xFF0FA47A)], tier: GiftTier.grand),
+    GiftItem(id: 'g6', name: 'Diamond', coins: 499, icon: Icons.diamond, colors: [Color(0xFF67E8F9), Color(0xFF2563EB)], tier: GiftTier.grand),
+    GiftItem(id: 'g7', name: 'Crown', coins: 999, icon: Icons.workspace_premium, colors: [Color(0xFFF5B301), Color(0xFFF59E0B)], tier: GiftTier.grand),
+    GiftItem(id: 'g8', name: 'Sports Car', coins: 2999, icon: Icons.directions_car, colors: [Color(0xFFF43F5E), Color(0xFFF59E0B)], tier: GiftTier.luxury),
+    GiftItem(id: 'g9', name: 'Rocket', coins: 4999, icon: Icons.rocket_launch, colors: [Color(0xFFF59E0B), Color(0xFFE5484D)], tier: GiftTier.luxury),
+    GiftItem(id: 'g10', name: 'Castle', coins: 9999, icon: Icons.castle, colors: [Color(0xFFEC4899), Color(0xFFF5B301)], tier: GiftTier.luxury),
+    GiftItem(id: 'g11', name: 'Yacht', coins: 7499, icon: Icons.sailing, colors: [Color(0xFF06B6D4), Color(0xFF00B34D)], tier: GiftTier.luxury),
+    GiftItem(id: 'g12', name: 'Lion', coins: 5999, icon: Icons.pets, colors: [Color(0xFFF59E0B), Color(0xFFEF4444)], tier: GiftTier.luxury),
+  ];
+
+  static const List<CoinPackage> coinPackages = [
+    CoinPackage(coins: 100, priceRs: 55),
+    CoinPackage(coins: 500, priceRs: 260),
+    CoinPackage(coins: 1200, bonus: 100, priceRs: 590, popular: true),
+    CoinPackage(coins: 3000, bonus: 400, priceRs: 1450),
+    CoinPackage(coins: 6500, bonus: 1200, priceRs: 2990, popular: true),
+    CoinPackage(coins: 15000, bonus: 3500, priceRs: 6750),
+  ];
+
+  static const List<Map<String, dynamic>> interests = [
+    {'name': 'Music', 'icon': Icons.music_note},
+    {'name': 'Comedy', 'icon': Icons.sentiment_very_satisfied},
+    {'name': 'Poetry', 'icon': Icons.auto_stories},
+    {'name': 'Gaming', 'icon': Icons.sports_esports},
+    {'name': 'Dance', 'icon': Icons.nightlife},
+    {'name': 'Chat', 'icon': Icons.chat_bubble},
+    {'name': 'Sports', 'icon': Icons.sports_cricket},
+    {'name': 'Fashion', 'icon': Icons.checkroom},
+    {'name': 'Food', 'icon': Icons.restaurant},
+    {'name': 'Travel', 'icon': Icons.flight},
+    {'name': 'Tech', 'icon': Icons.devices},
+    {'name': 'Qawwali', 'icon': Icons.library_music},
+  ];
+
+  static String formatCount(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
+    return '$n';
+  }
+}

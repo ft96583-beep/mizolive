@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../theme/app_theme.dart';
+import '../services/api_service.dart';
+import '../services/notification_service.dart';
+import '../widgets/common.dart';
+import 'register_screen.dart';
+import 'legal_screen.dart';
+
+/// Login — deep emerald brand band on top, the sign-in card
+/// overlapping it (new identity), password sign-in and Google.
+/// (Video issues #1–#3: the OTP-code tab, the Phone/Email switch
+/// with the mobile-number field, and Facebook login were removed —
+/// phone verification is not offered yet, and Google is the only
+/// social sign-in.)
+class LoginScreen extends StatefulWidget {
+  final VoidCallback onSignedIn;
+  final VoidCallback onRegistered;
+  const LoginScreen({super.key, required this.onSignedIn, required this.onRegistered});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  bool _showPw = false;
+  bool _sending = false;
+  final _id = TextEditingController();
+  final _pw = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _id.dispose();
+    _pw.dispose();
+    super.dispose();
+  }
+
+  /// Clear, specific validation (video issue #31) — the user is
+  /// told exactly what is wrong instead of a generic error.
+  String? _validate() {
+    final id = _id.text.trim();
+    if (id.length < 3) return 'Please enter your username or email.';
+    if (id.contains('@') && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(id)) {
+      return 'That email address does not look right — please check it.';
+    }
+    if (_pw.text.length < 4) return 'Please enter your password (at least 4 characters).';
+    return null;
+  }
+
+  Future<void> _loginPassword() async {
+    final problem = _validate();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final r = await ApiService.loginWithPassword(_id.text, _pw.text);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (r.isUnavailable) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    if (r.isError) {
+      setState(() => _error = r.message);
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    NotificationService.instance.add(
+      title: 'Signed in',
+      body: 'Welcome back to Pak Live.',
+      icon: Icons.login_rounded,
+      color: AppColors.primary,
+    );
+    widget.onSignedIn();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                gradient: AppColors.premiumGradient,
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(34)),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 26, 24, 58),
+                  child: FadeSlideIn(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), boxShadow: AppShadows.card),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(15),
+                                child: Image.asset('assets/logo.png', fit: BoxFit.cover),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text('Pak Live', style: ts(22, FontWeight.w900, Colors.white)),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        Text("Pakistan's stage\nis live.", style: ts(27, FontWeight.w900, Colors.white, height: 1.18)),
+                        const SizedBox(height: 8),
+                        Text("Watch live shows, join audio rooms and meet Pakistan's favourite hosts.", style: ts(13.5, FontWeight.w500, AppColors.onMediaMuted, height: 1.45)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(0, -36),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: FadeSlideIn(
+                  index: 1,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(26), border: Border.all(color: AppColors.border), boxShadow: AppShadows.raised),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Welcome back', style: ts(19, FontWeight.w900, AppColors.textPrimary)),
+                        const SizedBox(height: 4),
+                        Text('Sign in with your password.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: _id,
+                          textInputAction: TextInputAction.next,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: 'Username or email'),
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _pw,
+                          obscureText: !_showPw,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _loginPassword(),
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Your password',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                            labelText: 'Password',
+                            suffixIcon: IconButton(
+                              icon: Icon(_showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
+                              onPressed: () => setState(() => _showPw = !_showPw),
+                            ),
+                          ),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              const Icon(Icons.error_outline, size: 15, color: AppColors.rose),
+                              const SizedBox(width: 6),
+                              Expanded(child: Text(_error!, style: ts(12.5, FontWeight.w600, AppColors.rose))),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        GradientButton(label: 'Login', icon: Icons.login_rounded, loading: _sending, onTap: _sending ? null : _loginPassword),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            const Expanded(child: Divider()),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text('or continue with', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                            ),
+                            const Expanded(child: Divider()),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        _socialButton('Google', Icons.g_mobiledata),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            FadeSlideIn(
+              index: 2,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 26),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(child: Text('New to Pak Live? ', style: ts(13.5, FontWeight.w500, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(onRegistered: widget.onRegistered))),
+                      child: Text('Create account', style: ts(13.5, FontWeight.w900, AppColors.primary)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            FadeSlideIn(
+              index: 3,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 26),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.privacy))),
+                        child: Text('Privacy Policy', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    Text('  •  ', style: ts(12, FontWeight.w700, AppColors.textMuted)),
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.terms))),
+                        child: Text('Terms', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    Text('  •  ', style: ts(12, FontWeight.w700, AppColors.textMuted)),
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.faq))),
+                        child: Text('FAQ', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _socialButton(String label, IconData icon) {
+    return Pressable(
+      onTap: () => showAppSnack(context, '$label sign-in will be available when accounts are connected.'),
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20, color: AppColors.textPrimary),
+            const SizedBox(width: 7),
+            Flexible(child: Text(label, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+      ),
+    );
+  }
+}

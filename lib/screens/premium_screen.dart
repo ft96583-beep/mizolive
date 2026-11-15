@@ -1,0 +1,257 @@
+import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../state/app_state.dart';
+import '../widgets/common.dart';
+import '../widgets/payment_flow.dart';
+
+/// Premium plans (product configuration).
+class _PremiumPlan {
+  final String id;
+  final String name;
+  final int priceRs;
+  final String period;
+  final List<Color> colors;
+  final List<String> perks;
+  const _PremiumPlan({required this.id, required this.name, required this.priceRs, required this.period, required this.colors, required this.perks});
+}
+
+const _plans = [
+  _PremiumPlan(
+    id: 'vip-silver',
+    name: 'Silver',
+    priceRs: 299,
+    period: '/month',
+    colors: [Color(0xFFC7D2DC), Color(0xFF7E8FA0)],
+    perks: ['Silver name frame', 'Premium badge on profile', 'Priority in chat'],
+  ),
+  _PremiumPlan(
+    id: 'vip-gold',
+    name: 'Gold',
+    priceRs: 599,
+    period: '/month',
+    colors: [Color(0xFFFFD34D), Color(0xFFC07F00)],
+    perks: ['Golden name frame & entry banner', 'Premium badge + chat bubble style', 'Priority support', 'Exclusive gift discounts'],
+  ),
+  _PremiumPlan(
+    id: 'vip-diamond',
+    name: 'Diamond',
+    priceRs: 1299,
+    period: '/month',
+    colors: [Color(0xFF67E8F9), Color(0xFF2563EB)],
+    perks: ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line'],
+  ),
+];
+
+/// Premium Club. Subscribing runs the REAL checkout: backend order
+/// → JazzCash/EasyPaisa handoff → server confirmation. Only a
+/// server-confirmed payment activates Premium
+/// (applyServerPremium). While payments are not connected, the
+/// checkout sheet shows the honest unavailable state and nothing
+/// is activated.
+class PremiumScreen extends StatefulWidget {
+  const PremiumScreen({super.key});
+
+  @override
+  State<PremiumScreen> createState() => _PremiumScreenState();
+}
+
+class _PremiumScreenState extends State<PremiumScreen> {
+  int _selected = 1;
+  bool _preparing = false;
+
+  Future<void> _subscribe() async {
+    if (_preparing) return;
+    final plan = _plans[_selected];
+    // Brief preparing animation on the button before the checkout
+    // sheet opens (the sheet itself reports the honest state).
+    setState(() => _preparing = true);
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (!mounted) return;
+    setState(() => _preparing = false);
+    final paid = await showCheckoutSheet(
+      context,
+      kind: 'vip',
+      refId: plan.id,
+      itemTitle: '${plan.name} Premium',
+      amountRs: plan.priceRs,
+    );
+    if (!mounted) return;
+    if (paid) {
+      // The server confirmed payment for exactly this plan order;
+      // only now is Premium applied.
+      AppState.instance.applyServerPremium(plan.name);
+      showAppSnack(context, '${plan.name} Premium is now active on your account.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.instance;
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      appBar: AppBar(
+        title: Text('Premium Club', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
+      ),
+      body: AnimatedBuilder(
+        animation: s,
+        builder: (context, _) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ---- Status hero ----
+                FadeSlideIn(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+                    decoration: BoxDecoration(gradient: AppColors.premiumGradient, borderRadius: BorderRadius.circular(24), boxShadow: AppShadows.raised),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(14)),
+                              child: const Icon(Icons.workspace_premium, size: 26, color: AppColors.premiumInk),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(s.isPremium ? '${s.premiumPlanName} Premium' : 'Not a Premium member yet', style: ts(17.5, FontWeight.w900, Colors.white)),
+                                  Text(s.isPremium ? 'Your premium perks are active' : 'Unlock the premium Pak Live experience', style: ts(12, FontWeight.w500, AppColors.onMediaMuted)),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(color: s.isPremium ? AppColors.pakGreen : Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+                              child: Text(s.isPremium ? 'ACTIVE' : 'INACTIVE', style: ts(10, FontWeight.w900, Colors.white, spacing: 0.7)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 7,
+                          children: [
+                            for (final perk in ['Golden frames', 'Entry banners', 'Premium badge', 'Priority support'])
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.glassBorder)),
+                                child: Text(perk, style: ts(11, FontWeight.w700, Colors.white)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Choose your plan'),
+                const SizedBox(height: 12),
+                for (var i = 0; i < _plans.length; i++) ...[
+                  FadeSlideIn(index: i + 1, child: _planCard(i)),
+                  const SizedBox(height: 12),
+                ],
+                const SizedBox(height: 4),
+                GradientButton(
+                  label: _preparing
+                      ? 'Preparing checkout…'
+                      : (s.isPremium && s.premiumPlanName == _plans[_selected].name ? 'This plan is active' : 'Subscribe • Rs ${_plans[_selected].priceRs}${_plans[_selected].period}'),
+                  icon: Icons.lock_outline,
+                  gradient: AppColors.goldGradient,
+                  darkLabel: true,
+                  loading: _preparing,
+                  onTap: _preparing || (s.isPremium && s.premiumPlanName == _plans[_selected].name) ? null : _subscribe,
+                ),
+                const SizedBox(height: 10),
+                Center(
+                  child: Text('Pay securely with JazzCash or EasyPaisa. Premium activates only after your payment is confirmed.', textAlign: TextAlign.center, style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4)),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _planCard(int i) {
+    final p = _plans[i];
+    final sel = i == _selected;
+    final active = AppState.instance.isPremium && AppState.instance.premiumPlanName == p.name;
+    return Pressable(
+      onTap: () => setState(() => _selected = i),
+      child: AnimatedScale(
+        scale: sel ? 1.015 : 1.0,
+        duration: AppMotion.fast,
+        curve: AppMotion.enter,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: sel ? AppColors.gold : AppColors.border, width: sel ? 1.8 : 1),
+            boxShadow: AppShadows.card,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(gradient: LinearGradient(colors: p.colors), borderRadius: BorderRadius.circular(13)),
+                    child: const Icon(Icons.workspace_premium, size: 22, color: Colors.white),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(p.name, style: ts(15.5, FontWeight.w900, AppColors.textPrimary)),
+                        Text('Rs ${p.priceRs}${p.period}', style: ts(12.5, FontWeight.w700, AppColors.goldText)),
+                      ],
+                    ),
+                  ),
+                  if (active)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(7)),
+                      child: Text('ACTIVE', style: ts(9.5, FontWeight.w900, Colors.white, spacing: 0.6)),
+                    )
+                  else
+                    AnimatedScale(
+                      scale: sel ? 1 : 0.4,
+                      duration: AppMotion.med,
+                      curve: Curves.easeOutBack,
+                      child: Icon(Icons.check_circle, size: 21, color: AppColors.goldText),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (final perk in p.perks)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_rounded, size: 15, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(perk, style: ts(12.5, FontWeight.w600, AppColors.textSecondary))),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

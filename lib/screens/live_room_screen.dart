@@ -1,0 +1,1167 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../theme/app_theme.dart';
+import '../data/catalog.dart';
+import '../state/app_state.dart';
+import '../services/api_service.dart';
+import '../services/notification_service.dart';
+import '../widgets/common.dart';
+import '../widgets/gift_sheet.dart';
+import '../widgets/gift_animation.dart';
+import '../widgets/hearts.dart';
+import '../widgets/local_camera.dart';
+import '../widgets/payment_flow.dart';
+import '../widgets/seat_widgets.dart';
+import '../state/room_controller.dart';
+import 'wallet_screen.dart';
+
+/// Live room (video). Honest by design:
+///  • chat starts EMPTY — the only messages are ones people in
+///    this session actually send (no simulated audience),
+///  • viewers = the room's real count (host rooms start at 0,
+///    no random drift), likes start at 0 and count real taps,
+///  • PK scores start 0 / 0,
+///  • gifts are sent ONLY through the gift API — the celebration
+///    animation plays after the server confirms, never before,
+///  • end-live summary reports the real duration, peak viewers
+///    and likes of THIS session. No diamonds are invented.
+///
+/// Video fixes applied here (VIDEO-ISSUES.md):
+///  #13 guest seats moved from the top row to a side rail,
+///  #14 tap anywhere on the screen to send hearts (heart button
+///      removed), #15 Send button in chat, #16 pin a message,
+///  #17 edit your own message, #18 host cannot gift themselves,
+///  #19 host filters + moderator management, #32 End Live asks
+///      for confirmation first.
+class LiveRoomScreen extends StatefulWidget {
+  final LiveRoom room;
+  final bool hostMode;
+
+  /// Guest-seat state (injectable for tests; a fresh controller is
+  /// created per room otherwise).
+  final RoomGuestController? guests;
+  const LiveRoomScreen({super.key, required this.room, this.hostMode = false, this.guests});
+
+  @override
+  State<LiveRoomScreen> createState() => _LiveRoomScreenState();
+}
+
+/// Beauty-filter tints for the host (same set as Go Live).
+const _roomFilters = [
+  (name: 'Natural', tint: Colors.transparent),
+  (name: 'Warm', tint: Color(0x26FF9E57)),
+  (name: 'Golden', tint: Color(0x33F5B301)),
+  (name: 'Fresh', tint: Color(0x2200B34D)),
+  (name: 'Cool', tint: Color(0x220EA5C6)),
+];
+
+class _LiveRoomScreenState extends State<LiveRoomScreen> {
+  final List<ChatMsg> _chat = [];
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  final _heartsBurst = ValueNotifier<int>(0);
+  Timer? _clock;
+  int _elapsed = 0;
+  int _likes = 0;
+  int _pkLeft = 0;
+  int _pkRight = 0;
+  ChatMsg? _pinnedMsg;
+  int _filterIndex = 0;
+  GiftItem? _animGift;
+  String? _animSender;
+  GiftItem? _comboGift;
+  int _comboCount = 0;
+  Timer? _comboTimer;
+  late final RoomGuestController _guests = widget.guests ?? RoomGuestController(3);
+
+  Host get _host => widget.room.host;
+  bool get _iAmHost => widget.hostMode;
+  int get _viewers => widget.room.viewers;
+
+  /// The signed-in user as a room participant (seat requests).
+  Host get _me {
+    final s = AppState.instance;
+    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ApiService.joinRoom(widget.room.id);
+    if (!_iAmHost) AppState.instance.recordRoomWatched();
+    _guests.addListener(_onGuestsChanged);
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _elapsed++);
+    });
+  }
+
+  void _onGuestsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _guests.removeListener(_onGuestsChanged);
+    _clock?.cancel();
+    _comboTimer?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    _heartsBurst.dispose();
+    super.dispose();
+  }
+
+  // --- Multi-guest seats -------------------------------------------
+
+  Future<void> _requestSeat(int i) async {
+    final r = await ApiService.requestSeat(widget.room.id, i);
+    if (!mounted) return;
+    if (!r.isSuccess) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    if (_guests.requestSeat(i, _me)) {
+      showAppSnack(context, 'Seat requested — the host can bring you on.');
+    }
+  }
+
+  Future<void> _acceptRequest(SeatRequest req) async {
+    final r = await ApiService.acceptSeat(widget.room.id, req.user.id, req.seatIndex);
+    if (!mounted) return;
+    if (!r.isSuccess) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    _guests.accept(req);
+  }
+
+  Future<void> _declineRequest(SeatRequest req) async {
+    await ApiService.declineSeat(widget.room.id, req.user.id, req.seatIndex);
+    if (!mounted) return;
+    _guests.decline(req);
+  }
+
+  void _tapSeat(int i) {
+    final seat = _guests.seatAt(i);
+    if (!seat.isEmpty) {
+      if (_iAmHost) {
+        _guests.clearSeat(i);
+        showAppSnack(context, 'Guest removed from the seat.');
+      } else if (_guests.mySeat == i) {
+        _guests.clearSeat(i);
+        showAppSnack(context, 'You left the seat.');
+      }
+      return;
+    }
+    if (_guests.myRequestedSeat == i) {
+      _guests.cancelMyRequest();
+      showAppSnack(context, 'Request cancelled.');
+      return;
+    }
+    if (_iAmHost) {
+      showAppSnack(context, 'Guest invitations will be available when the service is connected.');
+      return;
+    }
+    _requestSeat(i);
+  }
+
+  String get _elapsedLabel {
+    final m = (_elapsed ~/ 60).toString().padLeft(2, '0');
+    final s = (_elapsed % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  void _scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: AppMotion.med, curve: AppMotion.enter);
+    });
+  }
+
+  void _sendChat() {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    _input.clear();
+    // Dismiss the keyboard but keep the composer usable — the
+    // input keeps focus so the next message is one tap away.
+    setState(() {
+      _chat.add(ChatMsg(user: AppState.instance.userName, text: text, seed: AppState.instance.userSeed, level: AppState.instance.userLevel));
+    });
+    _scrollDown();
+  }
+
+  void _like() {
+    HapticFeedback.lightImpact();
+    setState(() => _likes++);
+    _heartsBurst.value++;
+  }
+
+  // --- Chat message actions: pin / edit / delete (#16, #17) ------
+
+  void _showMessageActions(int index) {
+    final m = _chat[index];
+    final mine = m.user == AppState.instance.userName;
+    final canDelete = mine || _iAmHost;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              _sheetRow(Icons.push_pin_outlined, _pinnedMsg == m ? 'Unpin message' : 'Pin message', () {
+                Navigator.of(sctx).pop();
+                setState(() => _pinnedMsg = _pinnedMsg == m ? null : m);
+              }),
+              if (mine && !m.isGift)
+                _sheetRow(Icons.edit_outlined, 'Edit message', () {
+                  Navigator.of(sctx).pop();
+                  _editMessage(index);
+                }),
+              if (canDelete)
+                _sheetRow(Icons.delete_outline_rounded, 'Delete message', () {
+                  Navigator.of(sctx).pop();
+                  _deleteMessage(index);
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _editMessage(int index) {
+    final m = _chat[index];
+    final controller = TextEditingController(text: m.text);
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('Edit message', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          minLines: 1,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Edit your message…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isEmpty) return;
+              final updated = ChatMsg(user: m.user, text: text, seed: m.seed, level: m.level);
+              setState(() {
+                _chat[index] = updated;
+                if (_pinnedMsg == m) _pinnedMsg = updated;
+              });
+              Navigator.of(dctx).pop();
+            },
+            child: Text('Save', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _deleteMessage(int index) {
+    final m = _chat[index];
+    setState(() {
+      _chat.removeAt(index);
+      if (_pinnedMsg == m) _pinnedMsg = null;
+    });
+  }
+
+  Future<void> _sendGift(GiftItem gift, int qty) async {
+    // Video issue #18: a host cannot send gifts to themselves.
+    if (_iAmHost) {
+      showAppSnack(context, 'Hosts can\'t send gifts to themselves.');
+      return;
+    }
+    final r = await ApiService.sendGift(roomId: widget.room.id, giftId: gift.id, qty: qty);
+    if (!mounted) return;
+    if (r.isUnavailable) {
+      await showServiceUnavailableSheet(
+        context,
+        title: 'Gifting is not live yet',
+        message: 'Gifts will be available as soon as the service is connected. No coins were spent.',
+        summaryLabel: '${gift.name} × $qty',
+        summaryValue: '${gift.coins * qty} coins',
+      );
+      return;
+    }
+    if (r.isError) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    // Server confirmed — now the celebration is real.
+    AppState.instance.recordGiftSent(qty);
+    NotificationService.instance.add(
+      title: 'Gift sent',
+      body: 'You sent ${gift.name} × $qty to ${_host.name}.',
+      icon: Icons.card_giftcard,
+      color: AppColors.goldText,
+    );
+    setState(() {
+      _chat.add(ChatMsg(user: AppState.instance.userName, text: '${gift.name} × $qty', seed: AppState.instance.userSeed, giftName: gift.name));
+      _animGift = gift;
+      _animSender = AppState.instance.userName;
+      if (_comboGift?.id == gift.id) {
+        _comboCount += qty;
+      } else {
+        _comboGift = gift;
+        _comboCount = qty;
+      }
+    });
+    _comboTimer?.cancel();
+    _comboTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _comboCount = 0);
+    });
+    _scrollDown();
+  }
+
+  void _openGiftSheet() {
+    GiftSheet.show(
+      context,
+      onSend: _sendGift,
+      onRecharge: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen())),
+    );
+  }
+
+  Future<void> _endLive() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('End this live?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        content: Text('Your audience will see that the show has ended.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Keep going', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(onPressed: () => Navigator.of(dctx).pop(true), child: Text('End live', style: ts(13.5, FontWeight.w800, AppColors.rose))),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    await ApiService.leaveRoom(widget.room.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.primaryGradient),
+              child: const Icon(Icons.check, size: 20, color: Colors.white),
+            ),
+            const SizedBox(width: 11),
+            Text('Live ended', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _summaryRow(Icons.schedule_rounded, 'Duration', _elapsedLabel),
+            _summaryRow(Icons.visibility_outlined, 'Peak viewers', '$_viewers'),
+            _summaryRow(Icons.favorite_border_rounded, 'Total likes', '$_likes'),
+            const SizedBox(height: 6),
+            Text('Earnings from gifts are calculated by the server and appear in your wallet history.', style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dctx).pop();
+              Navigator.of(context).pop();
+            },
+            child: Text('Done', style: ts(14, FontWeight.w800, AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppColors.primary),
+          const SizedBox(width: 10),
+          Text(label, style: ts(13.5, FontWeight.w600, AppColors.textSecondary)),
+          const Spacer(),
+          Text(value, style: ts(14, FontWeight.w900, AppColors.textPrimary)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: Stack(
+        children: [
+          // Background: tapping anywhere on it sends a heart
+          // (video issue #14 — TikTok style; buttons, chat and
+          // the composer sit above and keep their own taps).
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _like,
+              child: _iAmHost
+                  ? LocalCameraView(fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
+                  : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+            ),
+          ),
+          // Host beauty-filter tint (#19).
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedContainer(duration: AppMotion.med, color: _roomFilters[_filterIndex].tint),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Colors.black.withValues(alpha: 0.42), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.55)],
+                    stops: const [0, 0.22, 0.62, 1],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                _topBar(state),
+                if (widget.room.isPk) _pkBar(),
+                if (_iAmHost && _guests.pendingRequests.isNotEmpty)
+                  SeatRequestBanner(
+                    request: _guests.pendingRequests.first,
+                    onAccept: () => _acceptRequest(_guests.pendingRequests.first),
+                    onDecline: () => _declineRequest(_guests.pendingRequests.first),
+                  ),
+                const Spacer(),
+                if (_pinnedMsg != null) _pinnedPill(),
+                _chatArea(),
+                _composer(),
+              ],
+            ),
+          ),
+          Positioned.fill(child: IgnorePointer(child: HeartsOverlay(burst: _heartsBurst))),
+          if (_comboCount > 1) _comboOverlay(),
+          // Multi-guest side rail (video issue #13): seats live on
+          // the right edge now, with the live like count.
+          _guestRail(),
+          if (_animGift != null)
+            Positioned.fill(
+              child: GiftAnimationOverlay(
+                gift: _animGift!,
+                senderName: _animSender ?? 'You',
+                hostName: _host.name,
+                onDone: () => setState(() => _animGift = null),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _topBar(AppState state) {
+    final following = state.isFollowingHost(_host.id);
+
+    Widget hostPill() => GlassPill(
+          padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_iAmHost) const UserAvatar(size: 30) else AvatarCircle(host: _host, size: 30),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 92),
+                        child: Text(_host.name, style: ts(12.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                      if (_host.verified) ...[const SizedBox(width: 4), const VerifiedTick(size: 13)],
+                    ],
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 92),
+                    child: Text('${AppData.formatCount(_viewers)} watching', style: ts(10.5, FontWeight.w600, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+
+    Widget followBtn() => Pressable(
+          onTap: () {
+            state.toggleFollow(_host.id);
+            ApiService.toggleFollow(_host.id, state.isFollowingHost(_host.id));
+            if (state.isFollowingHost(_host.id)) {
+              NotificationService.instance.add(
+                title: 'Following ${_host.name}',
+                body: 'You will be notified when ${_host.name} goes live.',
+                icon: Icons.person_add_alt_1,
+                color: AppColors.primary,
+              );
+            }
+          },
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            decoration: BoxDecoration(gradient: following ? null : AppColors.liveGradient, color: following ? Colors.black.withValues(alpha: 0.38) : null, borderRadius: BorderRadius.circular(18)),
+            child: Text(following ? 'Following' : 'Follow', style: ts(12, FontWeight.w800, Colors.white)),
+          ),
+        );
+
+    Widget livePill(bool withTimer) => GlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const LiveBadge(fontSize: 9),
+              if (withTimer) ...[
+                const SizedBox(width: 6),
+                Text(_elapsedLabel, style: ts(11, FontWeight.w800, Colors.white)),
+              ],
+            ],
+          ),
+        );
+
+    Widget endOrClose() => _iAmHost
+        ? Pressable(
+            onTap: _endLive,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(color: AppColors.rose, borderRadius: BorderRadius.circular(18)),
+              child: Text('End', style: ts(12, FontWeight.w900, Colors.white)),
+            ),
+          )
+        : Pressable(
+            onTap: () => Navigator.of(context).pop(),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), shape: BoxShape.circle),
+              child: const Icon(Icons.close_rounded, size: 19, color: Colors.white),
+            ),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 430) {
+            // Wide: everything on one row.
+            return Row(
+              children: [
+                hostPill(),
+                const SizedBox(width: 8),
+                if (!_iAmHost) followBtn(),
+                const Spacer(),
+                livePill(true),
+                const SizedBox(width: 8),
+                endOrClose(),
+              ],
+            );
+          }
+          // Compact: identity + close on row one; follow + LIVE
+          // pill on row two (stacked media header, TikTok-style).
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  hostPill(),
+                  const Spacer(),
+                  endOrClose(),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (!_iAmHost) ...[followBtn(), const SizedBox(width: 8)],
+                  livePill(constraints.maxWidth >= 380),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _pkBar() {
+    final total = _pkLeft + _pkRight;
+    final leftShare = total == 0 ? 0.5 : _pkLeft / total;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _pkScore(_host.name.split(' ').first, _pkLeft, AppColors.primary),
+              const SizedBox(width: 8),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(gradient: AppColors.goldGradient, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.6)),
+                child: Center(child: Text('VS', style: ts(11, FontWeight.w900, AppColors.premiumInk))),
+              ),
+              const SizedBox(width: 8),
+              _pkScore('Opponent', _pkRight, AppColors.rose, alignRight: true),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: Container(
+              height: 12,
+              color: Colors.black.withValues(alpha: 0.35),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: AppMotion.slow,
+                    curve: AppMotion.enter,
+                    width: (MediaQuery.of(context).size.width - 28) * leftShare,
+                    decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
+                  ),
+                  Expanded(child: Container(decoration: const BoxDecoration(gradient: AppColors.giftGradient))),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pkScore(String name, int score, Color color, {bool alignRight = false}) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.55))),
+        child: Column(
+          crossAxisAlignment: alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(name, style: ts(11.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(AppData.formatCount(score), style: ts(13, FontWeight.w900, color == AppColors.primary ? AppColors.primaryBright : AppColors.coral)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Multi-guest side rail (video issue #13): the three seats
+  /// moved off the top bar to the right edge, with the live like
+  /// count underneath (the heart button is gone — #14).
+  Widget _guestRail() {
+    return Positioned(
+      right: 12,
+      top: 132,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < _guests.seats.length; i++) ...[
+            GuestSeatTile(
+              seat: _guests.seatAt(i),
+              requestedByMe: _guests.myRequestedSeat == i,
+              isMySeat: _guests.mySeat == i,
+              size: 40,
+              onTap: () => _tapSeat(i),
+            ),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 2),
+          GlassPill(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.favorite, size: 13, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(AppData.formatCount(_likes), style: ts(11, FontWeight.w800, Colors.white)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pinnedPill() {
+    final msg = _pinnedMsg!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 90, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: GlassPill(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.push_pin, size: 13, color: AppColors.goldSoft),
+              const SizedBox(width: 6),
+              Flexible(
+                child: RichText(
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  text: TextSpan(
+                    children: [
+                      TextSpan(text: '${msg.user}: ', style: ts(11.5, FontWeight.w800, AppColors.goldSoft)),
+                      TextSpan(text: msg.text, style: ts(11.5, FontWeight.w600, Colors.white)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Pressable(
+                onTap: () => setState(() => _pinnedMsg = null),
+                child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chatArea() {
+    return Container(
+      height: 168,
+      padding: const EdgeInsets.fromLTRB(14, 8, 88, 4),
+      child: _chat.isEmpty
+          ? Align(
+              alignment: Alignment.bottomLeft,
+              child: GlassPill(
+                child: Text('Be the first to say something', style: ts(12, FontWeight.w700, Colors.white)),
+              ),
+            )
+          : ListView.builder(
+              controller: _scroll,
+              itemCount: _chat.length,
+              itemBuilder: (context, i) {
+                final m = _chat[i];
+                return TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: AppMotion.med,
+                  curve: AppMotion.enter,
+                  builder: (context, t, child) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child)),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: GestureDetector(
+                        onLongPress: () => _showMessageActions(i),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            gradient: m.isGift ? AppColors.giftGradient : null,
+                            color: m.isGift ? null : Colors.black.withValues(alpha: 0.32),
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: RichText(
+                            text: TextSpan(
+                              children: [
+                                TextSpan(text: '${m.user}  ', style: ts(11.5, FontWeight.w800, m.isGift ? Colors.white : AppColors.goldSoft)),
+                                TextSpan(text: m.text, style: ts(12, FontWeight.w500, Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _composer() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Container(
+              height: 46,
+              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(23), border: Border.all(color: AppColors.glassBorder)),
+              child: TextField(
+                controller: _input,
+                style: ts(13.5, FontWeight.w500, Colors.white),
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendChat(),
+                decoration: InputDecoration(
+                  hintText: 'Say something…',
+                  hintStyle: ts(13, FontWeight.w500, AppColors.onMediaMuted),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // Send button (video issue #15) — the chat had none.
+          Pressable(
+            onTap: _sendChat,
+            child: Container(
+              width: 46,
+              height: 46,
+              decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
+              child: const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _roundBtn(Icons.card_giftcard, _openGiftSheet, gradient: AppColors.giftGradient),
+          const SizedBox(width: 8),
+          _roundBtn(Icons.more_horiz_rounded, _openMoreSheet),
+        ],
+      ),
+    );
+  }
+
+  Widget _roundBtn(IconData icon, VoidCallback onTap, {Gradient? gradient, Color? color, String? badge}) {
+    return Pressable(
+      onTap: onTap,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(gradient: gradient, color: gradient == null ? (color ?? Colors.black.withValues(alpha: 0.38)) : null, shape: BoxShape.circle),
+            child: Icon(icon, size: 21, color: Colors.white),
+          ),
+          if (badge != null)
+            Positioned(
+              top: -5,
+              right: -6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                child: Text(badge, style: ts(9.5, FontWeight.w900, AppColors.rose)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _comboOverlay() {
+    final g = _comboGift!;
+    return Positioned(
+      right: 16,
+      bottom: 190,
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey('combo-$_comboCount'),
+        tween: Tween(begin: 0.6, end: 1),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.elasticOut,
+        builder: (context, t, child) => Transform.scale(scale: t, child: child),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          decoration: BoxDecoration(gradient: AppColors.giftGradient, borderRadius: BorderRadius.circular(16), boxShadow: AppShadows.raised),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(g.icon, size: 20, color: Colors.white),
+              const SizedBox(width: 7),
+              Text('${g.name} ', style: ts(13, FontWeight.w800, Colors.white)),
+              Text('x$_comboCount', style: ts(16, FontWeight.w900, Colors.white)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openMoreSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              if (_iAmHost) ...[
+                _sheetRow(Icons.auto_fix_high_outlined, 'Filters', () {
+                  Navigator.of(sctx).pop();
+                  _showFiltersSheet();
+                }),
+                _sheetRow(Icons.shield_outlined, 'Moderators', () {
+                  Navigator.of(sctx).pop();
+                  _showModeratorsSheet();
+                }),
+                _sheetRow(Icons.push_pin_outlined, _pinnedMsg != null ? 'Unpin message' : 'Pin welcome message', () {
+                  Navigator.of(sctx).pop();
+                  setState(() {
+                    _pinnedMsg = _pinnedMsg != null
+                        ? null
+                        : ChatMsg(user: _host.name, text: 'Welcome to the live! Be kind and enjoy the show.', seed: _host.seed, level: _host.level);
+                  });
+                }),
+              ],
+              _sheetRow(Icons.visibility_outlined, 'Viewers', () {
+                Navigator.of(sctx).pop();
+                _showViewersSheet();
+              }),
+              _sheetRow(Icons.emoji_events_outlined, 'Fans', () {
+                Navigator.of(sctx).pop();
+                _showFansSheet();
+              }),
+              _sheetRow(Icons.share_outlined, 'Share this live', () {
+                Navigator.of(sctx).pop();
+                showAppSnack(context, 'Share link will be available when the service is connected.');
+              }),
+              if (!_iAmHost)
+                _sheetRow(Icons.flag_outlined, 'Report', () {
+                  Navigator.of(sctx).pop();
+                  showAppSnack(context, 'Thanks — our team will review this live.');
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Host beauty filters (video issue #19).
+  void _showFiltersSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              Text('Filters', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: List.generate(_roomFilters.length, (i) {
+                  final f = _roomFilters[i];
+                  final sel = i == _filterIndex;
+                  return Pressable(
+                    onTap: () {
+                      setState(() => _filterIndex = i);
+                      Navigator.of(sctx).pop();
+                    },
+                    child: Column(
+                      children: [
+                        AnimatedContainer(
+                          duration: AppMotion.fast,
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(colors: AppColors.paletteFor(i + 2)),
+                            border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
+                            boxShadow: AppShadows.card,
+                          ),
+                          child: Container(decoration: BoxDecoration(shape: BoxShape.circle, color: f.tint)),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Host moderator management (video issue #19).
+  void _showModeratorsSheet() {
+    final controller = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sctx) => StatefulBuilder(
+        builder: (sctx, setSheetState) {
+          final mods = AppState.instance.moderators.toList();
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(sctx).viewInsets.bottom),
+            child: Container(
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+                    const SizedBox(height: 14),
+                    Text('Moderators', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+                    const SizedBox(height: 4),
+                    Text('Moderators help you manage the room chat. Add them by username.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) {
+                              AppState.instance.addModerator(controller.text);
+                              controller.clear();
+                              setSheetState(() {});
+                            },
+                            decoration: const InputDecoration(labelText: 'Username', hintText: 'e.g. ayesha_live', prefixIcon: Icon(Icons.person_add_alt_1, size: 20)),
+                          ),
+                        ),
+                        const SizedBox(width: 9),
+                        Pressable(
+                          onTap: () {
+                            AppState.instance.addModerator(controller.text);
+                            controller.clear();
+                            setSheetState(() {});
+                          },
+                          child: Container(
+                            height: 48,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            decoration: const BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.all(Radius.circular(24))),
+                            child: Center(child: Text('Add', style: ts(13.5, FontWeight.w800, Colors.white))),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (mods.isEmpty)
+                      Text('No moderators yet.', style: ts(12.5, FontWeight.w600, AppColors.textMuted))
+                    else
+                      for (final m in mods)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
+                              const SizedBox(width: 9),
+                              Expanded(child: Text(m, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              Pressable(
+                                onTap: () {
+                                  AppState.instance.removeModerator(m);
+                                  setSheetState(() {});
+                                },
+                                child: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.rose),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sheetRow(IconData icon, String label, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      scaleTo: 0.98,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, size: 19, color: AppColors.primaryText),
+            ),
+            const SizedBox(width: 12),
+            Text(label, style: ts(14, FontWeight.w700, AppColors.textPrimary)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showViewersSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        height: 320,
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+        child: Column(
+          children: [
+            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+            const SizedBox(height: 14),
+            SectionHeader(title: 'Viewers • ${AppData.formatCount(_viewers)}'),
+            const Expanded(
+              child: EmptyStateView(icon: Icons.groups_outlined, title: 'Viewer list is empty', subtitle: 'People watching this live will be listed here.', iconSize: 50),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showFansSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        height: 320,
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+        child: Column(
+          children: [
+            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+            const SizedBox(height: 14),
+            const SectionHeader(title: 'Top fans'),
+            const Expanded(
+              child: EmptyStateView(icon: Icons.emoji_events_outlined, title: 'No fans yet', subtitle: 'Top gift supporters of this host will be celebrated here once gifting is live.', iconSize: 50),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

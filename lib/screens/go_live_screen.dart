@@ -1,0 +1,450 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../theme/app_theme.dart';
+import '../data/app_config.dart';
+import '../data/catalog.dart';
+import '../state/app_state.dart';
+import '../services/api_service.dart';
+import '../services/permissions_service.dart';
+import '../widgets/common.dart';
+import '../widgets/local_camera.dart';
+import 'live_room_screen.dart';
+import 'audio_room_screen.dart';
+
+/// Go Live setup — three clear steps:
+///  1. Preview (real front camera for video, animated cover for
+///     audio) with a beauty-filter tint,
+///  2. Details: title, category and audience,
+///  3. Mode & start — Audio is the default (no camera needed);
+///     Video asks for camera + microphone permission first, Audio
+///     asks for the microphone. A denial shows a friendly inline
+///     message and nothing starts.
+/// Starting publishes via ApiService.createRoom; while the
+/// streaming service is not connected the room opens as an honest
+/// on-device preview with zero audience — nothing about it is
+/// dressed up as real viewers.
+class GoLiveScreen extends StatefulWidget {
+  const GoLiveScreen({super.key});
+
+  @override
+  State<GoLiveScreen> createState() => _GoLiveScreenState();
+}
+
+class _Filter {
+  final String name;
+  final Color tint;
+  const _Filter(this.name, this.tint);
+}
+
+const _filters = [
+  _Filter('Natural', Colors.transparent),
+  _Filter('Warm', Color(0x26FF9E57)),
+  _Filter('Golden', Color(0x33F5B301)),
+  _Filter('Fresh', Color(0x2200B34D)),
+  _Filter('Cool', Color(0x220EA5C6)),
+];
+
+class _GoLiveScreenState extends State<GoLiveScreen> {
+  final _title = TextEditingController();
+  String _category = 'Chat';
+  String _audience = 'Public';
+  bool _audioOnly = true; // default: audio room — koi camera nahi chahiye
+  int _filter = 0;
+  bool _starting = false;
+  bool _cameraOn = false; // mounts the real camera preview (video mode)
+  String? _permError;
+
+  /// Guest seats for the audio room (video issue #12). The host
+  /// picks 2 / 4 / 6 / 8 — capped by host level (seats grow with
+  /// level; the bands are admin-managed in AppConfig).
+  int _seatCount = AppConfig.defaultAudioSeats;
+
+  int get _maxSeats => AppConfig.seatsForLevel(AppState.instance.userLevel);
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  Host get _me {
+    final s = AppState.instance;
+    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '');
+  }
+
+  void _setAudioOnly(bool audio) {
+    setState(() {
+      _audioOnly = audio;
+      _permError = null;
+      // The camera preview lives only while video mode is being
+      // set up on this screen.
+      _cameraOn = !audio;
+    });
+  }
+
+  Future<void> _start() async {
+    // Permissions first — the feature asks exactly what it needs.
+    final perm = _audioOnly ? await PermissionsService.microphone() : await PermissionsService.cameraAndMicrophone();
+    if (!mounted) return;
+    if (perm == PermResult.denied) {
+      setState(() => _permError = _audioOnly
+          ? 'Microphone permission is needed for an audio room. Please allow it in your phone settings, then try again.'
+          : 'Camera and microphone permission is needed for a video live. Please allow both in your phone settings, then try again.');
+      return;
+    }
+    final title = _title.text.trim().isEmpty ? '${AppState.instance.userName} is live' : _title.text.trim();
+    setState(() {
+      _starting = true;
+      _permError = null;
+    });
+    final r = await ApiService.createRoom(title, _category, _audioOnly);
+    if (!mounted) return;
+    setState(() => _starting = false);
+    if (r.isError) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    HapticFeedback.heavyImpact();
+    AppState.instance.recordLiveHosted();
+    final room = LiveRoom(id: 'my-room', host: _me, title: title, category: _category, viewers: 0, seed: AppState.instance.userSeed, isAudio: _audioOnly);
+    // Release the setup camera before the room opens its own.
+    setState(() => _cameraOn = false);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _audioOnly ? AudioRoomScreen(room: room, hostMode: true, seatCount: _seatCount) : LiveRoomScreen(room: room, hostMode: true),
+    ));
+    if (mounted && !_audioOnly) setState(() => _cameraOn = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.instance;
+    return SafeArea(
+      bottom: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 112),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FadeSlideIn(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Go Live', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
+                  const SizedBox(height: 4),
+                  Text('Set up your show — your audience joins from the feed.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            // ---- STEP 1 · Preview ----
+            FadeSlideIn(index: 1, child: _stepHeader(1, 'Preview')),
+            const SizedBox(height: 10),
+            FadeSlideIn(
+              index: 1,
+              child: Container(
+                height: 300,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), boxShadow: AppShadows.raised),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!_audioOnly && _cameraOn)
+                      LocalCameraView(fallback: AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'))
+                    else
+                      AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'),
+                    AnimatedContainer(duration: AppMotion.med, color: _filters[_filter].tint),
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      child: GlassPill(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_audioOnly ? Icons.mic_rounded : Icons.videocam_rounded, size: 14, color: Colors.white),
+                            const SizedBox(width: 5),
+                            Text(_audioOnly ? 'Audio preview' : 'Preview', style: ts(11.5, FontWeight.w800, Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 12,
+                      right: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(9)),
+                        child: Text('$_category • $_audience', style: ts(11.5, FontWeight.w800, Colors.white)),
+                      ),
+                    ),
+                    Positioned(
+                      left: 14,
+                      bottom: 12,
+                      child: Row(
+                        children: [
+                          AnimatedBuilder(animation: s, builder: (context, _) => const UserAvatar(size: 34)),
+                          const SizedBox(width: 9),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.userName, style: ts(13.5, FontWeight.w800, Colors.white)),
+                              Text(_audioOnly ? 'Audio room' : 'Video live', style: ts(11, FontWeight.w600, AppColors.onMediaMuted)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            // ---- Filters ----
+            FadeSlideIn(
+              index: 2,
+              child: SizedBox(
+                height: 64,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _filters.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) {
+                    final f = _filters[i];
+                    final sel = i == _filter;
+                    return Pressable(
+                      onTap: () => setState(() => _filter = i),
+                      child: Column(
+                        children: [
+                          AnimatedContainer(
+                            duration: AppMotion.fast,
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(colors: AppColors.paletteFor(i + 2)),
+                              border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
+                              boxShadow: AppShadows.card,
+                            ),
+                            child: Container(decoration: BoxDecoration(shape: BoxShape.circle, color: f.tint)),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            // ---- STEP 2 · Details ----
+            FadeSlideIn(index: 3, child: _stepHeader(2, 'Details')),
+            const SizedBox(height: 10),
+            FadeSlideIn(
+              index: 3,
+              child: SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _title,
+                      decoration: const InputDecoration(labelText: 'Live title', hintText: 'e.g. Evening music & chat', prefixIcon: Icon(Icons.title_rounded, size: 20)),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Category', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    const SizedBox(height: 9),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: AppData.categories.where((c) => c != 'Popular' && c != 'Following' && c != 'New').map((c) {
+                        final sel = c == _category;
+                        return Pressable(
+                          onTap: () => setState(() => _category = c),
+                          child: AnimatedContainer(
+                            duration: AppMotion.fast,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: sel ? AppColors.primarySoft : AppColors.surfaceAlt,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
+                            ),
+                            child: Text(c, style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary)),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Audience', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        Expanded(child: _choiceChip(Icons.public_rounded, 'Public', _audience == 'Public', () => setState(() => _audience = 'Public'))),
+                        const SizedBox(width: 9),
+                        Expanded(child: _choiceChip(Icons.group_rounded, 'Followers', _audience == 'Followers', () => setState(() => _audience = 'Followers'))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            // ---- STEP 3 · Mode & start ----
+            FadeSlideIn(index: 4, child: _stepHeader(3, 'Mode & start')),
+            const SizedBox(height: 10),
+            FadeSlideIn(
+              index: 4,
+              child: Row(
+                children: [
+                  Expanded(child: _modeCard(Icons.headphones, 'Audio', 'Voice-only room', _audioOnly, () => _setAudioOnly(true))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _modeCard(Icons.videocam_rounded, 'Video', 'Camera live show', !_audioOnly, () => _setAudioOnly(false))),
+                ],
+              ),
+            ),
+            // ---- Guest seats (audio rooms only) ----
+            if (_audioOnly) ...[
+              const SizedBox(height: 14),
+              FadeSlideIn(
+                index: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Guest seats', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    const SizedBox(height: 9),
+                    Row(
+                      children: AppConfig.audioSeatOptions.map((n) {
+                        final allowed = n <= _maxSeats;
+                        final sel = n == _seatCount;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Pressable(
+                            onTap: allowed ? () => setState(() => _seatCount = n) : null,
+                            child: AnimatedContainer(
+                              duration: AppMotion.fast,
+                              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: sel ? AppColors.primarySoft : AppColors.surfaceAlt,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
+                              ),
+                              child: Text(
+                                '$n',
+                                style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : (allowed ? AppColors.textSecondary : AppColors.textMuted)),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'Your level ${AppState.instance.userLevel} opens up to $_maxSeats seats. Seats grow with host level — bands are managed by the admin.',
+                      style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FadeSlideIn(
+              index: 5,
+              child: GradientButton(
+                label: _audioOnly ? 'Start audio room' : 'Start Live Now',
+                icon: Icons.sensors_rounded,
+                loading: _starting,
+                height: 54,
+                onTap: _starting ? null : _start,
+              ),
+            ),
+            if (_permError != null) ...[
+              const SizedBox(height: 12),
+              FadeSlideIn(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                  decoration: BoxDecoration(color: AppColors.rose.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.rose.withValues(alpha: 0.35))),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.no_photography_outlined, size: 17, color: AppColors.rose),
+                      const SizedBox(width: 9),
+                      Expanded(child: Text(_permError!, style: ts(12, FontWeight.w600, AppColors.rose, height: 1.4))),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Center(child: Text('Be kind and follow community rules while live.', style: ts(11.5, FontWeight.w500, AppColors.textMuted))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stepHeader(int n, String label) {
+    return Row(
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
+          alignment: Alignment.center,
+          child: Text('$n', style: ts(12, FontWeight.w900, Colors.white)),
+        ),
+        const SizedBox(width: 9),
+        Text(label, style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+      ],
+    );
+  }
+
+  Widget _choiceChip(IconData icon, String label, bool active, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primarySoft : AppColors.surfaceAlt,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: active ? AppColors.primary : Colors.transparent, width: 1.4),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: active ? AppColors.primaryText : AppColors.textMuted),
+            const SizedBox(width: 7),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(12.5, FontWeight.w800, active ? AppColors.primaryText : AppColors.textSecondary))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _modeCard(IconData icon, String title, String subtitle, bool active, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+        decoration: BoxDecoration(
+          gradient: active ? AppColors.primaryGradient : null,
+          color: active ? null : AppColors.surfaceAlt,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: active ? Colors.white : AppColors.textMuted),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: ts(13.5, FontWeight.w800, active ? Colors.white : AppColors.textPrimary)),
+                  Text(subtitle, style: ts(10.5, FontWeight.w600, active ? Colors.white.withValues(alpha: 0.8) : AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

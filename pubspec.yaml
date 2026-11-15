@@ -1,0 +1,30 @@
+name: paklive
+description: "Pak Live — premium social live-streaming app (Android frontend)."
+publish_to: 'none'
+version: 1.2.0+3
+
+environment:
+  sdk: ^3.14.0
+
+# Almost everything is built with the Flutter framework itself
+# (animations, painting, state). The four plugins below exist only
+# for real device capabilities: runtime permissions, gallery
+# picking, the local camera preview and small local preferences
+# (dark mode, avatar path, one-time prompts).
+dependencies:
+  flutter:
+    sdk: flutter
+  permission_handler: ^11.3.1
+  image_picker: ^1.1.2
+  image_cropper: ^12.0.0
+  camera: ^0.11.1
+  shared_preferences: ^2.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.png
