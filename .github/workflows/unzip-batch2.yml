@@ -1,0 +1,24 @@
+name: Unzip batch2 push
+
+on:
+  push:
+    paths:
+      - 'paklive22-batch2-push.zip'
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract batch2 files and commit
+        run: |
+          if [ ! -f paklive22-batch2-push.zip ]; then echo "no zip, nothing to do"; exit 0; fi
+          unzip -o paklive22-batch2-push.zip
+          rm paklive22-batch2-push.zip
+          git config user.name "ft96583-beep"
+          git config user.email "ft96583-beep@users.noreply.github.com"
+          git add lib/widgets/app_logo.dart lib/screens/live_approval_screen.dart lib/screens/kyc_screen.dart lib/screens/posts_feed_screen.dart lib/screens/verification_screen.dart lib/screens/language_screen.dart lib/services/localization.dart test/batch2_test.dart pubspec.yaml lib/data/app_config.dart lib/state/app_state.dart lib/services/api_service.dart lib/services/post_service.dart lib/main.dart lib/screens/go_live_screen.dart lib/screens/wallet_screen.dart lib/screens/profile_screen.dart lib/screens/discover_screen.dart lib/screens/settings_screen.dart lib/screens/home_screen.dart lib/screens/login_screen.dart lib/screens/splash_screen.dart lib/screens/main_shell.dart lib/screens/live_room_screen.dart lib/screens/audio_room_screen.dart lib/widgets/payment_flow.dart BACKEND-HANDOVER.md test/app_flow_test.dart test/zz_tour_test.dart
+          git commit -m "Batch 2 features: remote logo, live approval + KYC, posts feed, blue tick, language" || echo "nothing to commit"
+          git push
