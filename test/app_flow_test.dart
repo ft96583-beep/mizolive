@@ -123,22 +123,33 @@ void main() {
     expect(find.text('Pak Live Premium Club'), findsOneWidget);
   });
 
-  testWidgets('incomplete OTP code is refused with a clear error', (tester) async {
+  testWidgets('incomplete OTP code does not verify; 4th digit auto-verifies', (tester) async {
     // OTP verification still exists after register; the login OTP
     // tab is gone (video issue #1), so the screen is driven
-    // directly here.
+    // directly here. TikTok style: no Verify button — an
+    // incomplete code simply never triggers verification, and the
+    // 4th digit auto-verifies.
     var verified = false;
     await tester.pumpWidget(MaterialApp(home: OtpScreen(target: 'test@example.com', onVerified: () => verified = true)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text("Let's verify your email"), findsOneWidget);
+    // Resend is a RichText ("Didn't receive the code? Resend"),
+    // so the parts are matched by substring, not by whole text.
+    expect(find.textContaining("Didn't receive the code?"), findsOneWidget);
+    expect(find.textContaining('Resend'), findsOneWidget);
+    expect(find.text('Verify & continue'), findsNothing);
     final field = find.descendant(of: find.byType(OtpScreen), matching: find.byType(TextField));
     await tester.enterText(field, '123');
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    await tester.tap(find.text('Verify & continue'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
-    expect(find.text('Please enter the complete 6-digit code.'), findsOneWidget);
     expect(verified, isFalse);
+    await tester.enterText(field, '1234');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump();
+    expect(find.text('Email Verified!'), findsOneWidget);
+    expect(verified, isTrue);
   });
 
   testWidgets('password login: koi bhi ek identifier + password signs in', (tester) async {
@@ -182,8 +193,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
     // Registration now requires OTP verification before onboarding.
-    expect(find.text('Enter your code'), findsOneWidget);
-    await enterOtpCode(tester, '123456');
+    expect(find.text("Let's verify your email"), findsOneWidget);
+    await enterOtpCode(tester, '1234');
     expect(find.text('What do you enjoy?'), findsOneWidget);
     await tester.tap(find.text('Poetry'));
     await tester.pump();
