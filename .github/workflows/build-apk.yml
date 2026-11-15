@@ -24,11 +24,14 @@ jobs:
             echo "flutter.sdk=$(dirname "$(dirname "$(command -v flutter)")")" > local.properties
           fi
           cat local.properties
+          cd /tmp
           curl -L -o gradle-9.5.0-bin.zip https://services.gradle.org/distributions/gradle-9.5.0-bin.zip
           unzip -q gradle-9.5.0-bin.zip
-          ./gradle-9.5.0/bin/gradle wrapper --gradle-version 9.5.0
+          /tmp/gradle-9.5.0/bin/gradle -p "$GITHUB_WORKSPACE/android" wrapper --gradle-version 9.5.0
+          /tmp/gradle-9.5.0/bin/gradle --stop || true
+          rm -rf /tmp/gradle-9.5.0 /tmp/gradle-9.5.0-bin.zip
+          cd "$GITHUB_WORKSPACE/android"
           chmod +x gradlew
-          rm -rf gradle-9.5.0 gradle-9.5.0-bin.zip
           ls -la gradlew gradle/wrapper/
       - name: Analyze (errors + warnings fail; info-level lints do not)
         run: flutter analyze --no-fatal-infos
