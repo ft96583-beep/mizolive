@@ -144,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _id,
                           textInputAction: TextInputAction.next,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: tr('auth.usernameOrEmail')),
+                          decoration: InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: tr('auth.usernameOrEmail')),
                         ),
                         const SizedBox(height: 14),
                         TextField(

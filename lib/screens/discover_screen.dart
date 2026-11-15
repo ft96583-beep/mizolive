@@ -298,7 +298,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.fromLTRB(18, 20, 18, 10),
                         child: SectionHeader(title: tr('batch.postsTitle')),
                       ),

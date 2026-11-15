@@ -176,7 +176,7 @@ class ProfileScreen extends StatelessWidget {
                                   child: const Icon(Icons.mic_rounded, size: 23, color: Colors.white),
                                 ),
                                 const SizedBox(width: 11),
-                                const Expanded(
+                                Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
@@ -206,7 +206,7 @@ class ProfileScreen extends StatelessWidget {
                                   child: const Icon(Icons.groups_rounded, size: 23, color: AppColors.premiumInk),
                                 ),
                                 const SizedBox(width: 11),
-                                const Expanded(
+                                Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [

@@ -259,7 +259,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                   children: [
                     TextField(
                       controller: _title,
-                      decoration: const InputDecoration(labelText: tr('live.title'), hintText: 'e.g. Evening music & chat', prefixIcon: Icon(Icons.title_rounded, size: 20)),
+                      decoration: InputDecoration(labelText: tr('live.title'), hintText: 'e.g. Evening music & chat', prefixIcon: Icon(Icons.title_rounded, size: 20)),
                     ),
                     const SizedBox(height: 16),
                     Text(tr('live.category'), style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
