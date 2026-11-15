@@ -89,7 +89,7 @@ void main() {
 
       // Auth screens.
       await pumpScreen(tester, LoginScreen(onSignedIn: () {}, onRegistered: () {}), 'login @$size');
-      await pumpScreen(tester, OtpScreen(target: '3001234567', onVerified: () {}), 'otp @$size');
+      await pumpScreen(tester, OtpScreen(target: 'test@example.com', onVerified: () {}), 'otp @$size');
       await pumpScreen(tester, OnboardingScreen(onDone: () {}), 'onboarding @$size');
 
       // Main shell + every bottom-nav tab.
