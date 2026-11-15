@@ -59,7 +59,7 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   static const int _codeLength = 4;
 
   final _controller = TextEditingController();
-  final _focus = FocusNode();
+  final _focusNode = FocusNode();
   late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
   late final AnimationController _success = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
@@ -72,13 +72,13 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
   }
 
   @override
   void dispose() {
     _controller.dispose();
-    _focus.dispose();
+    _focusNode.dispose();
     _shake.dispose();
     _success.dispose();
     _pulse.dispose();
@@ -103,10 +103,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   /// first, then focusing on the next frame — plus an explicit
   /// TextInput.show — brings the keyboard back every time.
   void _refocus() {
-    _focus.unfocus();
+    _focusNode.unfocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _focus.requestFocus();
+      _focusNode.requestFocus();
       SystemChannels.textInput.invokeMethod('TextInput.show');
     });
   }
@@ -256,7 +256,7 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
                     height: 1,
                     child: TextField(
                       controller: _controller,
-                      focusNode: _focus,
+                      focusNode: _focusNode,
                       keyboardType: TextInputType.number,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(_codeLength)],
                       showCursor: false,
