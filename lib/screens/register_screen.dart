@@ -231,7 +231,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.textMuted),
+                        Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.textMuted),
                         const SizedBox(width: 5),
                         Flexible(child: Text('A verification code will be sent to your email to confirm your account.', style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 2)),
                       ],
