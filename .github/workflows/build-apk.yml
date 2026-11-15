@@ -9,12 +9,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Make gradlew executable
-        run: chmod +x android/gradlew
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - name: Generate Gradle wrapper (gradlew missing from source)
+        run: |
+          cd android
+          curl -L -o gradle-9.5.0-bin.zip https://services.gradle.org/distributions/gradle-9.5.0-bin.zip
+          unzip -q gradle-9.5.0-bin.zip
+          ./gradle-9.5.0/bin/gradle wrapper --gradle-version 9.5.0
+          chmod +x gradlew
+          rm -rf gradle-9.5.0 gradle-9.5.0-bin.zip
+          ls -la gradlew gradle/wrapper/
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
