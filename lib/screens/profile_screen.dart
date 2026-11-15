@@ -226,7 +226,7 @@ class ProfileScreen extends StatelessWidget {
                           width: 42,
                           height: 42,
                           decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
-                          child: const Icon(Icons.person_add_alt_1, size: 22, color: AppColors.primaryText),
+                          child: Icon(Icons.person_add_alt_1, size: 22, color: AppColors.primaryText),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
