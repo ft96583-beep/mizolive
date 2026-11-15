@@ -849,7 +849,7 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
                           padding: const EdgeInsets.symmetric(vertical: 5),
                           child: Row(
                             children: [
-                              const Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
+                              Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
                               const SizedBox(width: 9),
                               Expanded(child: Text(m, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
                               Pressable(
