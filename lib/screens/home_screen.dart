@@ -3,7 +3,9 @@ import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../services/quick_links.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
 import '../widgets/room_card.dart';
 import 'premium_screen.dart';
@@ -78,6 +80,8 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
               child: Row(
                 children: [
+                  const AppLogo(width: 40, height: 40, borderRadius: 12),
+                  const SizedBox(width: 10),
                   AnimatedBuilder(
                     animation: state,
                     builder: (context, _) => const UserAvatar(size: 42),
@@ -87,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Assalam-o-Alaikum', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                        Text(tr('home.greeting'), style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
                         Text(state.userName, style: ts(16, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
@@ -161,7 +165,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(state.isPremium ? 'Premium • ${state.premiumPlanName}' : 'Pak Live Premium Club', style: ts(14.5, FontWeight.w900, Colors.white)),
+                                      Text(state.isPremium ? 'Premium • ${state.premiumPlanName}' : tr('home.premiumClub'), style: ts(14.5, FontWeight.w900, Colors.white)),
                                       Text(state.isPremium ? 'Your premium perks are active' : 'Golden frames, priority entry & more', style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted)),
                                     ],
                                   ),

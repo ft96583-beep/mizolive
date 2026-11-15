@@ -3,8 +3,10 @@ import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
+import 'kyc_screen.dart';
 import 'rewards_screen.dart';
 
 /// Wallet — REAL money flows only:
@@ -89,6 +91,33 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _requestPayout() async {
+    // Batch 2, system 3 — withdrawal needs KYC approved. Anything
+    // else stops here with a clear message (never a fake payout).
+    if (AppState.instance.kycStatus != KycStatus.approved) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (dctx) => AlertDialog(
+          title: Text('KYC verification required', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+          content: Text(
+            AppState.instance.kycStatus == KycStatus.pending
+                ? 'Your KYC is under review. An admin verifies it manually — payouts unlock as soon as it is approved.'
+                : 'Withdrawals need KYC verification (CNIC + selfie). Please verify your identity first.',
+            style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+            TextButton(
+              onPressed: () => Navigator.of(dctx).pop(true),
+              child: Text(AppState.instance.kycStatus == KycStatus.pending ? 'View KYC status' : 'Verify KYC', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+            ),
+          ],
+        ),
+      );
+      if (go == true && mounted) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen()));
+      }
+      return;
+    }
     final diamonds = int.tryParse(_payoutAmount.text.trim()) ?? 0;
     if (diamonds <= 0) {
       showAppSnack(context, 'Enter the number of diamonds to cash out.');
@@ -127,7 +156,7 @@ class _WalletScreenState extends State<WalletScreen> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
-        title: Text('Wallet', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+        title: Text(tr('wallet.title'), style: ts(18, FontWeight.w900, AppColors.textPrimary)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
         actions: [
           IconButton(
@@ -157,7 +186,7 @@ class _WalletScreenState extends State<WalletScreen> {
                           children: [
                             const Icon(Icons.monetization_on, size: 20, color: AppColors.gold),
                             const SizedBox(width: 7),
-                            Text('Coin balance', style: ts(12.5, FontWeight.w700, AppColors.onMediaMuted)),
+                            Text(tr('wallet.balance'), style: ts(12.5, FontWeight.w700, AppColors.onMediaMuted)),
                             const Spacer(),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -198,7 +227,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                     children: [
                                       const Icon(Icons.add_circle_outline, size: 18, color: AppColors.premiumInk),
                                       const SizedBox(width: 7),
-                                      Text('Recharge', style: ts(14, FontWeight.w900, AppColors.premiumInk)),
+                                      Text(tr('wallet.recharge'), style: ts(14, FontWeight.w900, AppColors.premiumInk)),
                                     ],
                                   ),
                                 ),
@@ -218,7 +247,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                     children: [
                                       Icon(Icons.payments_outlined, size: 18, color: Colors.white),
                                       const SizedBox(width: 7),
-                                      Text('Cash out', style: ts(14, FontWeight.w800, Colors.white)),
+                                      Text(tr('wallet.cashOut'), style: ts(14, FontWeight.w800, Colors.white)),
                                     ],
                                   ),
                                 ),
@@ -231,7 +260,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const SectionHeader(title: 'Recharge coins'),
+                SectionHeader(title: '${tr('wallet.recharge')} coins'),
                 const SizedBox(height: 6),
                 Text('Pay securely with JazzCash or EasyPaisa. Coins are credited only after your payment is confirmed.', style: ts(12, FontWeight.w500, AppColors.textMuted, height: 1.4)),
                 const SizedBox(height: 12),
@@ -309,7 +338,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
                 const SizedBox(height: 14),
                 GradientButton(
-                  label: _preparing ? 'Preparing checkout…' : 'Recharge • Rs ${AppData.coinPackages[_selectedPkg].priceRs}',
+                  label: _preparing ? 'Preparing checkout…' : '${tr('wallet.recharge')} • Rs ${AppData.coinPackages[_selectedPkg].priceRs}',
                   icon: Icons.lock_outline,
                   gradient: AppColors.goldGradient,
                   darkLabel: true,
@@ -317,7 +346,44 @@ class _WalletScreenState extends State<WalletScreen> {
                   onTap: _preparing ? null : _recharge,
                 ),
                 const SizedBox(height: 22),
-                const SectionHeader(title: 'Cash out diamonds'),
+                SectionHeader(title: '${tr('wallet.cashOut')} diamonds'),
+                const SizedBox(height: 10),
+                // Batch 2, system 3 — KYC status, tap to verify.
+                AnimatedBuilder(
+                  animation: s,
+                  builder: (context, _) {
+                    final kyc = AppState.instance.kycStatus;
+                    final ok = kyc == KycStatus.approved;
+                    return Pressable(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen())),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: ok ? const Color(0xFFE7F9EF) : AppColors.goldTint,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: ok ? const Color(0xFF16A34A).withValues(alpha: 0.35) : AppColors.gold.withValues(alpha: 0.4)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(ok ? Icons.verified_user_rounded : Icons.badge_outlined, size: 20, color: ok ? const Color(0xFF16A34A) : AppColors.goldText),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                ok
+                                    ? 'KYC verified — payouts unlocked'
+                                    : kyc == KycStatus.pending
+                                        ? 'KYC under review — payouts unlock after approval'
+                                        : 'KYC required for payouts — tap to verify',
+                                style: ts(12.5, FontWeight.w800, ok ? const Color(0xFF16A34A) : AppColors.goldText, height: 1.35),
+                              ),
+                            ),
+                            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: ok ? const Color(0xFF16A34A) : AppColors.goldText),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 const SizedBox(height: 10),
                 SurfaceCard(
                   child: Column(
@@ -366,7 +432,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                 ),
                 const SizedBox(height: 22),
-                const SectionHeader(title: 'History'),
+                SectionHeader(title: tr('wallet.history')),
                 const SizedBox(height: 10),
                 if (_txnLoading)
                   const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: CircularProgressIndicator(color: AppColors.primary)))

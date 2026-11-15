@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../services/localization.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import 'language_screen.dart';
 import 'legal_screen.dart';
 
 /// Settings: notification & privacy preferences (local device
@@ -31,21 +33,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
-        title: Text('Settings', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+        title: Text(tr('settings.title'), style: ts(18, FontWeight.w900, AppColors.textPrimary)),
         leading: IconButton(icon: Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
         children: [
-          fade(_sectionLabel('Appearance')),
+          fade(_sectionLabel(tr('settings.appearance'))),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: _switchRow(Icons.dark_mode_outlined, 'Dark mode', 'Easy on the eyes, day and night', s.darkMode, (v) {
+            child: _switchRow(Icons.dark_mode_outlined, tr('settings.darkMode'), 'Easy on the eyes, day and night', s.darkMode, (v) {
               s.setDarkMode(v);
               setState(() {});
             }),
           )),
-          fade(_sectionLabel('Notifications')),
+          // Batch 2, system 6 — language applies immediately,
+          // no restart; the choice saves to SharedPreferences.
+          fade(_sectionLabel(tr('settings.language'))),
+          fade(SurfaceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: _linkRow(
+              tr('settings.language'),
+              () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LanguageScreen())),
+              trailing: AppLanguages.displayName(s.languageCode),
+            ),
+          )),
+          fade(_sectionLabel(tr('settings.notifications'))),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
@@ -58,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           )),
-          fade(_sectionLabel('Privacy')),
+          fade(_sectionLabel(tr('settings.privacy'))),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
@@ -74,7 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: _switchRow(Icons.data_saver_on_outlined, 'Data saver', 'Lower stream quality on mobile data', _dataSaver, (v) => setState(() => _dataSaver = v)),
           )),
-          fade(_sectionLabel('Account')),
+          fade(_sectionLabel(tr('settings.account'))),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
@@ -89,18 +102,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           )),
-          fade(_sectionLabel('About')),
+          fade(_sectionLabel(tr('settings.about'))),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
               children: [
-                _linkRow('Terms & Conditions', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.terms)))),
+                _linkRow(tr('settings.terms'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.terms)))),
                 const Divider(height: 1),
-                _linkRow('Privacy Policy', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.privacy)))),
+                _linkRow(tr('settings.privacyPolicy'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.privacy)))),
                 const Divider(height: 1),
-                _linkRow('FAQ', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.faq)))),
+                _linkRow(tr('settings.faq'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.faq)))),
                 const Divider(height: 1),
-                _linkRow('App version', null, trailing: '1.2.0'),
+                _linkRow(tr('settings.appVersion'), null, trailing: '1.2.0'),
               ],
             ),
           )),
@@ -111,16 +124,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 showDialog<void>(
                   context: context,
                   builder: (dctx) => AlertDialog(
-                    title: Text('Sign out?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+                    title: Text('${tr('auth.signOut')}?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
                     content: Text('You can sign back in any time with your password.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
                     actions: [
-                      TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Stay', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+                      TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text(tr('auth.stay'), style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
                       TextButton(
                         onPressed: () {
                           Navigator.of(dctx).pop();
                           widget.onLogout();
                         },
-                        child: Text('Sign out', style: ts(13.5, FontWeight.w800, AppColors.rose)),
+                        child: Text(tr('auth.signOut'), style: ts(13.5, FontWeight.w800, AppColors.rose)),
                       ),
                     ],
                   ),
@@ -134,7 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     const Icon(Icons.logout_rounded, size: 19, color: AppColors.rose),
                     const SizedBox(width: 8),
-                    Text('Sign out', style: ts(15, FontWeight.w800, AppColors.rose)),
+                    Text(tr('auth.signOut'), style: ts(15, FontWeight.w800, AppColors.rose)),
                   ],
                 ),
               ),

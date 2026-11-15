@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'posts_feed_screen.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../services/post_service.dart';
 import '../widgets/common.dart';
 import '../widgets/room_card.dart';
@@ -40,7 +42,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     super.initState();
     _filter = widget.initialCategory == 'Popular' ? null : widget.initialCategory;
     _load(widget.initialCategory);
-    PostService.instance.load();
+    PostService.instance.loadFeed();
   }
 
   @override
@@ -207,7 +209,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Discover', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
+                      Text(tr('nav.discover'), style: ts(24, FontWeight.w900, AppColors.textPrimary)),
                       const SizedBox(height: 4),
                       Text('Find shows, hosts and rooms you will love.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
                       const SizedBox(height: 16),
@@ -222,7 +224,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             children: [
                               Icon(Icons.search_rounded, size: 21, color: AppColors.textMuted),
                               const SizedBox(width: 10),
-                              Expanded(child: Text('Search hosts, shows…', style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              Expanded(child: Text(tr('home.searchHint'), style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
                             ],
                           ),
                         ),
@@ -250,6 +252,37 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      // ---- Posts feed (Batch 2, system 4) ----
+                      Pressable(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen())),
+                        scaleTo: 0.98,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(12)),
+                                child: const Icon(Icons.photo_library_outlined, size: 19, color: Colors.white),
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(tr('batch.postsFeed'), style: ts(13.5, FontWeight.w800, AppColors.textPrimary)),
+                                    Text('Photos & videos, likes, comments & follows', style: ts(11.5, FontWeight.w500, AppColors.textMuted)),
+                                  ],
+                                ),
+                              ),
+                              Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -267,7 +300,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     children: [
                       const Padding(
                         padding: EdgeInsets.fromLTRB(18, 20, 18, 10),
-                        child: SectionHeader(title: 'Your posts'),
+                        child: SectionHeader(title: tr('batch.postsTitle')),
                       ),
                       SizedBox(
                         height: 172,
@@ -337,7 +370,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
-                child: SectionHeader(title: _filter == null ? 'Live for you' : '$_filter • live'),
+                child: SectionHeader(title: _filter == null ? tr('home.liveForYou') : '$_filter • live'),
               ),
             ),
             if (_loading)
@@ -361,7 +394,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   padding: const EdgeInsets.only(top: 20, bottom: 110),
                   child: EmptyStateView(
                     icon: Icons.explore_outlined,
-                    title: 'Nothing live here yet',
+                    title: tr('home.nothingLive'),
                     subtitle: 'When hosts go live in this category, their shows will appear here instantly.',
                     actionLabel: 'Search hosts',
                     onAction: widget.onOpenSearch,

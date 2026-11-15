@@ -19,6 +19,11 @@ dependencies:
   image_cropper: ^12.0.0
   camera: ^0.11.1
   shared_preferences: ^2.3.3
+  # Video posts play inline in the feed (Batch 2). Checked
+  # 2026-11-15 on pub.dev: video_player 2.14.1 needs sdk
+  # ^3.12.0 and flutter >=3.44.0 — compatible with this
+  # project's sdk ^3.14.0.
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

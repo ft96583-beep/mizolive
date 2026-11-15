@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import '../services/api_service.dart';
 import 'agency_screen.dart';
+import 'kyc_screen.dart';
+import 'posts_feed_screen.dart';
+import 'verification_screen.dart';
 import 'host_center_screen.dart';
 import 'wallet_screen.dart';
 import 'premium_screen.dart';
@@ -52,7 +56,12 @@ class ProfileScreen extends StatelessWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(s.userName, style: ts(18.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  Row(
+                                    children: [
+                                      Flexible(child: Text(s.userName, style: ts(18.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      if (s.isVerified) ...[const SizedBox(width: 5), const VerifiedTick(size: 17)],
+                                    ],
+                                  ),
                                   const SizedBox(height: 2),
                                   Text('${s.userHandle} • ID ${s.userId}', style: ts(12, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                                   if (s.bio.isNotEmpty) ...[
@@ -77,7 +86,7 @@ class ProfileScreen extends StatelessWidget {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                                 decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(18)),
-                                child: Text('Edit', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
+                                child: Text(tr('profile.edit'), style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
                               ),
                             ),
                           ],
@@ -85,13 +94,13 @@ class ProfileScreen extends StatelessWidget {
                         const SizedBox(height: 16),
                         Row(
                           children: [
-                            _stat('${s.following}', 'Following'),
+                            _stat('${s.following}', tr('profile.following')),
                             _vline(),
-                            _stat('${s.followers}', 'Followers'),
+                            _stat('${s.followers}', tr('profile.followers')),
                             _vline(),
-                            _stat('${s.livesHosted}', 'Lives'),
+                            _stat('${s.livesHosted}', tr('profile.lives')),
                             _vline(),
-                            _stat('${s.giftsSentCount}', 'Gifts sent'),
+                            _stat('${s.giftsSentCount}', tr('profile.giftsSent')),
                           ],
                         ),
                       ],
@@ -132,7 +141,7 @@ class ProfileScreen extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(s.isPremium ? 'Premium • ${s.premiumPlanName}' : 'Join Premium', style: ts(15, FontWeight.w900, Colors.white)),
+                                Text(s.isPremium ? 'Premium • ${s.premiumPlanName}' : tr('home.joinPremium'), style: ts(15, FontWeight.w900, Colors.white)),
                                 Text(s.isPremium ? 'Premium perks are active on your account' : 'Golden frames, badges & priority support', style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted)),
                               ],
                             ),
@@ -171,7 +180,7 @@ class ProfileScreen extends StatelessWidget {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text('Host Center', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: Colors.white)),
+                                      Text(tr('profile.hostCenter'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: Colors.white)),
                                       Text('Live stats & tools', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70)),
                                     ],
                                   ),
@@ -201,7 +210,7 @@ class ProfileScreen extends StatelessWidget {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text('Agency', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: AppColors.premiumInk)),
+                                      Text(tr('profile.agency'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: AppColors.premiumInk)),
                                       Text('Join or manage', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xCC5A3800))),
                                     ],
                                   ),
@@ -269,17 +278,23 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     child: Column(
                       children: [
-                        _menuRow(context, Icons.account_balance_wallet_outlined, 'Wallet & payouts', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen()))),
+                        _menuRow(context, Icons.account_balance_wallet_outlined, tr('profile.wallet'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.card_giftcard, 'Rewards & check-in', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RewardsScreen()))),
+                        _menuRow(context, Icons.card_giftcard, tr('profile.rewards'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RewardsScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.emoji_events_outlined, 'Achievements', () => showAppSnack(context, 'Achievements will appear here as you use Pak Live.')),
+                        _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Pak Live.')),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.groups_outlined, 'My agency', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
+                        _menuRow(context, Icons.groups_outlined, tr('profile.agency'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.notifications_none_rounded, 'Notifications', onOpenNotifications),
+                        _menuRow(context, Icons.notifications_none_rounded, tr('profile.notifications'), onOpenNotifications),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.settings_outlined, 'Settings', onOpenSettings),
+                        _menuRow(context, Icons.badge_outlined, tr('profile.kyc'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.verified_outlined, tr('profile.blueTick'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VerificationScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.photo_library_outlined, tr('profile.myPosts'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.settings_outlined, tr('profile.settings'), onOpenSettings),
                       ],
                     ),
                   ),
@@ -308,10 +323,10 @@ class ProfileScreen extends StatelessWidget {
                       final confirm = await showDialog<bool>(
                         context: context,
                         builder: (dctx) => AlertDialog(
-                          title: Text('Sign out?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+                          title: Text('${tr('auth.signOut')}?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
                           content: Text('You will need to sign in again to go live or chat.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
                           actions: [
-                            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Stay signed in', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+                            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text(tr('auth.stay'), style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
                             TextButton(onPressed: () => Navigator.of(dctx).pop(true), child: Text('Sign out', style: ts(13.5, FontWeight.w800, AppColors.rose))),
                           ],
                         ),

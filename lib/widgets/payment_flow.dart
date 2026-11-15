@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../services/payment_service.dart';
 import 'common.dart';
 
@@ -48,7 +49,7 @@ Future<void> showServiceUnavailableSheet(
             ),
           ],
           const SizedBox(height: 18),
-          GradientButton(label: 'Got it', onTap: () => Navigator.of(context).pop()),
+          GradientButton(label: tr('common.gotIt'), onTap: () => Navigator.of(context).pop()),
           const SizedBox(height: 4),
         ],
       ),

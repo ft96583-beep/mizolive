@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/localization.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
@@ -135,11 +136,11 @@ class _MainShellState extends State<MainShell> {
                 ),
                 child: Row(
                   children: [
-                    _navItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
-                    _navItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Discover'),
+                    _navItem(0, Icons.home_rounded, Icons.home_outlined, tr('nav.home')),
+                    _navItem(1, Icons.explore_rounded, Icons.explore_outlined, tr('nav.discover')),
                     _goLiveButton(),
-                    _navItem(3, Icons.chat_bubble_rounded, Icons.chat_bubble_outline, 'Chats', badge: unread),
-                    _navItem(4, Icons.person_rounded, Icons.person_outline, 'Profile'),
+                    _navItem(3, Icons.chat_bubble_rounded, Icons.chat_bubble_outline, tr('nav.chats'), badge: unread),
+                    _navItem(4, Icons.person_rounded, Icons.person_outline, tr('nav.profile')),
                   ],
                 ),
               ),

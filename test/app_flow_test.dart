@@ -62,6 +62,19 @@ void main() {
     s.followedHostIds.clear();
     s.isPremium = false;
     s.premiumPlanName = '';
+    // Batch 2 state resets.
+    s.liveApprovalStatus = LiveApprovalStatus.notRequested;
+    s.liveApprovalEtaText = null;
+    s.liveApprovalEtaAt = null;
+    s.liveApprovalRejectReason = null;
+    s.kycStatus = KycStatus.none;
+    s.kycRejectReason = null;
+    s.kycCnicLast4 = null;
+    s.verificationPlan = null;
+    s.verificationExpiresAt = null;
+    s.verificationGrantedByAdmin = false;
+    s.verificationRequested = false;
+    s.languageCode = 'en';
     s.galleryAsked = true; // first-launch explainer is covered by v12 tests
     s.hasWelcomeThread = false;
     s.isNewAccount = false;
@@ -245,6 +258,9 @@ void main() {
 
   testWidgets('go live: host room starts empty, chat works, end summary is real', (tester) async {
     await loginToHome(tester);
+    // Batch 2: the first live needs admin approval — the test
+    // host is pre-approved so the room opens directly.
+    AppState.instance.liveApprovalStatus = LiveApprovalStatus.approved;
     await tester.tap(find.byIcon(Icons.videocam_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -302,6 +318,9 @@ void main() {
 
   testWidgets('gift send in a live room is NOT faked: unavailable + balance unchanged', (tester) async {
     await loginToHome(tester);
+    // Batch 2: the first live needs admin approval — the test
+    // host is pre-approved so the room opens directly.
+    AppState.instance.liveApprovalStatus = LiveApprovalStatus.approved;
     await tester.tap(find.byIcon(Icons.videocam_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

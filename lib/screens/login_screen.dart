@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../services/notification_service.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
 import 'register_screen.dart';
 import 'legal_screen.dart';
@@ -106,10 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               width: 46,
                               height: 46,
                               decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), boxShadow: AppShadows.card),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(15),
-                                child: Image.asset('assets/logo.png', fit: BoxFit.cover),
-                              ),
+                              child: const AppLogo(width: 46, height: 46, borderRadius: 15),
                             ),
                             const SizedBox(width: 12),
                             Text('Pak Live', style: ts(22, FontWeight.w900, Colors.white)),
@@ -137,7 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('Welcome back', style: ts(19, FontWeight.w900, AppColors.textPrimary)),
+                        Text(tr('auth.welcomeBack'), style: ts(19, FontWeight.w900, AppColors.textPrimary)),
                         const SizedBox(height: 4),
                         Text('Sign in with your password.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
                         const SizedBox(height: 18),
@@ -145,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _id,
                           textInputAction: TextInputAction.next,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: 'Username or email'),
+                          decoration: const InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: tr('auth.usernameOrEmail')),
                         ),
                         const SizedBox(height: 14),
                         TextField(
@@ -157,7 +156,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           decoration: InputDecoration(
                             hintText: 'Your password',
                             prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-                            labelText: 'Password',
+                            labelText: tr('auth.password'),
                             suffixIcon: IconButton(
                               icon: Icon(_showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
                               onPressed: () => setState(() => _showPw = !_showPw),
@@ -175,7 +174,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                         const SizedBox(height: 18),
-                        GradientButton(label: 'Login', icon: Icons.login_rounded, loading: _sending, onTap: _sending ? null : _loginPassword),
+                        GradientButton(label: tr('auth.login'), icon: Icons.login_rounded, loading: _sending, onTap: _sending ? null : _loginPassword),
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -205,7 +204,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Flexible(child: Text('New to Pak Live? ', style: ts(13.5, FontWeight.w500, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
                     GestureDetector(
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(onRegistered: widget.onRegistered))),
-                      child: Text('Create account', style: ts(13.5, FontWeight.w900, AppColors.primary)),
+                      child: Text(tr('auth.createAccount'), style: ts(13.5, FontWeight.w900, AppColors.primary)),
                     ),
                   ],
                 ),
@@ -221,21 +220,21 @@ class _LoginScreenState extends State<LoginScreen> {
                     Flexible(
                       child: GestureDetector(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.privacy))),
-                        child: Text('Privacy Policy', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(tr('settings.privacyPolicy'), style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                     Text('  •  ', style: ts(12, FontWeight.w700, AppColors.textMuted)),
                     Flexible(
                       child: GestureDetector(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.terms))),
-                        child: Text('Terms', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(tr('settings.terms'), style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                     Text('  •  ', style: ts(12, FontWeight.w700, AppColors.textMuted)),
                     Flexible(
                       child: GestureDetector(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.faq))),
-                        child: Text('FAQ', style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(tr('settings.faq'), style: ts(12, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 
@@ -128,6 +129,60 @@ class ApiService {
       return data.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
     }
     return const [];
+  }
+
+  /// Multipart upload (KYC documents, post media) — dart:io has
+  /// no built-in multipart helper, so the body is built by hand:
+  /// text fields + file parts under one boundary. Used only when
+  /// the backend is connected; demo mode never reaches here.
+  static Future<ApiResult<dynamic>> _multipart(
+    String path,
+    Map<String, String> fields,
+    Map<String, String> files,
+  ) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
+    final boundary = '----paklive${DateTime.now().microsecondsSinceEpoch}';
+    final client = HttpClient()..connectionTimeout = ApiConfig.timeout;
+    try {
+      final uri = Uri.parse('${ApiConfig.baseUrl}$path');
+      final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (ApiConfig.apiKey.isNotEmpty) req.headers.set('X-Api-Key', ApiConfig.apiKey);
+      if (_sessionToken != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_sessionToken');
+      void writeText(String text) => req.write(text);
+      fields.forEach((name, value) {
+        writeText('--$boundary\r\nContent-Disposition: form-data; name="$name"\r\n\r\n$value\r\n');
+      });
+      for (final entry in files.entries) {
+        final file = File(entry.value);
+        final bytes = await file.readAsBytes();
+        final fileName = entry.value.split(Platform.pathSeparator).last;
+        writeText('--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"; filename="$fileName"\r\nContent-Type: application/octet-stream\r\n\r\n');
+        req.add(bytes);
+        writeText('\r\n');
+      }
+      writeText('--$boundary--\r\n');
+      final res = await req.close().timeout(ApiConfig.timeout);
+      final text = await res.transform(utf8.decoder).join().timeout(ApiConfig.timeout);
+      if (text.isEmpty) {
+        return res.statusCode >= 200 && res.statusCode < 300 ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.');
+      }
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
+        return ApiResult.error('${decoded['error'] ?? 'Request failed.'}');
+      }
+      return ApiResult.success(decoded);
+    } on TimeoutException {
+      return ApiResult.error('The server took too long to respond. Please try again.');
+    } on SocketException {
+      return ApiResult.error('Could not reach the server. Check your connection and try again.');
+    } catch (_) {
+      return ApiResult.error();
+    } finally {
+      client.close(force: true);
+    }
   }
 
   // ---------------------------------------------------------------
@@ -458,6 +513,228 @@ class ApiService {
     final r = await _request('POST', '/rewards/tasks/$taskId/claim');
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  // ---------------------------------------------------------------
+  // Batch 2 — Live approval (first time), KYC, blue tick, posts.
+  // Demo mode (no backend): requests are recorded on this device
+  // and the matching screen explains that a real admin decides
+  // once the backend is connected. NOTHING here grants approval,
+  // KYC or a tick locally — grants come from the server (or, in
+  // demo mode only, from an explicitly labelled DEMO button on
+  // the screen, so the flow can be reviewed).
+  // ---------------------------------------------------------------
+
+  /// POST /live/request-approval — first-time live approval.
+  /// Demo: records the request locally as pending (no admin
+  /// exists yet, so no ETA is set — the admin sets it).
+  static Future<ApiResult<Map<String, dynamic>>> requestLiveApproval() async {
+    if (!ApiConfig.isConfigured) {
+      AppState.instance.applyLiveApproval(status: LiveApprovalStatus.pending);
+      return ApiResult.success(const {'status': 'pending'});
+    }
+    final r = await _request('POST', '/live/request-approval');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    _applyLiveApprovalJson(d);
+    return ApiResult.success(d);
+  }
+
+  /// GET /live/approval-status { status, eta_text, eta_at, reason }.
+  static Future<ApiResult<Map<String, dynamic>>> getLiveApprovalStatus() async {
+    if (!ApiConfig.isConfigured) {
+      final s = AppState.instance;
+      return ApiResult.success({
+        'status': s.liveApprovalStatus.name,
+        'eta_text': s.liveApprovalEtaText,
+        'eta_at': s.liveApprovalEtaAt?.toIso8601String(),
+        'reason': s.liveApprovalRejectReason,
+      });
+    }
+    final r = await _request('GET', '/live/approval-status');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    _applyLiveApprovalJson(d);
+    return ApiResult.success(d);
+  }
+
+  static void _applyLiveApprovalJson(Map<String, dynamic> d) {
+    final raw = '${d['status'] ?? ''}';
+    final status = LiveApprovalStatus.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => LiveApprovalStatus.notRequested,
+    );
+    DateTime? etaAt;
+    final etaRaw = d['eta_at'];
+    if (etaRaw is String && etaRaw.isNotEmpty) etaAt = DateTime.tryParse(etaRaw);
+    AppState.instance.applyLiveApproval(
+      status: status,
+      etaText: d['eta_text']?.toString(),
+      etaAt: etaAt,
+      reason: d['reason']?.toString(),
+    );
+  }
+
+  /// POST /kyc/submit (multipart: cnic_number, cnic_front,
+  /// cnic_back, selfie). Success here means SUBMITTED, not
+  /// verified — the admin verifies manually. Demo: stored
+  /// locally as pending (only the last 4 CNIC digits are kept
+  /// on the device; the full number goes to the server only).
+  static Future<ApiResult<bool>> submitKyc({
+    required String cnicNumber,
+    required String frontPath,
+    required String backPath,
+    required String selfiePath,
+  }) async {
+    final digits = cnicNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    final last4 = digits.length >= 4 ? digits.substring(digits.length - 4) : digits;
+    if (!ApiConfig.isConfigured) {
+      AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
+      return ApiResult.success(true);
+    }
+    final r = await _multipart('/kyc/submit', {'cnic_number': digits}, {
+      'cnic_front': frontPath,
+      'cnic_back': backPath,
+      'selfie': selfiePath,
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
+    return ApiResult.success(true);
+  }
+
+  /// GET /kyc/status { status, reason }.
+  static Future<ApiResult<Map<String, dynamic>>> getKycStatus() async {
+    if (!ApiConfig.isConfigured) {
+      final s = AppState.instance;
+      return ApiResult.success({'status': s.kycStatus.name, 'reason': s.kycRejectReason});
+    }
+    final r = await _request('GET', '/kyc/status');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    final raw = '${d['status'] ?? ''}';
+    AppState.instance.applyKyc(
+      status: KycStatus.values.firstWhere((e) => e.name == raw, orElse: () => KycStatus.none),
+      reason: d['reason']?.toString(),
+    );
+    return ApiResult.success(d);
+  }
+
+  /// GET /verification/plans — admin-set plans (price + duration).
+  /// Demo: the AppConfig defaults (admin overrides via /config).
+  static Future<ApiResult<List<Map<String, dynamic>>>> getVerificationPlans() async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.success(AppConfig.verificationPlans.map((p) => p.toJson()).toList());
+    }
+    final r = await _request('GET', '/verification/plans');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(_listOf(r.data));
+  }
+
+  /// POST /verification/buy { plan } — blue-tick purchase.
+  /// Demo: payments are NOT live, so this is always
+  /// "unavailable" — a purchase is never faked. Connected: the
+  /// server confirms the payment and returns the active plan.
+  static Future<ApiResult<Map<String, dynamic>>> buyVerification(String planId) async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.unavailable('Blue tick purchase will be available once payments are connected. Your request has not been charged.');
+    }
+    final r = await _request('POST', '/verification/buy', body: {'plan': planId});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    _applyVerificationJson(d);
+    return ApiResult.success(d);
+  }
+
+  /// POST /verification/request — ask the admin for a tick
+  /// (grant path). Demo: records the request locally; the grant
+  /// itself arrives from the admin/backend.
+  static Future<ApiResult<bool>> requestVerificationGrant() async {
+    if (!ApiConfig.isConfigured) {
+      AppState.instance.setVerificationRequested(true);
+      return ApiResult.success(true);
+    }
+    final r = await _request('POST', '/verification/request');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    AppState.instance.setVerificationRequested(true);
+    return ApiResult.success(true);
+  }
+
+  static void _applyVerificationJson(Map<String, dynamic> d) {
+    final raw = '${d['plan'] ?? ''}';
+    final plan = VerificationPlanKind.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => VerificationPlanKind.weekly,
+    );
+    DateTime? exp;
+    final expRaw = d['expires_at'];
+    if (expRaw is String && expRaw.isNotEmpty) exp = DateTime.tryParse(expRaw);
+    AppState.instance.applyVerification(
+      plan: raw.isEmpty ? null : plan,
+      expiresAt: exp,
+      grantedByAdmin: d['granted_by_admin'] == true,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Batch 2 — Posts feed: GET /posts, POST /posts (multipart),
+  // POST /posts/:id/like, /comments, /save, /share.
+  // Demo mode: PostService owns the local feed (see
+  // services/post_service.dart); these calls return the local
+  // state so the feed works offline with honest DEMO labels.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<List<Map<String, dynamic>>>> getPosts() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(const []);
+    final r = await _request('GET', '/posts');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(_listOf(r.data));
+  }
+
+  /// POST /posts (multipart: media, caption, type). Demo: the
+  /// post is added to the local feed (PostService).
+  static Future<ApiResult<Map<String, dynamic>>> createPost({
+    required String path,
+    required bool isVideo,
+    String caption = '',
+  }) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(const {'local': true});
+    final r = await _multipart('/posts', {'caption': caption, 'type': isVideo ? 'video' : 'photo'}, {'media': path});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// POST /posts/:id/like { like: bool } -> { likes_count }.
+  static Future<ApiResult<int?>> likePost(String postId, bool like) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('POST', '/posts/$postId/like', body: {'like': like});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = r.data;
+    final count = d is Map ? (d['likes_count'] as num?)?.toInt() : null;
+    return ApiResult.success(count);
+  }
+
+  /// POST /posts/:id/comments { text } -> { comment, comments_count }.
+  static Future<ApiResult<Map<String, dynamic>>> commentPost(String postId, String text) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(const {});
+    final r = await _request('POST', '/posts/$postId/comments', body: {'text': text});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// POST /posts/:id/save { save: bool }.
+  static Future<ApiResult<bool>> savePost(String postId, bool save) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('POST', '/posts/$postId/save', body: {'save': save});
+    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
+  }
+
+  /// POST /posts/:id/share -> { shares_count }.
+  static Future<ApiResult<int?>> sharePost(String postId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('POST', '/posts/$postId/share');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = r.data;
+    final count = d is Map ? (d['shares_count'] as num?)?.toInt() : null;
+    return ApiResult.success(count);
   }
 
   // ---------------------------------------------------------------

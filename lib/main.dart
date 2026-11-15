@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'data/app_config.dart';
 import 'services/api_service.dart';
+import 'services/localization.dart';
 import 'theme/app_theme.dart';
 import 'state/app_state.dart';
 import 'screens/splash_screen.dart';
@@ -51,6 +52,12 @@ class _PakLiveAppState extends State<PakLiveApp> {
         return MaterialApp(
           title: 'Pak Live',
           debugShowCheckedModeBanner: false,
+          // Batch 2, system 6 — language applies immediately:
+          // AppState notifies on setLanguage, this AnimatedBuilder
+          // rebuilds MaterialApp with the new locale (no restart).
+          // RTL languages (ur/ar/fa) flip direction automatically.
+          locale: AppState.instance.appLocale,
+          supportedLocales: AppLanguages.supportedLocales,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,

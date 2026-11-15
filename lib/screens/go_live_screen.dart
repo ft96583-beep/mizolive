@@ -5,9 +5,11 @@ import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
+import '../services/localization.dart';
 import '../services/permissions_service.dart';
 import '../widgets/common.dart';
 import '../widgets/local_camera.dart';
+import 'live_approval_screen.dart';
 import 'live_room_screen.dart';
 import 'audio_room_screen.dart';
 
@@ -69,7 +71,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
 
   Host get _me {
     final s = AppState.instance;
-    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '');
+    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '', verified: s.isVerified);
   }
 
   void _setAudioOnly(bool audio) {
@@ -83,6 +85,16 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   }
 
   Future<void> _start() async {
+    // Batch 2, system 2 — the FIRST live needs admin approval.
+    // Approved hosts go straight through; everyone else sees
+    // the request / pending / rejected flow first.
+    if (AppState.instance.liveApprovalStatus != LiveApprovalStatus.approved) {
+      final granted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const LiveApprovalScreen()),
+      );
+      if (!mounted) return;
+      if (granted != true || AppState.instance.liveApprovalStatus != LiveApprovalStatus.approved) return;
+    }
     // Permissions first — the feature asks exactly what it needs.
     final perm = _audioOnly ? await PermissionsService.microphone() : await PermissionsService.cameraAndMicrophone();
     if (!mounted) return;
@@ -129,9 +141,9 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Go Live', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
+                  Text(tr('live.goLive'), style: ts(24, FontWeight.w900, AppColors.textPrimary)),
                   const SizedBox(height: 4),
-                  Text('Set up your show — your audience joins from the feed.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                  Text(tr('live.goLiveSubtitle'), style: ts(13, FontWeight.w500, AppColors.textSecondary)),
                 ],
               ),
             ),
@@ -247,10 +259,10 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                   children: [
                     TextField(
                       controller: _title,
-                      decoration: const InputDecoration(labelText: 'Live title', hintText: 'e.g. Evening music & chat', prefixIcon: Icon(Icons.title_rounded, size: 20)),
+                      decoration: const InputDecoration(labelText: tr('live.title'), hintText: 'e.g. Evening music & chat', prefixIcon: Icon(Icons.title_rounded, size: 20)),
                     ),
                     const SizedBox(height: 16),
-                    Text('Category', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    Text(tr('live.category'), style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
                     const SizedBox(height: 9),
                     Wrap(
                       spacing: 8,
@@ -273,13 +285,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                       }).toList(),
                     ),
                     const SizedBox(height: 16),
-                    Text('Audience', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    Text(tr('live.audience'), style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
                     const SizedBox(height: 9),
                     Row(
                       children: [
-                        Expanded(child: _choiceChip(Icons.public_rounded, 'Public', _audience == 'Public', () => setState(() => _audience = 'Public'))),
+                        Expanded(child: _choiceChip(Icons.public_rounded, tr('live.public'), _audience == 'Public', () => setState(() => _audience = 'Public'))),
                         const SizedBox(width: 9),
-                        Expanded(child: _choiceChip(Icons.group_rounded, 'Followers', _audience == 'Followers', () => setState(() => _audience = 'Followers'))),
+                        Expanded(child: _choiceChip(Icons.group_rounded, tr('live.followers'), _audience == 'Followers', () => setState(() => _audience = 'Followers'))),
                       ],
                     ),
                   ],
@@ -294,9 +306,9 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               index: 4,
               child: Row(
                 children: [
-                  Expanded(child: _modeCard(Icons.headphones, 'Audio', 'Voice-only room', _audioOnly, () => _setAudioOnly(true))),
+                  Expanded(child: _modeCard(Icons.headphones, tr('live.audio'), 'Voice-only room', _audioOnly, () => _setAudioOnly(true))),
                   const SizedBox(width: 10),
-                  Expanded(child: _modeCard(Icons.videocam_rounded, 'Video', 'Camera live show', !_audioOnly, () => _setAudioOnly(false))),
+                  Expanded(child: _modeCard(Icons.videocam_rounded, tr('live.video'), 'Camera live show', !_audioOnly, () => _setAudioOnly(false))),
                 ],
               ),
             ),
@@ -348,7 +360,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
             FadeSlideIn(
               index: 5,
               child: GradientButton(
-                label: _audioOnly ? 'Start audio room' : 'Start Live Now',
+                label: _audioOnly ? tr('live.startAudio') : tr('live.startLive'),
                 icon: Icons.sensors_rounded,
                 loading: _starting,
                 height: 54,

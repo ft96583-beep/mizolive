@@ -74,7 +74,7 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
   /// The signed-in user as a room participant (seat requests).
   Host get _me {
     final s = AppState.instance;
-    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '');
+    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '', verified: s.isVerified);
   }
 
   @override

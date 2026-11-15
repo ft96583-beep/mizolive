@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paklive/main.dart';
+import 'package:paklive/state/app_state.dart';
 
 Future<void> _loadFonts() async {
   const base = '/home/hatch/workspace/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
@@ -156,6 +157,9 @@ void main() {
     addTearDown(() => tester.view.resetPhysicalSize());
     await t.boot();
     await t.loginFast();
+    // Batch 2: the first live needs admin approval — the tour
+    // host is pre-approved so the room opens directly.
+    AppState.instance.liveApprovalStatus = LiveApprovalStatus.approved;
     await t.hold(500);
     // Go Live (centre tab is icon-only -> tap by position)
     await t.centerTab();

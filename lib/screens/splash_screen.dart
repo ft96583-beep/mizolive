@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_logo.dart';
 
 /// Animated brand splash: expanding emerald pulse rings behind the
 /// official Pak Live logo, a gold shimmer sweeping the wordmark,
@@ -79,10 +80,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                             width: 84,
                             height: 84,
                             decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), boxShadow: AppShadows.raised),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(24),
-                              child: Image.asset('assets/logo.png', fit: BoxFit.cover),
-                            ),
+                            child: const AppLogo(width: 84, height: 84, borderRadius: 24),
                           ),
                         ),
                       ],

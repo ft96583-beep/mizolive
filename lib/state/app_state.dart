@@ -1,9 +1,22 @@
-import 'package:flutter/foundation.dart';import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/app_config.dart';
 import '../data/levels.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
+
+/// First-time live approval (Batch 2, system 2). The admin
+/// approves a host's first live; afterwards the host goes live
+/// directly (until an admin revokes).
+enum LiveApprovalStatus { notRequested, pending, approved, rejected }
+
+/// KYC verification (Batch 2, system 3). Withdrawal needs
+/// `approved`; anything else blocks payout with a message.
+enum KycStatus { none, pending, approved, rejected }
+
+/// Blue-tick plan kind (Batch 2, system 5).
+enum VerificationPlanKind { weekly, monthly, lifetime }
 
 /// App-wide session/wallet store (no state package — a single
 /// ChangeNotifier is enough at this stage), fed by ApiService.
@@ -35,6 +48,21 @@ class AppState extends ChangeNotifier {
   static const _kBio = 'pl_user_bio';
   static const _kReferredBy = 'pl_referred_by';
   static const _kModerators = 'pl_moderators';
+  // Batch 2 (live approval / KYC / blue tick) — device-local
+  // demo state until the backend owns it.
+  static const _kLiveApproval = 'pl_live_approval';
+  static const _kLiveEtaText = 'pl_live_eta_text';
+  static const _kLiveEtaAt = 'pl_live_eta_at';
+  static const _kLiveRejectReason = 'pl_live_reject_reason';
+  static const _kKycStatus = 'pl_kyc_status';
+  static const _kKycReason = 'pl_kyc_reason';
+  static const _kKycCnicLast4 = 'pl_kyc_cnic_last4';
+  static const _kVerifPlan = 'pl_verif_plan';
+  static const _kVerifExpires = 'pl_verif_expires';
+  static const _kVerifAdmin = 'pl_verif_admin';
+  static const _kVerifRequested = 'pl_verif_requested';
+  // Batch 2, system 6 — language.
+  static const _kLanguage = 'pl_language_code';
 
   String userName = 'New User';
   String userHandle = '@newuser';
@@ -154,6 +182,175 @@ class AppState extends ChangeNotifier {
 
   bool isPremium = false;
   String premiumPlanName = '';
+
+  // --- Live approval (Batch 2, system 2) ---
+  /// First-time live approval. `notRequested` until the host asks;
+  /// `approved` lets Go Live open the room directly.
+  LiveApprovalStatus liveApprovalStatus = LiveApprovalStatus.notRequested;
+
+  /// Admin-set ETA text shown while pending, e.g. "Aapki live
+  /// kal shaam 6 bajay tak on ho jayegi". Null = the admin has
+  /// not set a time yet (demo mode: no admin exists yet).
+  String? liveApprovalEtaText;
+
+  /// Admin-set ETA as a timestamp (server field `eta_at`).
+  DateTime? liveApprovalEtaAt;
+
+  /// Admin's reason when the request was rejected.
+  String? liveApprovalRejectReason;
+
+  /// Server apply point (ApiService) — and the only way tests
+  /// simulate an approved host. The app never approves itself.
+  void applyLiveApproval({required LiveApprovalStatus status, String? etaText, DateTime? etaAt, String? reason}) {
+    liveApprovalStatus = status;
+    if (etaText != null) liveApprovalEtaText = etaText;
+    if (etaAt != null) liveApprovalEtaAt = etaAt;
+    if (reason != null) liveApprovalRejectReason = reason;
+    _persist((p) async {
+      await p.setString(_kLiveApproval, status.name);
+      if (liveApprovalEtaText != null) await p.setString(_kLiveEtaText, liveApprovalEtaText!);
+      if (liveApprovalEtaAt != null) await p.setInt(_kLiveEtaAt, liveApprovalEtaAt!.millisecondsSinceEpoch);
+      if (liveApprovalRejectReason != null) await p.setString(_kLiveRejectReason, liveApprovalRejectReason!);
+    });
+    notifyListeners();
+  }
+
+  // --- KYC (Batch 2, system 3) ---
+  /// KYC state. Withdrawal is allowed ONLY when `approved`.
+  KycStatus kycStatus = KycStatus.none;
+
+  /// Admin's reason when KYC was rejected.
+  String? kycRejectReason;
+
+  /// Last 4 digits of the submitted CNIC (the full number is
+  /// never stored on the device — it goes to the server only).
+  String? kycCnicLast4;
+
+  /// Masked CNIC for display, e.g. "•••• •••• 1234".
+  String get kycCnicMasked => kycCnicLast4 == null ? '' : '•••• •••• $kycCnicLast4';
+
+  /// Server apply point (ApiService) for KYC decisions.
+  void applyKyc({required KycStatus status, String? reason, String? cnicLast4}) {
+    kycStatus = status;
+    if (reason != null) kycRejectReason = reason;
+    if (cnicLast4 != null) kycCnicLast4 = cnicLast4;
+    _persist((p) async {
+      await p.setString(_kKycStatus, status.name);
+      if (kycRejectReason != null) await p.setString(_kKycReason, kycRejectReason!);
+      if (kycCnicLast4 != null) await p.setString(_kKycCnicLast4, kycCnicLast4!);
+    });
+    notifyListeners();
+  }
+
+  // --- Blue-tick verification (Batch 2, system 5) ---
+  /// Active verification plan, or null when not verified.
+  VerificationPlanKind? verificationPlan;
+
+  /// When a Weekly/Monthly tick expires. Null for Lifetime.
+  DateTime? verificationExpiresAt;
+
+  /// True when the tick was granted by an admin (not bought).
+  /// An admin can revoke an admin-granted tick.
+  bool verificationGrantedByAdmin = false;
+
+  /// True when the user asked the admin for a tick (grant request
+  /// recorded; the grant itself arrives from the admin/backend).
+  bool verificationRequested = false;
+
+  /// True when the blue tick is currently shown. Weekly/Monthly
+  /// ticks stop showing the moment they expire; Lifetime never
+  /// expires. (Expiry is a pure read — the stored plan is cleared
+  /// by [checkVerificationExpiry], called at startup.)
+  bool get isVerified {
+    if (verificationPlan == null) return false;
+    if (verificationPlan == VerificationPlanKind.lifetime) return true;
+    final exp = verificationExpiresAt;
+    return exp != null && exp.isAfter(DateTime.now());
+  }
+
+  /// Human label of the active plan, or '' when not verified.
+  String get verificationLabel {
+    return switch (verificationPlan) {
+      VerificationPlanKind.weekly => 'Weekly',
+      VerificationPlanKind.monthly => 'Monthly',
+      VerificationPlanKind.lifetime => 'Lifetime',
+      null => '',
+    };
+  }
+
+  /// Days left on a Weekly/Monthly tick (null for Lifetime / none).
+  int? get verificationDaysLeft {
+    final exp = verificationExpiresAt;
+    if (verificationPlan == null || verificationPlan == VerificationPlanKind.lifetime || exp == null) return null;
+    return exp.difference(DateTime.now()).inDays;
+  }
+
+  /// Clears an expired Weekly/Monthly tick (called at startup and
+  /// whenever the verification screen opens). The user sees a
+  /// renew prompt instead of a tick afterwards.
+  void checkVerificationExpiry() {
+    if (verificationPlan != null && verificationPlan != VerificationPlanKind.lifetime && !isVerified) {
+      verificationPlan = null;
+      verificationExpiresAt = null;
+      verificationGrantedByAdmin = false;
+      _persist((p) async {
+        await p.remove(_kVerifPlan);
+        await p.remove(_kVerifExpires);
+        await p.setBool(_kVerifAdmin, false);
+      });
+      notifyListeners();
+    }
+  }
+
+  /// Server apply point (ApiService) for verification grants /
+  /// purchases. The app never grants itself a tick.
+  void applyVerification({VerificationPlanKind? plan, DateTime? expiresAt, bool grantedByAdmin = false}) {
+    verificationPlan = plan;
+    verificationExpiresAt = expiresAt;
+    verificationGrantedByAdmin = grantedByAdmin;
+    _persist((p) async {
+      if (plan == null) {
+        await p.remove(_kVerifPlan);
+        await p.remove(_kVerifExpires);
+      } else {
+        await p.setString(_kVerifPlan, plan.name);
+        if (expiresAt != null) {
+          await p.setInt(_kVerifExpires, expiresAt.millisecondsSinceEpoch);
+        } else {
+          await p.remove(_kVerifExpires);
+        }
+      }
+      await p.setBool(_kVerifAdmin, grantedByAdmin);
+    });
+    notifyListeners();
+  }
+
+  /// Records that the user asked the admin for a tick.
+  void setVerificationRequested(bool value) {
+    verificationRequested = value;
+    _persist((p) => p.setBool(_kVerifRequested, value));
+    notifyListeners();
+  }
+
+  // --- Language (Batch 2, system 6) ---
+  /// Active language code (default 'en'). The full list lives in
+  /// localization.dart (AppLanguages); the admin can narrow the
+  /// offered list via AppConfig.supportedLocales.
+  String languageCode = 'en';
+
+  Locale get appLocale => Locale(languageCode);
+
+  /// Applies a language immediately (no restart): persists the
+  /// choice and notifies — MaterialApp rebuilds with the new
+  /// locale and every `tr()` call re-reads it. Unknown codes
+  /// fall back to English inside `tr()`.
+  void setLanguage(String code) {
+    final clean = code.trim().toLowerCase();
+    if (clean.isEmpty || clean == languageCode) return;
+    languageCode = clean;
+    _persist((p) => p.setString(_kLanguage, clean));
+    notifyListeners();
+  }
 
   // --- Theme ---
   bool darkMode = false;
@@ -310,6 +507,42 @@ class AppState extends ChangeNotifier {
       moderators
         ..clear()
         ..addAll(prefs.getStringList(_kModerators) ?? const []);
+      // Batch 2 — live approval / KYC / blue tick.
+      final liveRaw = prefs.getString(_kLiveApproval);
+      if (liveRaw != null) {
+        liveApprovalStatus = LiveApprovalStatus.values.firstWhere(
+          (e) => e.name == liveRaw,
+          orElse: () => LiveApprovalStatus.notRequested,
+        );
+      }
+      liveApprovalEtaText = prefs.getString(_kLiveEtaText);
+      final etaMs = prefs.getInt(_kLiveEtaAt);
+      if (etaMs != null) liveApprovalEtaAt = DateTime.fromMillisecondsSinceEpoch(etaMs);
+      liveApprovalRejectReason = prefs.getString(_kLiveRejectReason);
+      final kycRaw = prefs.getString(_kKycStatus);
+      if (kycRaw != null) {
+        kycStatus = KycStatus.values.firstWhere(
+          (e) => e.name == kycRaw,
+          orElse: () => KycStatus.none,
+        );
+      }
+      kycRejectReason = prefs.getString(_kKycReason);
+      kycCnicLast4 = prefs.getString(_kKycCnicLast4);
+      final verifRaw = prefs.getString(_kVerifPlan);
+      if (verifRaw != null) {
+        verificationPlan = VerificationPlanKind.values.firstWhere(
+          (e) => e.name == verifRaw,
+          orElse: () => VerificationPlanKind.weekly,
+        );
+      }
+      final expMs = prefs.getInt(_kVerifExpires);
+      if (expMs != null) verificationExpiresAt = DateTime.fromMillisecondsSinceEpoch(expMs);
+      verificationGrantedByAdmin = prefs.getBool(_kVerifAdmin) ?? false;
+      verificationRequested = prefs.getBool(_kVerifRequested) ?? false;
+      // Batch 2, system 6 — language (default English).
+      final langRaw = prefs.getString(_kLanguage);
+      if (langRaw != null && langRaw.trim().isNotEmpty) languageCode = langRaw.trim().toLowerCase();
+      checkVerificationExpiry();
     } catch (_) {
       // Defaults stay in place.
     }
