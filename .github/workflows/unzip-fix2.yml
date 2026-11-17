@@ -1,0 +1,22 @@
+name: Unzip Fix2
+permissions:
+  contents: write
+on:
+  push:
+    paths:
+      - 'paklive22-batch3-fix2.zip'
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip Batch-3 fix2 and commit
+        run: |
+          if [ ! -f paklive22-batch3-fix2.zip ]; then echo "no zip present, skipping"; exit 0; fi
+          unzip -o paklive22-batch3-fix2.zip
+          git rm -q paklive22-batch3-fix2.zip
+          git add lib/data/catalog.dart lib/widgets/gift_sheet.dart lib/main.dart lib/state/app_state.dart lib/screens/discover_screen.dart lib/screens/otp_screen.dart lib/screens/verification_screen.dart
+          git config user.name "Muse"
+          git config user.email "muse@paklive.local"
+          git commit -m "Batch-3 fix2: analyze errors (catalog imageUrl, platformDispatcher, discover child, otp const, unused import)" || echo "nothing to commit"
+          git push
