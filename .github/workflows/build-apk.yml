@@ -8,54 +8,60 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-java@v4
-      with:
-        distribution: temurin
-        java-version: '17'
-    - uses: subosito/flutter-action@v2
-      with:
-        channel: stable
-    - run: flutter pub get
-    - name: Generate Gradle wrapper (gradlew missing from source)
-      run: |
-        cd android
-        if [ ! -f local.properties ]; then
-        echo "flutter.sdk=$(dirname "$(dirname "$(command -v flutter)")")" > local.properties
-        fi
-        cat local.properties
-        cd /tmp
-        curl -L -o gradle-9.5.0-bin.zip https://services.gradle.org/distributions/gradle-9.5.0-bin.zip
-        unzip -q gradle-9.5.0-bin.zip
-        /tmp/gradle-9.5.0/bin/gradle -p "$GITHUB_WORKSPACE/android" wrapper --gradle-version 9.5.0
-        /tmp/gradle-9.5.0/bin/gradle --stop || true
-        rm -rf /tmp/gradle-9.5.0 /tmp/gradle-9.5.0-bin.zip
-        cd "$GITHUB_WORKSPACE/android"
-        chmod +x gradlew
-        ls -la gradlew gradle/wrapper/
-    - name: Analyze (errors + warnings fail; info-level lints do not)
-      run: flutter analyze --no-fatal-infos
-    - name: Release signing keystore (from GitHub secrets)
-      # Batch 3: one fixed release keystore so updates install over
-      # the old build. Skipped when the secrets are not set yet —
-      # the build then falls back to debug signing (old behaviour).
-      if: ${{ secrets.KEYSTORE_BASE64 != '' }}
-      env:
-        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      run: |
-        echo "$KEYSTORE_BASE64" | base64 -d > android/app/paklive-release.keystore
-        cat > android/key.properties <<EOF
-        storePassword=$KEYSTORE_PASSWORD
-        keyPassword=$KEY_PASSWORD
-        keyAlias=$KEY_ALIAS
-        storeFile=paklive-release.keystore
-        EOF
-    - name: Build release APK (split per ABI, smaller install size)
-      run: flutter build apk --release --split-per-abi
-    - uses: actions/upload-artifact@v4
-      with:
-        name: paklive22-app-release
-        path: build/app/outputs/flutter-apk/*.apk
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Generate Gradle wrapper (gradlew missing from source)
+        run: |
+          cd android
+          if [ ! -f local.properties ]; then
+            echo "flutter.sdk=$(dirname "$(dirname "$(command -v flutter)")")" > local.properties
+          fi
+          cat local.properties
+          cd /tmp
+          curl -L -o gradle-9.5.0-bin.zip https://services.gradle.org/distributions/gradle-9.5.0-bin.zip
+          unzip -q gradle-9.5.0-bin.zip
+          /tmp/gradle-9.5.0/bin/gradle -p "$GITHUB_WORKSPACE/android" wrapper --gradle-version 9.5.0
+          /tmp/gradle-9.5.0/bin/gradle --stop || true
+          rm -rf /tmp/gradle-9.5.0 /tmp/gradle-9.5.0-bin.zip
+          cd "$GITHUB_WORKSPACE/android"
+          chmod +x gradlew
+          ls -la gradlew gradle/wrapper/
+      - name: Analyze (errors + warnings fail; info-level lints do not)
+        run: flutter analyze --no-fatal-infos
+      - name: Release signing keystore (from GitHub secrets)
+        # Batch 3: one fixed release keystore so updates install over
+        # the old build. Skipped when the secrets are not set yet —
+        # the build then falls back to debug signing (old behaviour).
+        # NOTE: `secrets` is NOT allowed in a step-level `if:`
+        # (GitHub rejects the whole workflow at validation), so the
+        # check lives inside the script instead.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No release keystore secret set — building with debug signing."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/paklive-release.keystore
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=paklive-release.keystore
+          EOF
+      - name: Build release APK (split per ABI, smaller install size)
+        run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paklive22-app-release
+          path: build/app/outputs/flutter-apk/*.apk
