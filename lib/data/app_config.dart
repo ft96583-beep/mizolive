@@ -1,3 +1,7 @@
+import 'package:flutter/material.dart';
+
+import 'catalog.dart';
+
 /// One blue-tick verification plan (Batch 2, system 5).
 /// `durationDays: -1` = Lifetime, never expires.
 class VerificationPlanOption {
@@ -21,6 +25,227 @@ class VerificationPlanOption {
   }
 
   Map<String, dynamic> toJson() => {'id': id, 'label': label, 'price_rs': priceRs, 'duration_days': durationDays};
+}
+
+/// One manual payment method (Batch 3). The admin sets the 5
+/// accounts via GET /config -> `payment_methods` — the app NEVER
+/// hard-codes account numbers or invents methods. `qrImageUrl` is
+/// the payment QR the user scans; `instructions` is the text shown
+/// on the instructions page. Empty list = no methods set yet.
+class PaymentMethod {
+  final String id;
+  final String name;
+  final String accountLabel;
+  final String accountNumber;
+  final String qrImageUrl;
+  final String instructions;
+  const PaymentMethod({required this.id, required this.name, this.accountLabel = 'Account number', this.accountNumber = '', this.qrImageUrl = '', this.instructions = ''});
+
+  static PaymentMethod? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    if (id.isEmpty || name.isEmpty) return null;
+    String str(Object? v) => v is String ? v.trim() : '';
+    return PaymentMethod(
+      id: id,
+      name: name,
+      accountLabel: str(j['account_label']).isEmpty ? 'Account number' : str(j['account_label']),
+      accountNumber: str(j['account_number']),
+      qrImageUrl: str(j['qr_image_url']).isEmpty ? str(j['qrImageUrl']) : str(j['qr_image_url']),
+      instructions: str(j['instructions']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'account_label': accountLabel, 'account_number': accountNumber, 'qr_image_url': qrImageUrl, 'instructions': instructions};
+}
+
+/// One VIP tier (Batch 3). The VIP system is the Premium Club
+/// plans (Silver / Gold / Diamond) as admin-managed tiers — the
+/// app reads them from GET /config -> `vip_tiers`; the local list
+/// below is the default until the admin changes it.
+class VipTier {
+  final String id;
+  final String name;
+  final int priceRs;
+  final String period;
+  final List<String> perks;
+  const VipTier({required this.id, required this.name, required this.priceRs, this.period = '/month', this.perks = const []});
+
+  static VipTier? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    final price = (j['price_rs'] as num?)?.toInt() ?? (j['priceRs'] as num?)?.toInt();
+    if (id.isEmpty || name.isEmpty || price == null) return null;
+    final perks = (j['perks'] is List) ? (j['perks'] as List).map((e) => '$e').toList() : const <String>[];
+    return VipTier(id: id, name: name, priceRs: price, period: '${j['period'] ?? '/month'}', perks: perks);
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'price_rs': priceRs, 'period': period, 'perks': perks};
+}
+
+/// One agency (Batch 3 — video): the admin-managed agency list.
+/// Shown on the Agency screen with its unique code, owner and
+/// WhatsApp number; a user applies with the code. The admin adds
+/// agencies via GET /config -> `agencies`.
+class AgencyInfo {
+  final String id;
+  final String name;
+  final String owner;
+  final String whatsapp;
+  final String code;
+  const AgencyInfo({required this.id, required this.name, this.owner = '', this.whatsapp = '', required this.code});
+
+  static AgencyInfo? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    final code = '${j['code'] ?? ''}'.trim();
+    if (id.isEmpty || name.isEmpty || code.isEmpty) return null;
+    return AgencyInfo(
+      id: id,
+      name: name,
+      owner: '${j['owner'] ?? ''}'.trim(),
+      whatsapp: '${j['whatsapp'] ?? ''}'.trim(),
+      code: code,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'owner': owner, 'whatsapp': whatsapp, 'code': code};
+}
+
+/// One shop item (Batch 3 — VidLive shop). Frames, entry banners,
+/// chat bubbles and pets. Prices are coins; `durationDays: -1` =
+/// Permanent (frames/banners/bubbles) or Lifetime (pets). The admin
+/// manages the catalogue via GET /config -> `shop_items`; the list
+/// below is the built-in default (the Baby Fire Dragon's 100,000
+/// coins VIP price is from the VidLive reference video).
+class ShopItem {
+  final String id;
+  final String name;
+  final String kind; // 'frame' | 'banner' | 'bubble' | 'pet'
+  final int priceCoins;
+  final int durationDays;
+  final String icon;
+  final List<String> colors;
+  final bool isVip;
+  final String description;
+  final String voiceLine;
+  const ShopItem({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.priceCoins,
+    this.durationDays = -1,
+    this.icon = 'gift',
+    this.colors = const [],
+    this.isVip = false,
+    this.description = '',
+    this.voiceLine = '',
+  });
+
+  static ShopItem? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    final kind = '${j['kind'] ?? ''}'.trim().toLowerCase();
+    final price = (j['price_coins'] as num?)?.toInt() ?? (j['priceCoins'] as num?)?.toInt();
+    if (id.isEmpty || name.isEmpty || kind.isEmpty || price == null) return null;
+    final colors = (j['colors'] is List) ? (j['colors'] as List).map((e) => '$e').toList() : const <String>[];
+    return ShopItem(
+      id: id,
+      name: name,
+      kind: kind,
+      priceCoins: price,
+      durationDays: (j['duration_days'] as num?)?.toInt() ?? (j['durationDays'] as num?)?.toInt() ?? -1,
+      icon: '${j['icon'] ?? 'gift'}',
+      colors: colors,
+      isVip: j['is_vip'] == true || j['isVip'] == true,
+      description: '${j['description'] ?? ''}',
+      voiceLine: '${j['voice_line'] ?? j['voiceLine'] ?? ''}',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'price_coins': priceCoins,
+        'duration_days': durationDays,
+        'icon': icon,
+        'colors': colors,
+        'is_vip': isVip,
+        'description': description,
+        'voice_line': voiceLine,
+      };
+
+  /// Gradient colours for the item's art (hex strings parsed the
+  /// same way as gift colours; fallback = the Pak Live green).
+  List<Color> get gradientColors {
+    final cols = colors.map(AppConfig._colorFromHex).whereType<Color>().toList();
+    if (cols.isEmpty) return const [Color(0xFF0B7A5C), Color(0xFF0FA47A)];
+    if (cols.length == 1) return [cols.first, cols.first];
+    return cols;
+  }
+
+  /// '7 days' / '30 days' / 'Permanent' (frames, banners, bubbles)
+  /// or 'Lifetime' (pets) for `durationDays: -1`.
+  String get durationText {
+    if (durationDays < 0) return kind == 'pet' ? 'Lifetime' : 'Permanent';
+    if (durationDays == 1) return '1 day';
+    return '$durationDays days';
+  }
+}
+
+/// One admin-set gift (Batch 3). The admin panel adds gifts via
+/// GET /config -> `gifts`; each gift is a name, a coin price, an
+/// icon name (mapped to a built-in icon) and/or a remote artwork
+/// URL (PNG/JPG/SVG). Empty catalog = the built-in gifts.
+class GiftOption {
+  final String id;
+  final String name;
+  final int coins;
+  final String icon;
+  final List<String> colors;
+  final String tier;
+  final String? imageUrl;
+  const GiftOption({required this.id, required this.name, required this.coins, this.icon = 'gift', this.colors = const [], this.tier = 'classic', this.imageUrl});
+
+  static GiftOption? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    final coins = (j['coins'] as num?)?.toInt();
+    if (id.isEmpty || name.isEmpty || coins == null) return null;
+    final colors = (j['colors'] is List) ? (j['colors'] as List).map((e) => '$e').toList() : const <String>[];
+    final img = j['image_url'] ?? j['imageUrl'];
+    return GiftOption(
+      id: id,
+      name: name,
+      coins: coins,
+      icon: '${j['icon'] ?? 'gift'}',
+      colors: colors,
+      tier: '${j['tier'] ?? 'classic'}',
+      imageUrl: img is String && img.trim().isNotEmpty ? img.trim() : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'coins': coins, 'icon': icon, 'colors': colors, 'tier': tier, if (imageUrl != null) 'image_url': imageUrl};
+}
+
+/// One admin-set entry banner (Batch 3). Shown as a preview strip
+/// on the Premium screen; the admin panel owns the real store.
+class EntryBanner {
+  final String id;
+  final String name;
+  final String imageUrl;
+  const EntryBanner({required this.id, required this.name, this.imageUrl = ''});
+
+  static EntryBanner? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    if (id.isEmpty || name.isEmpty) return null;
+    final img = j['image_url'] ?? j['imageUrl'];
+    return EntryBanner(id: id, name: name, imageUrl: img is String ? img.trim() : '');
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'image_url': imageUrl};
 }
 
 /// Admin-manageable app configuration.
@@ -77,6 +302,24 @@ class AppConfig {
       'Fake activity, duplicate accounts or abuse can lead to reward removal and account action.';
 
   // ---------------------------------------------------------------
+  // Currency + referral reward (Batch 3 — video).
+  // ---------------------------------------------------------------
+
+  /// Currency label shown before every price (default 'Rs'). The
+  /// admin sets it via /config `currency` (e.g. 'Rs', 'PKR', '$').
+  /// Prices themselves stay in the admin's currency.
+  static String currency = 'Rs';
+
+  /// Formats an amount with the admin-set currency label.
+  static String money(int amountRs) => '$currency $amountRs';
+
+  /// Coins a new user gets for entering a referral code at
+  /// registration (video: "referral code entry gives a reward").
+  /// Default 0 = OFF until the admin sets an amount — the app
+  /// never invents a reward value.
+  static int referralRewardCoins = 0;
+
+  // ---------------------------------------------------------------
   // Remote logo (Batch 2, system 1) — admin-selected app logo.
   // ---------------------------------------------------------------
 
@@ -95,11 +338,185 @@ class AppConfig {
   /// the admin panel owns the real prices; the app never
   /// hard-codes a price anywhere else. `durationDays: -1` =
   /// Lifetime (never expires).
+  /// Batch 3 (video): buying is OFF — the blue tick is granted by
+  /// the admin only. The plans stay defined here as the admin's
+  /// reference (durations for grants), but no buy UI reads them.
   static List<VerificationPlanOption> verificationPlans = [
     VerificationPlanOption(id: 'weekly', label: 'Weekly', priceRs: 499, durationDays: 7),
     VerificationPlanOption(id: 'monthly', label: 'Monthly', priceRs: 1499, durationDays: 30),
     VerificationPlanOption(id: 'lifetime', label: 'Lifetime', priceRs: 9999, durationDays: -1),
   ];
+
+  // ---------------------------------------------------------------
+  // VIP tiers (Batch 3) — GET /config -> `vip_tiers`.
+  // ---------------------------------------------------------------
+
+  /// Admin-managed VIP tiers (same plans as the Premium Club).
+  static List<VipTier> vipTiers = [
+    const VipTier(id: 'vip-silver', name: 'Silver', priceRs: 299, perks: ['Silver name frame', 'Premium badge on profile', 'Priority in chat']),
+    const VipTier(id: 'vip-gold', name: 'Gold', priceRs: 599, perks: ['Golden name frame & entry banner', 'Premium badge + chat bubble style', 'Priority support', 'Exclusive gift discounts']),
+    const VipTier(id: 'vip-diamond', name: 'Diamond', priceRs: 1999, perks: ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line']),
+  ];
+
+  // ---------------------------------------------------------------
+  // Agencies (Batch 3 — video): the admin-managed agency list.
+  // ---------------------------------------------------------------
+
+  /// Agencies listed on the Agency screen (GET /config ->
+  /// `agencies`). EMPTY default — the app never invents agencies;
+  /// the list appears only when the admin adds one.
+  static List<AgencyInfo> agencies = [];
+
+  // ---------------------------------------------------------------
+  // VidLive shop + ID transfer (Batch 3).
+  // ---------------------------------------------------------------
+
+  /// ID transfer ON/OFF, owned by the admin (GET /config ->
+  /// `id_transfer_enabled`). Default ON — the feature ships in
+  /// Batch 3 and the admin can switch it off at any time; when
+  /// OFF the app shows an honest "turned off by the admin" state.
+  static bool idTransferEnabled = true;
+
+  /// The VidLive shop catalogue (GET /config -> `shop_items`).
+  /// Built-in defaults below; the admin's list replaces them when
+  /// the server sends a non-empty list.
+  static List<ShopItem> shopItems = [
+    const ShopItem(id: 'frame-gold-7d', name: 'Golden Frame', kind: 'frame', priceCoins: 500, durationDays: 7, icon: 'crown', colors: ['F5B301', 'FFD34D'], description: 'A golden frame around your avatar.'),
+    const ShopItem(id: 'frame-diamond-30d', name: 'Diamond Frame', kind: 'frame', priceCoins: 1500, durationDays: 30, icon: 'diamond', colors: ['67E8F9', '2563EB'], description: 'A sparkling diamond frame for a month.'),
+    const ShopItem(id: 'frame-royal-perm', name: 'Royal Frame', kind: 'frame', priceCoins: 5000, durationDays: -1, icon: 'castle', colors: ['A855F7', 'EC4899'], description: 'A royal frame, forever yours.'),
+    const ShopItem(id: 'banner-gold-7d', name: 'Golden Entry Banner', kind: 'banner', priceCoins: 800, durationDays: 7, icon: 'star', colors: ['F5B301', 'FF7A1A'], description: 'A golden banner when you enter a room.'),
+    const ShopItem(id: 'banner-royal-30d', name: 'Royal Entry Banner', kind: 'banner', priceCoins: 2000, durationDays: 30, icon: 'crown', colors: ['A855F7', '6366F1'], description: 'A royal banner for a month of entries.'),
+    const ShopItem(id: 'bubble-gold-30d', name: 'Golden Chat Bubble', kind: 'bubble', priceCoins: 600, durationDays: 30, icon: 'heart', colors: ['F5B301', 'FFD34D'], description: 'Your chat messages in gold.'),
+    const ShopItem(id: 'bubble-diamond-perm', name: 'Diamond Chat Bubble', kind: 'bubble', priceCoins: 2500, durationDays: -1, icon: 'diamond', colors: ['67E8F9', '2563EB'], description: 'Your chat messages in diamond, forever.'),
+    const ShopItem(id: 'pet-dragon', name: 'Baby Fire Dragon', kind: 'pet', priceCoins: 100000, durationDays: -1, icon: 'pet', colors: ['FF4D4D', 'FF7A1A'], isVip: true, description: 'A baby fire dragon pet with emotes and a voice line.', voiceLine: 'Rawr! I breathe fire for you!'),
+    const ShopItem(id: 'pet-cat', name: 'Lucky Cat', kind: 'pet', priceCoins: 20000, durationDays: -1, icon: 'pet', colors: ['FFD34D', 'FF8A5B'], description: 'A lucky cat pet with emotes and a voice line.', voiceLine: 'Meow! Good luck follows you!'),
+    const ShopItem(id: 'pet-phoenix', name: 'Phoenix', kind: 'pet', priceCoins: 50000, durationDays: -1, icon: 'pet', colors: ['F97316', 'EC4899'], isVip: true, description: 'A phoenix pet with emotes and a voice line.', voiceLine: 'I rise from the flames, just for you!'),
+  ];
+
+  /// A shop item by id, or null when it is not in the catalogue.
+  static ShopItem? shopItemById(String id) {
+    for (final it in shopItems) {
+      if (it.id == id) return it;
+    }
+    return null;
+  }
+
+  /// The VIP tier matching a Premium plan name (case-insensitive),
+  /// or null when the account has no VIP.
+  static VipTier? vipTierForPlanName(String planName) {
+    final clean = planName.trim().toLowerCase();
+    if (clean.isEmpty) return null;
+    for (final t in vipTiers) {
+      if (t.name.toLowerCase() == clean) return t;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------
+  // Admin-set gifts + remote images (Batch 3) — GET /config.
+  // ---------------------------------------------------------------
+
+  /// Gifts the admin added (`gifts`). Empty = the built-in
+  /// catalogue in AppData.gifts. The GiftSheet reads
+  /// [effectiveGifts], never this list directly.
+  static List<GiftOption> giftCatalog = [];
+
+  /// The gifts the GiftSheet shows: the admin's catalog when the
+  /// server sent one, otherwise the built-in gifts.
+  static List<GiftItem> effectiveGifts() {
+    if (giftCatalog.isEmpty) return AppData.gifts;
+    return giftCatalog.map((o) {
+      final cols = o.colors.map(_colorFromHex).whereType<Color>().toList();
+      return GiftItem(
+        id: o.id,
+        name: o.name,
+        coins: o.coins,
+        icon: _iconForName(o.icon),
+        colors: cols.isEmpty ? const [Color(0xFF0B7A5C), Color(0xFF0FA47A)] : (cols.length == 1 ? [cols.first, cols.first] : cols),
+        tier: _tierForName(o.tier),
+        imageUrl: o.imageUrl,
+      );
+    }).toList();
+  }
+
+  static IconData _iconForName(String name) {
+    return switch (name.trim().toLowerCase()) {
+      'rose' || 'flower' => Icons.local_florist,
+      'heart' => Icons.favorite,
+      'star' => Icons.star,
+      'teddy' || 'toy' => Icons.smart_toy,
+      'perfume' || 'spa' => Icons.spa,
+      'diamond' || 'gem' => Icons.diamond,
+      'crown' => Icons.workspace_premium,
+      'car' => Icons.directions_car,
+      'rocket' => Icons.rocket_launch,
+      'castle' => Icons.castle,
+      'yacht' || 'boat' => Icons.sailing,
+      'lion' || 'pet' => Icons.pets,
+      _ => Icons.card_giftcard,
+    };
+  }
+
+  static GiftTier _tierForName(String name) {
+    return switch (name.trim().toLowerCase()) {
+      'grand' => GiftTier.grand,
+      'luxury' => GiftTier.luxury,
+      _ => GiftTier.classic,
+    };
+  }
+
+  static Color? _colorFromHex(String raw) {
+    var hex = raw.trim().replaceAll('#', '').replaceAll('0x', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    if (hex.length != 8) return null;
+    final v = int.tryParse(hex, radix: 16);
+    return v == null ? null : Color(v);
+  }
+
+  /// Named remote images the admin set (`remote_images`), e.g.
+  /// `checkin_logo`, `entry_banner_1`. The app reads them by name;
+  /// a missing name falls back to the bundled art.
+  static Map<String, String> remoteImages = {};
+
+  /// Check-in logo URL (`checkin_logo_url`, or
+  /// `remote_images['checkin_logo']`). Empty = the built-in icon.
+  static String checkInLogoUrl = '';
+
+  /// Entry banners the admin set (`entry_banners`). The three
+  /// defaults are bundled-gradient previews, not server data.
+  static List<EntryBanner> entryBanners = [
+    const EntryBanner(id: 'banner-golden', name: 'Golden Entry'),
+    const EntryBanner(id: 'banner-royal', name: 'Royal Purple'),
+    const EntryBanner(id: 'banner-emerald', name: 'Emerald Wave'),
+  ];
+
+  // ---------------------------------------------------------------
+  // Manual payment methods (Batch 3) — GET /config.
+  // ---------------------------------------------------------------
+
+  /// The 5 payment accounts the admin set (`payment_methods`).
+  /// DEMO default (Boss, 2026-11-17: "demo data add kardo") — 5
+  /// clearly fake accounts so the recharge flow can be tested
+  /// end-to-end. The numbers are placeholders (0300-1234567,
+  /// PK00DEMO…), never real accounts. The admin's real accounts
+  /// from GET /config replace them; an empty list from the server
+  /// clears them again ("methods not set yet").
+  static List<PaymentMethod> paymentMethods = [
+    const PaymentMethod(id: 'jazzcash', name: 'JazzCash', accountLabel: 'JazzCash number', accountNumber: '0300-1234567', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'easypaisa', name: 'Easypaisa', accountLabel: 'Easypaisa number', accountNumber: '0301-7654321', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'ubl', name: 'UBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000001', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'hbl', name: 'HBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000002', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'meezan', name: 'Meezan Bank', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000003', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+  ];
+
+  // ---------------------------------------------------------------
+  // Raffle (Batch 3) — GET /config -> `raffle_landing_url`.
+  // ---------------------------------------------------------------
+
+  /// Landing-page URL a raffle link opens (admin-selected, own
+  /// domain/subdomain). Empty = not configured yet; the app never
+  /// invents a raffle link.
+  static String raffleLandingUrl = '';
 
   // ---------------------------------------------------------------
   // Languages (Batch 2, system 6) — GET /config.
@@ -155,10 +572,103 @@ class AppConfig {
     }
     final terms = j['rewardsTerms'];
     if (terms is String && terms.trim().isNotEmpty) rewardsTerms = terms.trim();
+    // Batch 3 — currency + referral reward + agencies (video).
+    final cur = j['currency'];
+    if (cur is String && cur.trim().isNotEmpty) currency = cur.trim();
+    final refReward = j['referral_reward_coins'];
+    if (refReward is num && refReward.toInt() >= 0) referralRewardCoins = refReward.toInt();
+    final ags = j['agencies'];
+    if (ags is List) {
+      final parsed = <AgencyInfo>[];
+      for (final raw in ags) {
+        if (raw is Map) {
+          final a = AgencyInfo.fromJson(raw.cast<String, dynamic>());
+          if (a != null) parsed.add(a);
+        }
+      }
+      agencies = parsed; // replace even with an empty list
+    }
+    // Batch 3 — VidLive: ID transfer toggle + shop catalogue.
+    final idt = j['id_transfer_enabled'];
+    if (idt is bool) idTransferEnabled = idt;
+    final shop = j['shop_items'];
+    if (shop is List) {
+      final parsed = <ShopItem>[];
+      for (final raw in shop) {
+        if (raw is Map) {
+          final it = ShopItem.fromJson(raw.cast<String, dynamic>());
+          if (it != null) parsed.add(it);
+        }
+      }
+      if (parsed.isNotEmpty) shopItems = parsed;
+    }
     final seats = j['audioSeatOptions'];
     if (seats is List && seats.isNotEmpty) {
       // Kept for the admin contract; the option list itself is a
       // fixed product choice (2/4/6/8) and is not overwritten here.
+    }
+    // Batch 3 — VIP tiers.
+    final vip = j['vip_tiers'];
+    if (vip is List && vip.isNotEmpty) {
+      final parsed = <VipTier>[];
+      for (final raw in vip) {
+        if (raw is Map) {
+          final t = VipTier.fromJson(raw.cast<String, dynamic>());
+          if (t != null) parsed.add(t);
+        }
+      }
+      if (parsed.isNotEmpty) vipTiers = parsed;
+    }
+    // Batch 3 — admin-set gifts (replace the built-in catalogue).
+    final gifts = j['gifts'];
+    if (gifts is List) {
+      final parsed = <GiftOption>[];
+      for (final raw in gifts) {
+        if (raw is Map) {
+          final g = GiftOption.fromJson(raw.cast<String, dynamic>());
+          if (g != null) parsed.add(g);
+        }
+      }
+      giftCatalog = parsed;
+    }
+    // Batch 3 — remote images + check-in logo + entry banners.
+    final remote = j['remote_images'];
+    if (remote is Map) {
+      final parsed = <String, String>{};
+      remote.forEach((k, v) {
+        if (v is String && v.trim().isNotEmpty) parsed['$k'] = v.trim();
+      });
+      remoteImages = parsed;
+      checkInLogoUrl = parsed['checkin_logo'] ?? checkInLogoUrl;
+    }
+    final checkInLogo = j['checkin_logo_url'];
+    if (checkInLogo is String && checkInLogo.trim().isNotEmpty) checkInLogoUrl = checkInLogo.trim();
+    final banners = j['entry_banners'];
+    if (banners is List && banners.isNotEmpty) {
+      final parsed = <EntryBanner>[];
+      for (final raw in banners) {
+        if (raw is Map) {
+          final b = EntryBanner.fromJson(raw.cast<String, dynamic>());
+          if (b != null) parsed.add(b);
+        }
+      }
+      if (parsed.isNotEmpty) entryBanners = parsed;
+    }
+    // Batch 3 — raffle landing URL.
+    final raffleUrl = j['raffle_landing_url'];
+    if (raffleUrl is String && raffleUrl.trim().isNotEmpty) raffleLandingUrl = raffleUrl.trim();
+    // Batch 3 — manual payment methods (replace, even with an empty
+    // list, so the admin can withdraw methods without an update).
+    final methods = j['payment_methods'];
+    if (methods is List) {
+      final parsed = <PaymentMethod>[];
+      for (final raw in methods) {
+        if (raw is Map) {
+          final m = PaymentMethod.fromJson(raw.cast<String, dynamic>());
+          if (m != null) parsed.add(m);
+        }
+      }
+      paymentMethods = parsed;
     }
   }
 }

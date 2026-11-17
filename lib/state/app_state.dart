@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/app_config.dart';
 import '../data/levels.dart';
+import '../data/topup_request.dart';
+import '../data/vidlive.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
@@ -41,13 +45,26 @@ class AppState extends ChangeNotifier {
   static final AppState instance = AppState._();
 
   // Preference keys (device-local).
-  static const _kDarkMode = 'pl_dark_mode';
   static const _kAvatarPath = 'pl_avatar_path';
   static const _kGalleryAsked = 'pl_gallery_asked';
   static const _kWelcomeCreated = 'pl_welcome_created';
   static const _kBio = 'pl_user_bio';
+  // Batch 3 — profile age + gender (video: only name + age
+  // changeable, male/female shown on the profile).
+  static const _kAge = 'pl_user_age';
+  static const _kGender = 'pl_user_gender';
   static const _kReferredBy = 'pl_referred_by';
+  static const _kRaffleCode = 'pl_raffle_code';
+  static const _kRaffleCounted = 'pl_raffle_counted';
+  // Batch 3 — manual top-up requests (pending admin verification).
+  static const _kTopUpRequests = 'pl_topup_requests';
   static const _kModerators = 'pl_moderators';
+  // Batch 3 — VidLive (shop / market / ID transfer).
+  static const _kOwnedShopItems = 'pl_owned_shop_items';
+  static const _kEquippedFrame = 'pl_equipped_frame';
+  static const _kMarketListings = 'pl_market_listings';
+  static const _kReportedListings = 'pl_reported_listings';
+  static const _kTransfers = 'pl_id_transfers';
   // Batch 2 (live approval / KYC / blue tick) — device-local
   // demo state until the backend owns it.
   static const _kLiveApproval = 'pl_live_approval';
@@ -63,11 +80,18 @@ class AppState extends ChangeNotifier {
   static const _kVerifRequested = 'pl_verif_requested';
   // Batch 2, system 6 — language.
   static const _kLanguage = 'pl_language_code';
+  // Batch 3 — signed-in session (so a process kill / restart
+  // lands the user back on Home, not on Login).
+  static const _kSignedIn = 'pl_signed_in';
 
   String userName = 'New User';
   String userHandle = '@newuser';
   String userId = 'PL-10000';
   String bio = '';
+  // Batch 3 — profile age + gender (video). Both optional; unset
+  // means not shown. Gender is one of 'Male' / 'Female' / 'Other'.
+  int? age;
+  String? gender;
   int userSeed = 2;
   int userLevel = 1;
 
@@ -90,6 +114,36 @@ class AppState extends ChangeNotifier {
   int giftsSentCount = 0;
   int roomsWatched = 0;
   int livesHosted = 0;
+
+  // --- Ranking counters (Batch 3) — real session totals used for
+  // the "You" row on the Rankings screen. In-memory like the other
+  // counters; the server owns the real leaderboard once connected.
+  int totalCoinsSpent = 0;
+  int totalDiamondsEarned = 0;
+
+  // --- Raffle (Batch 3) ---
+  /// The raffle code this account registered with (from a raffle
+  /// link). Stored locally and sent with the register payload as
+  /// `raffle_code`.
+  String? raffleCode;
+
+  /// True when this account was created through a raffle link —
+  /// that IS the count event. A download alone never counts, and
+  /// the app never claims a count it did not see happen.
+  bool raffleCounted = false;
+
+  // --- Manual top-up requests (Batch 3) ---
+  /// Requests the user submitted (TID + optional screenshot).
+  /// They stay PENDING until the admin verifies the payment —
+  /// coins are added only then. Persisted so a restart never
+  /// loses a submitted request.
+  List<TopUpRequest> pendingTopUps = [];
+
+  void addTopUpRequest(TopUpRequest r) {
+    pendingTopUps = [r, ...pendingTopUps];
+    _persist((p) => p.setString(_kTopUpRequests, jsonEncode(pendingTopUps.map((e) => e.toJson()).toList())));
+    notifyListeners();
+  }
 
   // --- Referral (video issues #4, #5, #33) ---
   /// The referral code this account entered at registration (the
@@ -387,6 +441,7 @@ class AppState extends ChangeNotifier {
     if (coins < amount) return false;
     coins -= amount;
     wealthXp += amount; // spending grows your Wealth Level
+    totalCoinsSpent += amount;
     notifyListeners();
     return true;
   }
@@ -397,9 +452,113 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Batch 3 — VidLive -----------------------------------------
+
+  /// People who visited this profile. DEMO seeds until the backend
+  /// reports real visits.
+  List<ProfileVisitor> visitors = const [
+    ProfileVisitor(name: 'Ayesha Khan', handle: '@ayesha_live', visitedLabel: '2h ago'),
+    ProfileVisitor(name: 'Bilal Ahmed', handle: '@bilal_rocks', visitedLabel: '5h ago'),
+    ProfileVisitor(name: 'Sana Malik', handle: '@sana_m', visitedLabel: 'Yesterday'),
+  ];
+
+  int get visitorCount => visitors.length;
+
+  /// Shop items this user owns (by ShopItem id).
+  Set<String> ownedShopItemIds = {};
+
+  /// The equipped frame's ShopItem id (null = no frame).
+  String? equippedFrameId;
+
+  /// Coin-market listings. DEMO seeds until the backend serves
+  /// real ones; listings the user creates are persisted too.
+  List<MarketListing> marketListings = const [
+    MarketListing(id: 'demo-m1', sellerName: 'Coin Seller PK', sellerHandle: '@coins_pk', coins: 1000, priceRs: 550, paymentMethod: 'Easypaisa', badge: 'Officially'),
+    MarketListing(id: 'demo-m2', sellerName: 'Hassan Raza', sellerHandle: '@hassan_r', coins: 500, priceRs: 280, paymentMethod: 'JazzCash', badge: 'New'),
+    MarketListing(id: 'demo-m3', sellerName: 'Fatima Noor', sellerHandle: '@fatima_n', coins: 5000, priceRs: 2600, paymentMethod: 'Easypaisa', badge: ''),
+  ];
+
+  /// Listing ids the user reported (anti-cheating).
+  Set<String> reportedListingIds = {};
+
+  /// ID transfers this user sent (newest first).
+  List<IdTransfer> transferHistory = [];
+
+  /// Buys a shop item with coins. Returns false when already owned
+  /// or when the balance is too low — nothing is faked.
+  bool buyShopItem(ShopItem item) {
+    if (ownedShopItemIds.contains(item.id)) return false;
+    if (!spendCoins(item.priceCoins)) return false;
+    ownedShopItemIds.add(item.id);
+    _persist((p) => p.setStringList(_kOwnedShopItems, ownedShopItemIds.toList()));
+    notifyListeners();
+    return true;
+  }
+
+  /// Equips an owned frame (null = take the frame off).
+  void equipFrame(String? itemId) {
+    if (itemId != null && !ownedShopItemIds.contains(itemId)) return;
+    equippedFrameId = itemId;
+    if (itemId == null) {
+      _persist((p) => p.remove(_kEquippedFrame));
+    } else {
+      _persist((p) => p.setString(_kEquippedFrame, itemId));
+    }
+    notifyListeners();
+  }
+
+  /// Posts the user's own market listing (local until the backend
+  /// connects; the listing shows with no DEMO label).
+  void addMarketListing({required int coins, required int priceRs, required String paymentMethod}) {
+    final item = MarketListing(
+      id: 'u-${DateTime.now().millisecondsSinceEpoch}',
+      sellerName: userName,
+      sellerHandle: userHandle,
+      coins: coins,
+      priceRs: priceRs,
+      paymentMethod: paymentMethod,
+      isDemo: false,
+    );
+    marketListings = [item, ...marketListings];
+    _persist((p) => p.setString(_kMarketListings, jsonEncode(marketListings.map((m) => m.toJson()).toList())));
+    notifyListeners();
+  }
+
+  /// Reports a listing (anti-cheating). The report is stored on
+  /// the device; the admin reviews it once the backend connects.
+  void reportListing(String id) {
+    reportedListingIds.add(id);
+    _persist((p) => p.setStringList(_kReportedListings, reportedListingIds.toList()));
+    notifyListeners();
+  }
+
+  /// Sends coins to another user by ID / username. Returns an
+  /// error message, or null on success. The admin can switch ID
+  /// transfer off; the balance is really deducted and the transfer
+  /// is recorded in the history.
+  String? sendIdTransfer({required String recipient, required int amountCoins}) {
+    if (!AppConfig.idTransferEnabled) return 'ID transfer is turned off by the admin.';
+    final to = recipient.trim();
+    if (to.isEmpty) return 'Please enter the recipient ID or username.';
+    final clean = to.toLowerCase().replaceFirst('@', '');
+    final self = userHandle.toLowerCase().replaceFirst('@', '');
+    if (clean == self || to == userId) return 'You cannot send coins to yourself.';
+    if (amountCoins <= 0) return 'Please enter an amount greater than 0.';
+    if (amountCoins > coins) return 'Not enough coins — recharge first.';
+    if (!spendCoins(amountCoins)) return 'Not enough coins — recharge first.';
+    transferHistory = [
+      IdTransfer(id: 't-${DateTime.now().millisecondsSinceEpoch}', recipient: to, amountCoins: amountCoins, createdAtMs: DateTime.now().millisecondsSinceEpoch),
+      ...transferHistory,
+    ];
+    _persist((p) => p.setString(_kTransfers, jsonEncode(transferHistory.map((t) => t.toJson()).toList())));
+    notifyListeners();
+    return null;
+  }
+
   void addDiamonds(int amount) {
     diamonds += amount;
     charmXp += amount; // receiving value grows your Charm Level
+    totalDiamondsEarned += amount;
     notifyListeners();
   }
 
@@ -409,20 +568,34 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateProfile(String name, String handle, {String? bio}) {
+  void updateProfile(String name, String handle, {String? bio, int? age, String? gender}) {
     userName = name;
     userHandle = handle;
     if (bio != null) {
       this.bio = bio;
       _persist((p) => p.setString(_kBio, bio));
     }
+    // Batch 3: age + gender are optional profile fields — a null
+    // here means "not changed", so an old value survives a save
+    // that only edits the name or bio.
+    if (age != null) {
+      this.age = age;
+      _persist((p) => p.setInt(_kAge, age));
+    }
+    if (gender != null) {
+      this.gender = gender;
+      _persist((p) => p.setString(_kGender, gender));
+    }
     notifyListeners();
   }
 
   /// Sets (or clears) the local gallery avatar and persists the path.
-  void setAvatar(String? path) {
+  /// Batch 3: the persist is AWAITED before the caller rebuilds —
+  /// the old fire-and-forget write could be lost when the OS killed
+  /// the app right after picking (photo "disappeared").
+  Future<void> setAvatar(String? path) async {
     avatarPath = path;
-    _persist((p) async {
+    await _persist((p) async {
       if (path == null) {
         await p.remove(_kAvatarPath);
       } else {
@@ -432,13 +605,29 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Applies the theme mode: swaps the active palette, persists the
-  /// choice and notifies (PakLiveApp rebuilds MaterialApp).
+  /// True once the user has signed in (login or register). Survives
+  /// restarts: a killed process reopens on Home, not Login.
+  bool isSignedIn = false;
+
+  Future<void> markSignedIn() async {
+    isSignedIn = true;
+    await _persist((p) => p.setBool(_kSignedIn, true));
+    notifyListeners();
+  }
+
+  Future<void> clearSignedIn() async {
+    isSignedIn = false;
+    await _persist((p) => p.remove(_kSignedIn));
+    notifyListeners();
+  }
+
+  /// Applies the theme mode: swaps the active palette and notifies
+  /// (PakLiveApp rebuilds MaterialApp). The SYSTEM owns the choice
+  /// (Batch 3 — Boss: system wala), so nothing is persisted here.
   void setDarkMode(bool value) {
     if (darkMode == value) return;
     darkMode = value;
     AppColors.usePalette(value ? AppPalette.dark : AppPalette.light);
-    _persist((p) => p.setBool(_kDarkMode, value));
     notifyListeners();
   }
 
@@ -448,12 +637,26 @@ class AppState extends ChangeNotifier {
   }
 
   /// Called by the register flow after OTP verification succeeds.
-  /// Stores the referral code entered at registration (if any).
-  void completeRegistration({String? referredByCode}) {
+  /// Stores the referral code entered at registration (if any),
+  /// and the raffle code (if any) — an account created with a
+  /// raffle code IS the raffle count (download alone never counts).
+  void completeRegistration({String? referredByCode, String? raffleCode}) {
     isNewAccount = true;
     if (referredByCode != null && referredByCode.trim().isNotEmpty) {
       referredBy = referredByCode.trim();
       _persist((p) => p.setString(_kReferredBy, referredBy!));
+      // Batch 3 (video): a referral code entry gives a reward —
+      // the admin-set amount; 0 while the admin has not set one.
+      final reward = AppConfig.referralRewardCoins;
+      if (reward > 0) addCoins(reward);
+    }
+    if (raffleCode != null && raffleCode.trim().isNotEmpty) {
+      this.raffleCode = raffleCode.trim();
+      raffleCounted = true;
+      _persist((p) async {
+        await p.setString(_kRaffleCode, this.raffleCode!);
+        await p.setBool(_kRaffleCounted, true);
+      });
     }
     createWelcomeThread();
     NotificationService.instance.add(
@@ -497,16 +700,59 @@ class AppState extends ChangeNotifier {
   Future<void> loadPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      darkMode = prefs.getBool(_kDarkMode) ?? false;
+      // Batch 3 (Boss: system wala): the app follows the phone's
+      // system theme — dark phone = dark app, light phone = light
+      // app. The saved dark preference (if any) is ignored; the
+      // system owns it, and changes are picked up live.
+      darkMode = WidgetsBinding.instance.platformBrightness == Brightness.dark;
       AppColors.usePalette(darkMode ? AppPalette.dark : AppPalette.light);
+      isSignedIn = prefs.getBool(_kSignedIn) ?? false;
       avatarPath = prefs.getString(_kAvatarPath);
       galleryAsked = prefs.getBool(_kGalleryAsked) ?? false;
       hasWelcomeThread = prefs.getBool(_kWelcomeCreated) ?? false;
       bio = prefs.getString(_kBio) ?? '';
+      age = prefs.getInt(_kAge);
+      gender = prefs.getString(_kGender);
       referredBy = prefs.getString(_kReferredBy);
+      raffleCode = prefs.getString(_kRaffleCode);
+      raffleCounted = prefs.getBool(_kRaffleCounted) ?? false;
+      final topUpsRaw = prefs.getString(_kTopUpRequests);
+      if (topUpsRaw != null && topUpsRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(topUpsRaw);
+          if (decoded is List) {
+            pendingTopUps = decoded.whereType<Map>().map((m) => TopUpRequest.fromJson(m.cast<String, dynamic>())).whereType<TopUpRequest>().toList();
+          }
+        } catch (_) {
+          pendingTopUps = [];
+        }
+      }
       moderators
         ..clear()
         ..addAll(prefs.getStringList(_kModerators) ?? const []);
+      // Batch 3 — VidLive: owned shop items, equipped frame,
+      // market listings, reports and transfer history.
+      ownedShopItemIds = (prefs.getStringList(_kOwnedShopItems) ?? const []).toSet();
+      equippedFrameId = prefs.getString(_kEquippedFrame);
+      final marketRaw = prefs.getString(_kMarketListings);
+      if (marketRaw != null && marketRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(marketRaw);
+          if (decoded is List) {
+            marketListings = decoded.whereType<Map>().map((m) => MarketListing.fromJson(m.cast<String, dynamic>())).toList();
+          }
+        } catch (_) {}
+      }
+      reportedListingIds = (prefs.getStringList(_kReportedListings) ?? const []).toSet();
+      final transfersRaw = prefs.getString(_kTransfers);
+      if (transfersRaw != null && transfersRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(transfersRaw);
+          if (decoded is List) {
+            transferHistory = decoded.whereType<Map>().map((m) => IdTransfer.fromJson(m.cast<String, dynamic>())).toList();
+          }
+        } catch (_) {}
+      }
       // Batch 2 — live approval / KYC / blue tick.
       final liveRaw = prefs.getString(_kLiveApproval);
       if (liveRaw != null) {
@@ -568,11 +814,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Applies profile fields the server returned for this account.
-  void applyServerProfile({String? name, String? handle, String? id, int? level}) {
+  void applyServerProfile({String? name, String? handle, String? id, int? level, int? age, String? gender}) {
     if (name != null && name.isNotEmpty) userName = name;
     if (handle != null && handle.isNotEmpty) userHandle = handle;
     if (id != null && id.isNotEmpty) userId = id;
     if (level != null) userLevel = level;
+    if (age != null) this.age = age;
+    if (gender != null && gender.isNotEmpty) this.gender = gender;
     notifyListeners();
   }
 }

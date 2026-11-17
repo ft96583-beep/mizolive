@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../data/app_config.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
+import '../widgets/remote_media.dart';
+import 'manual_payment_screen.dart';
 
 /// Premium plans (product configuration).
 class _PremiumPlan {
@@ -35,7 +38,10 @@ const _plans = [
   _PremiumPlan(
     id: 'vip-diamond',
     name: 'Diamond',
-    priceRs: 1299,
+    // Batch 3 — video frame 008 shows Rs 1999/month on Boss's
+    // phone (the v1.2 source had 1299). Kept in sync with
+    // AppConfig.vipTiers below; the admin can change it via /config.
+    priceRs: 1999,
     period: '/month',
     colors: [Color(0xFF67E8F9), Color(0xFF2563EB)],
     perks: ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line'],
@@ -62,6 +68,23 @@ class _PremiumScreenState extends State<PremiumScreen> {
   Future<void> _subscribe() async {
     if (_preparing) return;
     final plan = _plans[_selected];
+    // Batch 3: with admin-set payment methods the manual flow
+    // runs (QR + Pay Now + proof → admin). A manual request is
+    // NOT a payment confirmation — Premium activates only when
+    // the admin confirms it, never from the request itself.
+    if (AppConfig.paymentMethods.isNotEmpty) {
+      final submitted = await ManualPaymentScreen.show(
+        context,
+        kind: 'vip',
+        itemTitle: '${plan.name} Premium',
+        amountRs: plan.priceRs,
+      );
+      if (!mounted) return;
+      if (submitted) {
+        showAppSnack(context, 'Request sent — the admin will confirm your payment, then ${plan.name} Premium activates.');
+      }
+      return;
+    }
     // Brief preparing animation on the button before the checkout
     // sheet opens (the sheet itself reports the honest state).
     setState(() => _preparing = true);
@@ -158,11 +181,53 @@ class _PremiumScreenState extends State<PremiumScreen> {
                   FadeSlideIn(index: i + 1, child: _planCard(i)),
                   const SizedBox(height: 12),
                 ],
+                // ---- Entry banners (Batch 3): admin-set banners
+                // (AppConfig.entryBanners); the defaults are bundled
+                // gradient previews until the admin sets real art.
+                const SizedBox(height: 8),
+                const SectionHeader(title: 'Entry banners'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 92,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: AppConfig.entryBanners.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final b = AppConfig.entryBanners[i];
+                      final palette = AppColors.coverPalettes[i % AppColors.coverPalettes.length];
+                      return Container(
+                        width: 150,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: palette, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: AppShadows.card,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (b.imageUrl.isNotEmpty) RemoteMedia(url: b.imageUrl, size: 92, borderRadius: 16),
+                            Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.35)),
+                                child: Text(b.name, style: ts(12, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 const SizedBox(height: 4),
                 GradientButton(
                   label: _preparing
                       ? 'Preparing checkout…'
-                      : (s.isPremium && s.premiumPlanName == _plans[_selected].name ? 'This plan is active' : 'Subscribe • Rs ${_plans[_selected].priceRs}${_plans[_selected].period}'),
+                      : (s.isPremium && s.premiumPlanName == _plans[_selected].name ? 'This plan is active' : 'Subscribe • ${AppConfig.money(_plans[_selected].priceRs)}${_plans[_selected].period}'),
                   icon: Icons.lock_outline,
                   gradient: AppColors.goldGradient,
                   darkLabel: true,
@@ -217,7 +282,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(p.name, style: ts(15.5, FontWeight.w900, AppColors.textPrimary)),
-                        Text('Rs ${p.priceRs}${p.period}', style: ts(12.5, FontWeight.w700, AppColors.goldText)),
+                        Text('${AppConfig.money(p.priceRs)}${p.period}', style: ts(12.5, FontWeight.w700, AppColors.goldText)),
                       ],
                     ),
                   ),

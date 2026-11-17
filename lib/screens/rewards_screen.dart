@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
+import '../widgets/remote_media.dart';
 
 /// Rewards: daily check-in + daily tasks. Grants are decided by
 /// the SERVER (POST /rewards/...). The app never adds coins on
@@ -89,7 +90,12 @@ class RewardsScreen extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.calendar_month_rounded, size: 21, color: Colors.white),
+                            // Batch 3: the admin can set the check-in
+                            // logo from the panel (AppConfig) — the
+                            // built-in calendar icon is the fallback.
+                            AppConfig.checkInLogoUrl.isNotEmpty
+                                ? RemoteMedia(url: AppConfig.checkInLogoUrl, size: 21, borderRadius: 6, fallbackIcon: Icons.calendar_month_rounded)
+                                : const Icon(Icons.calendar_month_rounded, size: 21, color: Colors.white),
                             const SizedBox(width: 9),
                             Flexible(child: Text('Daily check-in', style: ts(16, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
                             const Spacer(),

@@ -6,6 +6,7 @@ import 'posts_feed_screen.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../services/api_service.dart';
+import '../services/local_files.dart';
 import '../services/localization.dart';
 import '../services/post_service.dart';
 import '../widgets/common.dart';
@@ -90,7 +91,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           ? await picker.pickVideo(source: source, maxDuration: const Duration(minutes: 3))
           : await picker.pickImage(source: source, maxWidth: 1280, maxHeight: 1280, imageQuality: 85);
       if (picked == null || !mounted) return;
-      await PostService.instance.addPost(path: picked.path, isVideo: isVideo, caption: _caption.text);
+      // Batch 3: same as the profile photo — copy out of the temp
+      // cache dir into the app documents dir so the post survives.
+      final storedPath = await LocalFiles.copyToAppDir(File(picked.path), LocalFiles.postFileName(isVideo: isVideo));
+      if (!mounted) return;
+      await PostService.instance.addPost(path: storedPath, isVideo: isVideo, caption: _caption.text);
       if (!mounted) return;
       _caption.clear();
       Navigator.of(context).pop();
@@ -230,29 +235,65 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // ---- Share a post ----
-                      Pressable(
-                        onTap: _showPostSheet,
-                        scaleTo: 0.98,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-                          child: Row(
-                            children: [
-                              const UserAvatar(size: 38),
-                              const SizedBox(width: 11),
-                              Expanded(child: Text('Share a photo or video…', style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
-                                child: const Icon(Icons.add_a_photo_outlined, size: 19, color: Colors.white),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
+                child: SectionHeader(title: _filter == null ? tr('home.liveForYou') : '$_filter • live'),
+              ),
+            ),
+            if (_loading)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
+                  delegate: SliverChildBuilderDelegate((_, i) => const SkeletonCard(), childCount: 4),
+                ),
+              )
+            else if (_failed)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 20, bottom: 8),
+                  child: EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load live rooms', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: () => _load('Popular')),
+                ),
+              )
+            else if (_rooms.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 20, bottom: 8),
+                  child: EmptyStateView(
+                    icon: Icons.explore_outlined,
+                    title: tr('home.nothingLive'),
+                    subtitle: 'When hosts go live in this category, their shows will appear here instantly.',
+                    actionLabel: 'Search hosts',
+                    onAction: widget.onOpenSearch,
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, i) => CardEntrance(index: i, child: LiveRoomCard(room: _rooms[i], onTap: () => widget.onOpenRoom(_rooms[i]))),
+                    childCount: _rooms.length,
+                  ),
+                ),
+              ),
+            // ---- Posts at the bottom (Batch 3): the feed card,
+            // the upload button and My posts sit BELOW the live
+            // grid now — Boss: neeche button ho to zyada attractive.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 110),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                       // ---- Posts feed (Batch 2, system 4) ----
                       Pressable(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen())),
@@ -283,13 +324,30 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // ---- My posts ----
-            SliverToBoxAdapter(
+                    const SizedBox(height: 10),
+                      // ---- Share a post ----
+                      Pressable(
+                        onTap: _showPostSheet,
+                        scaleTo: 0.98,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+                          child: Row(
+                            children: [
+                              const UserAvatar(size: 38),
+                              const SizedBox(width: 11),
+                              Expanded(child: Text('Share a photo or video…', style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
+                                child: const Icon(Icons.add_a_photo_outlined, size: 19, color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 18),
               child: AnimatedBuilder(
                 animation: PostService.instance,
                 builder: (context, _) {
@@ -366,52 +424,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   );
                 },
               ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
-                child: SectionHeader(title: _filter == null ? tr('home.liveForYou') : '$_filter • live'),
-              ),
-            ),
-            if (_loading)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 2, 18, 110),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
-                  delegate: SliverChildBuilderDelegate((_, i) => const SkeletonCard(), childCount: 4),
-                ),
-              )
-            else if (_failed)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 110),
-                  child: EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load live rooms', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: () => _load('Popular')),
-                ),
-              )
-            else if (_rooms.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 110),
-                  child: EmptyStateView(
-                    icon: Icons.explore_outlined,
-                    title: tr('home.nothingLive'),
-                    subtitle: 'When hosts go live in this category, their shows will appear here instantly.',
-                    actionLabel: 'Search hosts',
-                    onAction: widget.onOpenSearch,
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 2, 18, 110),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) => CardEntrance(index: i, child: LiveRoomCard(room: _rooms[i], onTap: () => widget.onOpenRoom(_rooms[i]))),
-                    childCount: _rooms.length,
-                  ),
+                  ],
                 ),
               ),
+            ),
           ],
         ),
       ),

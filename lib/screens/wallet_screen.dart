@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
@@ -7,6 +8,7 @@ import '../services/localization.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
 import 'kyc_screen.dart';
+import 'manual_payment_screen.dart';
 import 'rewards_screen.dart';
 
 /// Wallet — REAL money flows only:
@@ -70,6 +72,25 @@ class _WalletScreenState extends State<WalletScreen> {
   Future<void> _recharge() async {
     if (_preparing) return;
     final p = AppData.coinPackages[_selectedPkg];
+    // Batch 3: when the admin has set payment methods, the manual
+    // flow runs (QR + Pay Now + screenshot/TID submit → admin) —
+    // the "Payments are not live yet" dialog is gone. Otherwise
+    // the gateway checkout sheet (with its honest state) runs.
+    if (AppConfig.paymentMethods.isNotEmpty) {
+      final submitted = await ManualPaymentScreen.show(
+        context,
+        kind: 'recharge',
+        itemTitle: '${p.coins + p.bonus} coins',
+        amountRs: p.priceRs,
+        coins: p.coins + p.bonus,
+      );
+      if (!mounted) return;
+      if (submitted) {
+        showAppSnack(context, tr('pay.requestSent'));
+        setState(() {});
+      }
+      return;
+    }
     // Brief preparing animation on the button before the checkout
     // sheet opens (the sheet itself reports the honest state).
     setState(() => _preparing = true);
@@ -325,7 +346,7 @@ class _WalletScreenState extends State<WalletScreen> {
                               if (p.bonus > 0)
                                 FittedBox(fit: BoxFit.scaleDown, child: Text('+${p.bonus} bonus', style: ts(10.5, FontWeight.w800, AppColors.primary))),
                               const SizedBox(height: 3),
-                              FittedBox(fit: BoxFit.scaleDown, child: Text('Rs ${p.priceRs}', style: ts(12, FontWeight.w700, AppColors.textSecondary))),
+                              FittedBox(fit: BoxFit.scaleDown, child: Text(AppConfig.money(p.priceRs), style: ts(12, FontWeight.w700, AppColors.textSecondary))),
                             ],
                                 ),
                               ],
@@ -338,7 +359,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
                 const SizedBox(height: 14),
                 GradientButton(
-                  label: _preparing ? 'Preparing checkout…' : '${tr('wallet.recharge')} • Rs ${AppData.coinPackages[_selectedPkg].priceRs}',
+                  label: _preparing ? 'Preparing checkout…' : '${tr('wallet.recharge')} • ${AppConfig.money(AppData.coinPackages[_selectedPkg].priceRs)}',
                   icon: Icons.lock_outline,
                   gradient: AppColors.goldGradient,
                   darkLabel: true,
@@ -346,6 +367,60 @@ class _WalletScreenState extends State<WalletScreen> {
                   onTap: _preparing ? null : _recharge,
                 ),
                 const SizedBox(height: 22),
+                // ---- My top-up requests (Batch 3) ----
+                AnimatedBuilder(
+                  animation: AppState.instance,
+                  builder: (context, _) {
+                    final reqs = AppState.instance.pendingTopUps;
+                    if (reqs.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SectionHeader(title: tr('pay.myRequests')),
+                        const SizedBox(height: 10),
+                        SurfaceCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < reqs.length; i++) ...[
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 11),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(11)),
+                                        child: Icon(Icons.receipt_long_outlined, size: 19, color: AppColors.goldText),
+                                      ),
+                                      const SizedBox(width: 11),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text('${reqs[i].methodName} • ${AppConfig.money(reqs[i].amountRs)}', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                            Text('TID ${reqs[i].transactionId}', style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                          ],
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(8)),
+                                        child: Text(tr('pay.pending'), style: ts(11, FontWeight.w900, AppColors.goldText)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (i < reqs.length - 1) const Divider(height: 1),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                      ],
+                    );
+                  },
+                ),
                 SectionHeader(title: '${tr('wallet.cashOut')} diamonds'),
                 const SizedBox(height: 10),
                 // Batch 2, system 3 — KYC status, tap to verify.

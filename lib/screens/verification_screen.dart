@@ -6,25 +6,22 @@ import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
-import '../widgets/payment_flow.dart';
 
-/// Blue-tick verification (Batch 2, system 5).
+/// Blue-tick verification (Batch 2, system 5 — Batch 3 changed
+/// by the video).
 ///
-/// A user can BUY a tick (Weekly / Monthly / Lifetime — prices
-/// come from AppConfig, i.e. the admin panel, never hard-coded)
-/// or ASK the admin for one (grant path — the admin judges the
-/// account's quality). The tick shows next to the name on the
-/// profile, host profile, chat and live rooms (VerifiedTick).
+/// ADMIN-GRANT ONLY (video [6:27–6:48]): the blue tick must NOT
+/// be purchasable — it is granted officially, by the admin alone,
+/// after reviewing the account's quality. The user can only
+/// REQUEST one from here; the admin decides. The Batch-2 buy flow
+/// (Weekly / Monthly / Lifetime purchase) was removed.
+/// The tick shows next to the name on the profile, host profile,
+/// chat and live rooms (VerifiedTick).
 ///
-/// Expiry: Weekly/Monthly ticks stop showing the day they end
-/// (renew prompt appears); Lifetime never expires; an
+/// Expiry: an admin-granted tick can carry an expiry (e.g. a
+/// Monthly grant); it stops showing the day it ends and the user
+/// asks the admin to renew it. A Lifetime grant never expires; an
 /// admin-granted tick can be revoked by the admin.
-///
-/// Money honesty: buying is a payment flow. While payments are
-/// not connected, Buy always shows the honest "not live yet"
-/// sheet — a purchase is NEVER faked. In demo mode (no backend)
-/// each plan card also offers an explicitly labelled DEMO button
-/// to simulate an admin grant for review.
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
 
@@ -33,59 +30,12 @@ class VerificationScreen extends StatefulWidget {
 }
 
 class _VerificationScreenState extends State<VerificationScreen> {
-  List<VerificationPlanOption> _plans = AppConfig.verificationPlans;
-  bool _loadingPlans = true;
-  bool _buying = false;
   bool _requesting = false;
 
   @override
   void initState() {
     super.initState();
     AppState.instance.checkVerificationExpiry();
-    _loadPlans();
-  }
-
-  Future<void> _loadPlans() async {
-    final r = await ApiService.getVerificationPlans();
-    if (!mounted) return;
-    setState(() {
-      _loadingPlans = false;
-      if (r.isSuccess && (r.data ?? const []).isNotEmpty) {
-        _plans = (r.data ?? []).map(VerificationPlanOption.fromJson).whereType<VerificationPlanOption>().toList();
-      }
-    });
-  }
-
-  VerificationPlanKind? _kindFor(String planId) {
-    return switch (planId) {
-      'weekly' => VerificationPlanKind.weekly,
-      'monthly' => VerificationPlanKind.monthly,
-      'lifetime' => VerificationPlanKind.lifetime,
-      _ => null,
-    };
-  }
-
-  Future<void> _buy(VerificationPlanOption plan) async {
-    if (_buying) return;
-    setState(() => _buying = true);
-    final r = await ApiService.buyVerification(plan.id);
-    if (!mounted) return;
-    setState(() => _buying = false);
-    if (r.isUnavailable) {
-      await showServiceUnavailableSheet(
-        context,
-        title: 'Payments are not live yet',
-        message: 'Blue tick purchase will be available once payments are connected. You have not been charged anything.',
-        summaryLabel: plan.label,
-        summaryValue: 'Rs ${plan.priceRs}',
-      );
-      return;
-    }
-    if (r.isError) {
-      showAppSnack(context, r.message);
-      return;
-    }
-    showAppSnack(context, 'Blue tick active — welcome to verified.');
   }
 
   Future<void> _requestGrant() async {
@@ -101,13 +51,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
     showAppSnack(context, 'Request sent to the admin. They review your account quality and decide.');
   }
 
-  void _simulateGrant(VerificationPlanOption plan) {
+  void _simulateGrant() {
     // DEMO ONLY (no backend connected): lets the tick be reviewed
-    // everywhere (profile, chat, live). Labelled as such.
-    final kind = _kindFor(plan.id);
-    if (kind == null) return;
-    final expires = kind == VerificationPlanKind.lifetime ? null : DateTime.now().add(Duration(days: plan.durationDays));
-    AppState.instance.applyVerification(plan: kind, expiresAt: expires, grantedByAdmin: true);
+    // everywhere (profile, chat, live). Labelled as such. Grants a
+    // Monthly tick, as an admin would.
+    AppState.instance.applyVerification(
+      plan: VerificationPlanKind.monthly,
+      expiresAt: DateTime.now().add(const Duration(days: 30)),
+      grantedByAdmin: true,
+    );
     showAppSnack(context, 'DEMO: tick granted by admin (testing only).');
   }
 
@@ -161,7 +113,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 !s.isVerified
-                                    ? 'Not verified yet — buy a plan or ask the admin.'
+                                    ? 'Not verified yet — only the admin can grant a blue tick. Request one below.'
                                     : s.verificationPlan == VerificationPlanKind.lifetime
                                         ? 'Lifetime verified — never expires.'
                                         : 'Verified • ${s.verificationLabel} • ${s.verificationDaysLeft ?? 0} days left',
@@ -187,103 +139,24 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         children: [
                           Icon(Icons.schedule_rounded, size: 19, color: AppColors.goldText),
                           const SizedBox(width: 9),
-                          Expanded(child: Text('Your tick expires in ${s.verificationDaysLeft} days — renew below so it never drops.', style: ts(12.5, FontWeight.w700, AppColors.goldText, height: 1.4))),
+                          Expanded(child: Text('Your tick expires in ${s.verificationDaysLeft} days — ask the admin to renew it so it never drops.', style: ts(12.5, FontWeight.w700, AppColors.goldText, height: 1.4))),
                         ],
                       ),
                     ),
                   ),
                 ],
                 const SizedBox(height: 20),
-                const SectionHeader(title: 'Choose a plan'),
-                const SizedBox(height: 6),
-                Text('Prices are set by the admin. Payment is confirmed by the server — nothing is charged from this screen alone.', style: ts(12, FontWeight.w500, AppColors.textMuted, height: 1.4)),
-                const SizedBox(height: 12),
-                if (_loadingPlans)
-                  const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: CircularProgressIndicator(color: AppColors.primary)))
-                else
-                  Column(
-                    children: List.generate(_plans.length, (i) {
-                      final plan = _plans[i];
-                      final isActive = s.isVerified && s.verificationLabel == plan.label;
-                      return FadeSlideIn(
-                        index: i,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 11),
-                          padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: isActive ? AppColors.primary : AppColors.border, width: isActive ? 1.8 : 1),
-                            boxShadow: AppShadows.card,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(13)),
-                                    child: const Icon(Icons.verified_rounded, size: 23, color: Colors.white),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(plan.label, style: ts(15.5, FontWeight.w900, AppColors.textPrimary)),
-                                            if (isActive) ...[
-                                              const SizedBox(width: 7),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(7)),
-                                                child: Text('ACTIVE', style: ts(9, FontWeight.w900, AppColors.primaryText, spacing: 0.6)),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                        Text(plan.durationText, style: ts(12, FontWeight.w600, AppColors.textMuted)),
-                                      ],
-                                    ),
-                                  ),
-                                  Text('Rs ${plan.priceRs}', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
-                                ],
-                              ),
-                              const SizedBox(height: 13),
-                              GradientButton(
-                                label: isActive ? 'Current plan' : 'Buy • Rs ${plan.priceRs}',
-                                icon: Icons.lock_outline,
-                                loading: _buying,
-                                height: 46,
-                                onTap: (isActive || _buying) ? null : () => _buy(plan),
-                              ),
-                              if (!ApiConfig.isConfigured) ...[
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: () => _simulateGrant(plan),
-                                  child: Text('DEMO: simulate admin grant — ${plan.label} (testing only)', style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                const SizedBox(height: 8),
+                // ---- Ask the admin (the only way to get a tick) ----
                 FadeSlideIn(
-                  index: 4,
+                  index: 2,
                   child: SurfaceCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('Ask the admin instead', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                        Text('Ask the admin for a blue tick', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
                         const SizedBox(height: 6),
                         Text(
-                          'The admin can grant a tick after reviewing your account quality — no payment needed. You will be notified when they decide.',
+                          'The blue tick is granted officially by the admin after reviewing your account quality — it cannot be bought. You will be notified when they decide.',
                           style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45),
                         ),
                         const SizedBox(height: 12),
@@ -305,6 +178,13 @@ class _VerificationScreenState extends State<VerificationScreen> {
                             ),
                           ),
                         ),
+                        if (!ApiConfig.isConfigured) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: _simulateGrant,
+                            child: Text('DEMO: simulate admin grant — Monthly (testing only)', style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
+                          ),
+                        ],
                       ],
                     ),
                   ),

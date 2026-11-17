@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Release signing (Batch 3) — generated in CI from GitHub secrets; never commit.
+android/key.properties
+*.keystore

@@ -190,3 +190,28 @@ CREATE TABLE post_saves (
   GET /config `supported_locales` / `default_locale` (above)
   is the whole contract. A future `POST /users/me/locale`
   can sync the choice; the app does not call it today.
+
+## Batch 3E (2026-11-17) — new /config keys (frontend complete)
+- `currency` (string, default 'Rs'): label shown before every price
+  (Premium plans, wallet recharge, manual payment, checkout sheet).
+- `referral_reward_coins` (int, default 0): coins a new user gets
+  for entering a referral code at registration. 0 = no reward.
+- `agencies` (list of {id, name, owner, whatsapp, code}): the
+  agency list on the Agency screen. Empty list = no agencies shown.
+- Blue tick is ADMIN-GRANT ONLY now (video): no buy endpoint is
+  called from the app anymore. `buyVerification` / `verification_plans`
+  stay in the contract for reference (grant durations) but the app
+  never buys. Grants come through the admin; requests via
+  POST /verification/request (existing `requestVerificationGrant`).
+
+## Batch 3F (2026-11-17) — VidLive /config keys
+- `id_transfer_enabled` (bool, default true): admin ON/OFF switch
+  for ID transfer. When false the app shows an off-state and no
+  transfer runs. (Boss: "id transfer admin say on off ho".)
+- `shop_items` (list of {id, name, kind, price_coins, duration_days,
+  icon, colors, is_vip, description, voice_line}): the VidLive shop
+  catalogue. Non-empty list replaces the built-ins; kind is one of
+  frame | banner | bubble | pet; duration_days -1 = Permanent /
+  Lifetime. The blue tick has NO buy endpoint anymore (admin-grant
+  only); the market and ID transfer are demo-local until the backend
+  confirms real trades/transfers.

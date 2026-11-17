@@ -32,6 +32,18 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Batch 3 — raffle links (https://paklive.app/r/<code>)
+                 open the app. The landing page itself is web
+                 (admin-selected URL); capturing the code from the
+                 link inside Flutter needs the deep-link plugin +
+                 backend, which come later — the filter alone makes
+                 the link open Pak Live instead of the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="paklive.app" android:pathPrefix="/r/"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

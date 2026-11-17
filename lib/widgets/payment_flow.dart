@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/app_config.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
@@ -147,7 +148,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
         title: 'Payments are not live yet',
         message: 'Recharge and purchases will be available as soon as payment services are connected. No amount has been charged.',
         summaryLabel: widget.itemTitle,
-        summaryValue: 'Rs ${widget.amountRs}',
+        summaryValue: AppConfig.money(widget.amountRs),
       );
       return;
     }
@@ -227,7 +228,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
               child: Row(
                 children: [
                   Expanded(child: Text(widget.itemTitle, style: ts(13, FontWeight.w600, AppColors.textSecondary), overflow: TextOverflow.ellipsis)),
-                  Text('Rs ${widget.amountRs}', style: ts(13.5, FontWeight.w900, AppColors.textPrimary)),
+                  Text(AppConfig.money(widget.amountRs), style: ts(13.5, FontWeight.w900, AppColors.textPrimary)),
                 ],
               ),
             ),
@@ -263,7 +264,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
       children: [
         Text('Choose payment method', style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
         const SizedBox(height: 6),
-        Text('${widget.itemTitle} • Rs ${widget.amountRs}', style: ts(13, FontWeight.w600, AppColors.textSecondary)),
+        Text('${widget.itemTitle} • ${AppConfig.money(widget.amountRs)}', style: ts(13, FontWeight.w600, AppColors.textSecondary)),
         const SizedBox(height: 16),
         for (final g in PaymentGateway.values) ...[
           Pressable(

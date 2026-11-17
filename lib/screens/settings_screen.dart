@@ -39,14 +39,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
         children: [
-          fade(_sectionLabel(tr('settings.appearance'))),
-          fade(SurfaceCard(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: _switchRow(Icons.dark_mode_outlined, tr('settings.darkMode'), 'Easy on the eyes, day and night', s.darkMode, (v) {
-              s.setDarkMode(v);
-              setState(() {});
-            }),
-          )),
+          // Batch 3 (Boss: system wala): the theme follows the
+          // phone's system setting — no manual switch in the app.
+          // The palette code stays for later if it is ever wanted back.
           // Batch 2, system 6 — language applies immediately,
           // no restart; the choice saves to SharedPreferences.
           fade(_sectionLabel(tr('settings.language'))),

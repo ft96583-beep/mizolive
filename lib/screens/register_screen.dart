@@ -27,6 +27,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _referral = TextEditingController();
+  final _raffle = TextEditingController();
   bool _showPw = false;
   bool _sending = false;
   bool _agreed = true;
@@ -39,6 +40,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _email.dispose();
     _password.dispose();
     _referral.dispose();
+    _raffle.dispose();
     super.dispose();
   }
 
@@ -55,6 +57,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (ref.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]{4,20}$').hasMatch(ref)) {
       return 'Referral code looks wrong — it should be 4–20 letters or numbers.';
     }
+    final raf = _raffle.text.trim();
+    if (raf.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]{4,20}$').hasMatch(raf)) {
+      return 'Raffle code looks wrong — it should be 4–20 letters or numbers.';
+    }
     if (!_agreed) return 'Please accept the Terms & Privacy Policy to continue.';
     return null;
   }
@@ -70,6 +76,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _error = null;
     });
     final referral = _referral.text.trim();
+    final raffle = _raffle.text.trim();
     final r = await ApiService.registerWithPassword(
       name: _name.text.trim(),
       username: _username.text.trim(),
@@ -77,6 +84,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       contactIsPhone: false,
       password: _password.text,
       referralCode: referral.isEmpty ? null : referral,
+      raffleCode: raffle.isEmpty ? null : raffle,
     );
     if (!mounted) return;
     if (r.isUnavailable) {
@@ -114,6 +122,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     AppState.instance.updateProfile(_name.text.trim(), '@${_username.text.trim()}');
     AppState.instance.completeRegistration(
       referredByCode: _referral.text.trim().isEmpty ? null : _referral.text.trim(),
+      raffleCode: _raffle.text.trim().isEmpty ? null : _raffle.text.trim(),
     );
     widget.onRegistered();
   }
@@ -183,11 +192,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextField(
                       controller: _referral,
                       textCapitalization: TextCapitalization.characters,
-                      textInputAction: TextInputAction.done,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Referral code (optional)',
                         hintText: 'Code from a friend, if you have one',
                         prefixIcon: Icon(Icons.group_add_outlined, size: 20),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    // Batch 3: raffle code from a raffle link
+                    // (optional). An account created with a raffle
+                    // code counts for the raffle — a download alone
+                    // never counts.
+                    TextField(
+                      controller: _raffle,
+                      textCapitalization: TextCapitalization.characters,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        labelText: 'Raffle code (optional)',
+                        hintText: 'Code from a raffle link, if you have one',
+                        prefixIcon: Icon(Icons.confirmation_number_outlined, size: 20),
                       ),
                     ),
                     const SizedBox(height: 14),

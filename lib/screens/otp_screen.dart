@@ -7,7 +7,9 @@ import '../widgets/common.dart';
 
 /// Email OTP verification — TikTok style (video @learnwithhassan313,
 /// "Animated OTP Verification using Reactjs CSS").
-///  • Dark screen, 4 filled rounded boxes (NOT 6), centred.
+///  • System-theme screen, 4 filled rounded boxes (NOT 6), centred.
+///    (Batch 3 — Boss: system wala. Light phone = white screen,
+///    dark phone = the original dark screen.)
 ///  • Focused box: red/orange glowing border + red caret.
 ///  • Auto-advance; the 4th digit AUTO-VERIFIES — there is NO
 ///    Verify/Submit button anywhere on this screen.
@@ -43,13 +45,32 @@ class OtpScreen extends StatefulWidget {
 }
 
 class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
-  // TikTok video palette (dark card, orange/red focus, green success).
-  static const Color _bg = Color(0xFF0B0B0F);
-  static const Color _card = Color(0xFF141419);
-  static const Color _boxFill = Color(0xFF1E1E26);
-  static const Color _boxBorder = Color(0xFF2C2C38);
-  static const Color _ink = Color(0xFFFFFFFF);
-  static const Color _muted = Color(0xFF9C9CA8);
+  // TikTok video palette, SYSTEM version (Batch 3 — Boss: system
+  // wala): the screen follows the phone's theme. Light values are
+  // the Batch-3A white set; dark values are the original TikTok
+  // dark set. Same orange/red focus glow, same green success.
+  static const Color _bgLight = Color(0xFFFFFFFF);
+  static const Color _bgDark = Color(0xFF0B0B0F);
+  static const Color _cardLight = Color(0xFFF2F5F3);
+  static const Color _cardDark = Color(0xFF141419);
+  static const Color _boxFillLight = Color(0xFFFFFFFF);
+  static const Color _boxFillDark = Color(0xFF1E1E26);
+  static const Color _boxBorderLight = Color(0xFFDDE5E1);
+  static const Color _boxBorderDark = Color(0xFF2C2C38);
+  static const Color _inkLight = Color(0xFF12211D);
+  static const Color _inkDark = Color(0xFFFFFFFF);
+  static const Color _mutedLight = Color(0xFF8A9894);
+  static const Color _mutedDark = Color(0xFF9C9CA8);
+
+  /// True when the phone is in dark mode — the palette below
+  /// follows the system, and flips live if the user changes it.
+  bool get _dark => MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+  Color get _bg => _dark ? _bgDark : _bgLight;
+  Color get _card => _dark ? _cardDark : _cardLight;
+  Color get _boxFill => _dark ? _boxFillDark : _boxFillLight;
+  Color get _boxBorder => _dark ? _boxBorderDark : _boxBorderLight;
+  Color get _ink => _dark ? _inkDark : _inkLight;
+  Color get _muted => _dark ? _mutedDark : _mutedLight;
   static const Color _focus = Color(0xFFFF5A1F); // red/orange glow border
   static const Color _focusSoft = Color(0xFFFF7A1A);
   static const Color _lock = Color(0xFFFFA62B); // orange padlock / dots

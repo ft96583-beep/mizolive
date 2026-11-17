@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -7,6 +9,8 @@ import '../widgets/common.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import '../services/api_service.dart';
+import '../services/local_files.dart';
+import '../data/app_config.dart';
 import 'agency_screen.dart';
 import 'kyc_screen.dart';
 import 'posts_feed_screen.dart';
@@ -15,6 +19,12 @@ import 'host_center_screen.dart';
 import 'wallet_screen.dart';
 import 'premium_screen.dart';
 import 'rewards_screen.dart';
+import 'rankings_screen.dart';
+import 'raffle_screen.dart';
+import 'visitors_screen.dart';
+import 'shop_screen.dart';
+import 'market_screen.dart';
+import 'id_transfer_screen.dart';
 
 /// Own profile — all numbers are the real session counters from
 /// AppState (followers/following, lives hosted, gifts sent, wallet
@@ -47,9 +57,27 @@ class ProfileScreen extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: AppShadows.card),
-                              child: const UserAvatar(size: 64),
+                            // Batch 3 — VidLive: the equipped shop
+                            // frame shows as a ring on the avatar.
+                            Builder(
+                              builder: (context) {
+                                final frame = s.equippedFrameId == null ? null : AppConfig.shopItemById(s.equippedFrameId!);
+                                if (frame == null) {
+                                  return Container(
+                                    decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: AppShadows.card),
+                                    child: const UserAvatar(size: 64),
+                                  );
+                                }
+                                return Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: frame.gradientColors, begin: Alignment.topLeft, end: Alignment.bottomRight), boxShadow: AppShadows.card),
+                                  child: Container(
+                                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                                    padding: const EdgeInsets.all(1.5),
+                                    child: const UserAvatar(size: 64),
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -76,6 +104,17 @@ class ProfileScreen extends StatelessWidget {
                                       // (Video issue #23: Wealth and
                                       // Charm level chips removed.)
                                       LevelChip(level: s.userLevel, fontSize: 10.5),
+                                      // Batch 3 (video): gender + age
+                                      // show on the profile once set.
+                                      if (s.gender != null || s.age != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                          decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(999)),
+                                          child: Text(
+                                            [if (s.gender != null) s.gender!, if (s.age != null) '${s.age} yrs'].join(' • '),
+                                            style: ts(10.5, FontWeight.w800, AppColors.textSecondary),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ],
@@ -151,6 +190,12 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(height: 14),
+                // ---- VIP card (Batch 3) ----
+                FadeSlideIn(
+                  index: 2,
+                  child: _vipCard(context, s),
                 ),
                 const SizedBox(height: 14),
                 // ---- Host Center + Agency (video issue #23) ----
@@ -284,6 +329,8 @@ class ProfileScreen extends StatelessWidget {
                         const Divider(height: 1),
                         _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Pak Live.')),
                         const Divider(height: 1),
+                        _menuRow(context, Icons.leaderboard_outlined, tr('profile.rankings'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
+                        const Divider(height: 1),
                         _menuRow(context, Icons.groups_outlined, tr('profile.agency'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.notifications_none_rounded, tr('profile.notifications'), onOpenNotifications),
@@ -291,6 +338,18 @@ class ProfileScreen extends StatelessWidget {
                         _menuRow(context, Icons.badge_outlined, tr('profile.kyc'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.verified_outlined, tr('profile.blueTick'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VerificationScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.confirmation_number_outlined, tr('profile.raffle'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RaffleScreen()))),
+                        const Divider(height: 1),
+                        // Batch 3 — VidLive: visitors, shop, market,
+                        // ID transfer.
+                        _menuRow(context, Icons.visibility_outlined, '${tr('profile.visitors')} • ${s.visitorCount}', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorsScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.storefront_outlined, tr('profile.shop'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShopScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.store_outlined, tr('profile.market'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MarketScreen()))),
+                        const Divider(height: 1),
+                        _menuRow(context, Icons.swap_horiz_rounded, tr('profile.idTransfer'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.photo_library_outlined, tr('profile.myPosts'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
                         const Divider(height: 1),
@@ -369,6 +428,50 @@ class ProfileScreen extends StatelessWidget {
 
   Widget _vline() => Container(width: 1, height: 28, color: AppColors.border);
 
+  /// VIP card (Batch 3): the current VIP tier comes from the
+  /// Premium plan (admin-managed tiers in AppConfig.vipTiers).
+  /// No VIP yet = the next tier + a button to the plans.
+  Widget _vipCard(BuildContext context, AppState s) {
+    final tier = s.isPremium ? AppConfig.vipTierForPlanName(s.premiumPlanName) : null;
+    return Pressable(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen())),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(13)),
+              child: const Icon(Icons.workspace_premium, size: 23, color: AppColors.premiumInk),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tr('vip.title'), style: ts(14.5, FontWeight.w900, AppColors.textPrimary)),
+                  Text(
+                    tier != null ? '${tr('vip.currentTier')} • ${tier.name}' : tr('vip.noVip'),
+                    style: ts(11.5, FontWeight.w500, AppColors.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(10)),
+              child: Text(tr('vip.viewPlans'), style: ts(12, FontWeight.w800, AppColors.primaryText)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _walletCard(BuildContext context, IconData icon, String value, String label, Color fg, Color bg) {
     return Pressable(
       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen())),
@@ -419,12 +522,14 @@ class ProfileScreen extends StatelessWidget {
 }
 
 /// Edit profile: photo (from the gallery, cropped square),
-/// display name and bio. The username is locked (video issue
-/// #21) and email is not shown here at all. The photo is the
-/// user's own device picture — it applies instantly everywhere
-/// (Home, Profile, rooms) and its path persists on the device.
-/// Name/bio also go through ApiService.updateProfile so the
-/// backend stores them once connected.
+/// display name, age, gender and bio. The username is locked
+/// (video issue #21) and email is not shown here at all. The photo
+/// is the user's own device picture — it applies instantly
+/// everywhere (Home, Profile, rooms) and its path persists on the
+/// device. Name/bio/age/gender also go through
+/// ApiService.updateProfile so the backend stores them once
+/// connected. (Batch 3 — video: only name + age changeable,
+/// male/female shown on the profile.)
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
 
@@ -436,6 +541,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _name = TextEditingController(text: AppState.instance.userName);
   late final TextEditingController _handle = TextEditingController(text: AppState.instance.userHandle);
   late final TextEditingController _bio = TextEditingController(text: AppState.instance.bio);
+  // Batch 3 (video): age + gender. Both optional — empty age and
+  // no chip selected mean "not set".
+  late final TextEditingController _age = TextEditingController(text: AppState.instance.age?.toString() ?? '');
+  String? _gender = AppState.instance.gender;
   bool _saving = false;
 
   @override
@@ -443,6 +552,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _name.dispose();
     _handle.dispose();
     _bio.dispose();
+    _age.dispose();
     super.dispose();
   }
 
@@ -470,7 +580,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ],
       );
       if (cropped == null || !mounted) return;
-      AppState.instance.setAvatar(cropped.path);
+      // Batch 3: the cropped file lives in a temp cache dir that
+      // Android can wipe — copy it into the app documents dir
+      // FIRST, then persist the new path and only then rebuild.
+      // The old code stored the cache path with a fire-and-forget
+      // write: when the OS killed the app after picking, the photo
+      // was gone and the restart landed on Login.
+      final storedPath = await LocalFiles.copyToAppDir(File(cropped.path), LocalFiles.avatarFileName());
+      if (!mounted) return;
+      await AppState.instance.setAvatar(storedPath);
+      if (!mounted) return;
       setState(() {});
       showAppSnack(context, 'Profile photo updated.');
     } catch (_) {
@@ -487,9 +606,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       showAppSnack(context, 'Please enter a name of at least 3 characters.');
       return;
     }
+    // Batch 3 (video): age is optional; when given it must be a
+    // sane number. Empty = not set.
+    int? age;
+    final ageText = _age.text.trim();
+    if (ageText.isNotEmpty) {
+      age = int.tryParse(ageText);
+      if (age == null || age < 1 || age > 120) {
+        showAppSnack(context, 'Please enter a valid age.');
+        return;
+      }
+    }
     setState(() => _saving = true);
-    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim());
-    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim());
+    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), age: age, gender: _gender);
+    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), age: age, gender: _gender);
     if (!mounted) return;
     setState(() => _saving = false);
     if (r.isError) {
@@ -550,6 +680,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Column(
                   children: [
                     TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Display name', prefixIcon: Icon(Icons.person_outline, size: 20))),
+                    const SizedBox(height: 14),
+                    // Batch 3 (video): only name + age changeable.
+                    TextField(
+                      controller: _age,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                      decoration: const InputDecoration(labelText: 'Age', helperText: 'Optional', prefixIcon: Icon(Icons.cake_outlined, size: 20)),
+                    ),
+                    const SizedBox(height: 14),
+                    // Batch 3 (video): gender shown on the profile.
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Gender', style: ts(12, FontWeight.w700, AppColors.textMuted)),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final g in const ['Male', 'Female', 'Other'])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Pressable(
+                              onTap: () => setState(() => _gender = g),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _gender == g ? AppColors.primary : AppColors.surface,
+                                  border: Border.all(color: _gender == g ? AppColors.primary : AppColors.border),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(g, style: ts(13, FontWeight.w800, _gender == g ? Colors.white : AppColors.textSecondary)),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 14),
                     // Video issue #21: username is locked — shown
                     // but not editable. Only the display name, bio

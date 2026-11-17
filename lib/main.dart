@@ -40,15 +40,33 @@ class PakLiveApp extends StatefulWidget {
 
 enum _Stage { splash, auth, onboarding, home }
 
-class _PakLiveAppState extends State<PakLiveApp> {
+class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Batch 3 (Boss: system wala): when the phone's theme flips,
+  /// the app's palette flips with it — live, no restart.
+  @override
+  void didChangePlatformBrightness() {
+    AppState.instance.setDarkMode(WidgetsBinding.instance.platformBrightness == Brightness.dark);
+  }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: AppState.instance,
       builder: (context, _) {
-        final dark = AppState.instance.darkMode;
         return MaterialApp(
           title: 'Pak Live',
           debugShowCheckedModeBanner: false,
@@ -60,16 +78,27 @@ class _PakLiveAppState extends State<PakLiveApp> {
           supportedLocales: AppLanguages.supportedLocales,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
-          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          // Batch 3 (Boss: system wala): the theme follows the
+          // phone — light phone = light app, dark phone = dark app.
+          themeMode: ThemeMode.system,
           home: switch (_stage) {
-            _Stage.splash => SplashScreen(onFinished: () => setState(() => _stage = _Stage.auth)),
+            // Batch 3: a signed-in session survives restarts — after
+            // the splash, a signed-in user goes straight to Home.
+            _Stage.splash => SplashScreen(onFinished: () => setState(() => _stage = AppState.instance.isSignedIn ? _Stage.home : _Stage.auth)),
             _Stage.auth => LoginScreen(
-                onSignedIn: () => setState(() => _stage = _Stage.home),
-                onRegistered: () => setState(() => _stage = _Stage.onboarding),
+                onSignedIn: () async {
+                  await AppState.instance.markSignedIn();
+                  if (mounted) setState(() => _stage = _Stage.home);
+                },
+                onRegistered: () async {
+                  await AppState.instance.markSignedIn();
+                  if (mounted) setState(() => _stage = _Stage.onboarding);
+                },
               ),
             _Stage.onboarding => OnboardingScreen(onDone: () => setState(() => _stage = _Stage.home)),
             _Stage.home => MainShell(
                 onLogout: () {
+                  AppState.instance.clearSignedIn();
                   AppState.instance.resetSession();
                   setState(() => _stage = _Stage.auth);
                 },

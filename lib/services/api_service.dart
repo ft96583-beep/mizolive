@@ -241,6 +241,7 @@ class ApiService {
     required bool contactIsPhone,
     required String password,
     String? referralCode,
+    String? raffleCode,
   }) async {
     if (!ApiConfig.isConfigured) {
       if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-up service is not available yet.');
@@ -252,6 +253,9 @@ class ApiService {
       if (contactIsPhone) 'phone': contact else 'email': contact,
       'password': password,
       if (referralCode != null && referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim(),
+      // Batch 3: raffle code from a raffle link — the server counts
+      // the account creation, never the download.
+      if (raffleCode != null && raffleCode.trim().isNotEmpty) 'raffle_code': raffleCode.trim(),
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
@@ -262,6 +266,31 @@ class ApiService {
   // ---------------------------------------------------------------
   // Profile — GET /users/me
   // ---------------------------------------------------------------
+  // ---------------------------------------------------------------
+  // Manual top-up request — POST /wallet/topup-requests
+  // (Batch 3). The user paid in their banking app and submits the
+  // transaction ID + optional screenshot; the admin verifies it.
+  // Unconnected: the request is stored locally (pending) instead.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<Map<String, dynamic>>> submitTopUpRequest({
+    required String methodId,
+    required int amountRs,
+    required int coins,
+    required String transactionId,
+    required bool hasScreenshot,
+  }) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Top-up service is not connected yet.');
+    final r = await _request('POST', '/wallet/topup-requests', body: {
+      'method_id': methodId,
+      'amount_rs': amountRs,
+      'coins': coins,
+      'transaction_id': transactionId.trim(),
+      'has_screenshot': hasScreenshot,
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
   // ---------------------------------------------------------------
   // App config — GET /config (admin-managed values: reward
   // amounts & terms, seat bands). Unconnected: local defaults.
@@ -290,12 +319,14 @@ class ApiService {
   /// Unconnected: the edit is the user's own typed data and applies
   /// locally (AppState) — there is nothing to fake; connected: the
   /// server is the source of truth and its response is applied.
-  static Future<ApiResult<bool>> updateProfile({String? name, String? handle, String? bio}) async {
+  static Future<ApiResult<bool>> updateProfile({String? name, String? handle, String? bio, int? age, String? gender}) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(true);
     final r = await _request('POST', '/users/me', body: {
       if (name != null) 'name': name,
       if (handle != null) 'username': handle,
       if (bio != null) 'bio': bio,
+      if (age != null) 'age': age,
+      if (gender != null) 'gender': gender,
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;
@@ -305,6 +336,8 @@ class ApiService {
         handle: d['handle']?.toString() ?? d['username']?.toString(),
         id: d['id']?.toString(),
         level: (d['level'] as num?)?.toInt(),
+        age: (d['age'] as num?)?.toInt(),
+        gender: d['gender']?.toString(),
       );
     }
     return ApiResult.success(true);

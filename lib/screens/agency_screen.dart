@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../data/app_config.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -80,6 +81,81 @@ class _AgencyScreenState extends State<AgencyScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 18),
+            // ---- Agencies (Batch 3 — video): the admin-managed
+            // list, on top. Each agency shows its name, owner,
+            // WhatsApp number and unique code; Apply joins with
+            // that code. Empty = the admin has not listed any yet.
+            const FadeSlideIn(index: 1, child: SectionHeader(title: 'Agencies')),
+            const SizedBox(height: 10),
+            if (AppConfig.agencies.isEmpty)
+              FadeSlideIn(
+                index: 2,
+                child: SurfaceCard(
+                  child: Text('No agencies listed yet — ask your agency for its code and join below.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)),
+                ),
+              )
+            else
+              for (final a in AppConfig.agencies) ...[
+                FadeSlideIn(
+                  index: 2,
+                  child: SurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
+                              child: Icon(Icons.groups_rounded, size: 22, color: AppColors.primaryText),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(a.name, style: ts(14.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  if (a.owner.isNotEmpty) Text('Owner: ${a.owner}', style: ts(11.5, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(8)),
+                              child: Text(a.code, style: ts(11, FontWeight.w900, AppColors.primaryText)),
+                            ),
+                          ],
+                        ),
+                        if (a.whatsapp.isNotEmpty) ...[
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              Icon(Icons.chat_outlined, size: 15, color: AppColors.textMuted),
+                              const SizedBox(width: 6),
+                              Expanded(child: Text('WhatsApp: ${a.whatsapp}', style: ts(12, FontWeight.w600, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 11),
+                        GradientButton(
+                          label: _applied ? 'Request sent' : 'Apply to join ${a.name}',
+                          icon: Icons.send_rounded,
+                          height: 44,
+                          onTap: _applied
+                              ? null
+                              : () {
+                                  _code.text = a.code;
+                                  _apply();
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
             const SizedBox(height: 18),
             const FadeSlideIn(index: 1, child: SectionHeader(title: 'Join an agency')),
             const SizedBox(height: 10),
