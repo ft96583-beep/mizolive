@@ -215,3 +215,4 @@ CREATE TABLE post_saves (
   Lifetime. The blue tick has NO buy endpoint anymore (admin-grant
   only); the market and ID transfer are demo-local until the backend
   confirms real trades/transfers.
+Batch-3 pushed 2026-11-17.
