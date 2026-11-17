@@ -9,10 +9,16 @@ plugins {
 // KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). When the file is
 // absent (local dev / secrets not set yet) the debug signing is
 // used, so nothing breaks before the keystore exists.
-val keystoreProperties = java.util.Properties()
+// NOTE: `java.util` / `java.io` must NOT be written fully
+// qualified here — `java` is shadowed by the Java plugin
+// extension accessor in the Kotlin DSL (build #44 failed on it),
+// so import the types and use File.inputStream() instead.
+import java.util.Properties
+
+val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+    keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
 
 android {
