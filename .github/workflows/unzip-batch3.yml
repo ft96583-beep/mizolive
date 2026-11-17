@@ -3,6 +3,9 @@ on:
   push:
     paths:
       - 'paklive22-batch3-push.zip'
+permissions:
+  contents: write
+  workflows: write
 jobs:
   unzip:
     runs-on: ubuntu-latest
