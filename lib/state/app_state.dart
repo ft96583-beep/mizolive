@@ -704,7 +704,7 @@ class AppState extends ChangeNotifier {
       // system theme — dark phone = dark app, light phone = light
       // app. The saved dark preference (if any) is ignored; the
       // system owns it, and changes are picked up live.
-      darkMode = WidgetsBinding.instance.platformBrightness == Brightness.dark;
+      darkMode = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
       AppColors.usePalette(darkMode ? AppPalette.dark : AppPalette.light);
       isSignedIn = prefs.getBool(_kSignedIn) ?? false;
       avatarPath = prefs.getString(_kAvatarPath);

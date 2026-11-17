@@ -195,7 +195,7 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
               Align(
                 alignment: Alignment.centerLeft,
                 child: IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded, color: _ink),
+                  icon: Icon(Icons.arrow_back_rounded, color: _ink),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ),

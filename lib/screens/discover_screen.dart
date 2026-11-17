@@ -348,7 +348,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         ),
                       ),
                     const SizedBox(height: 18),
-              child: AnimatedBuilder(
+                    AnimatedBuilder(
                 animation: PostService.instance,
                 builder: (context, _) {
                   final posts = PostService.instance.posts;

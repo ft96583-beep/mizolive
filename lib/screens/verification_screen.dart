@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../state/app_state.dart';

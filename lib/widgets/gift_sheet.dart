@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import 'common.dart';
+import 'remote_media.dart';
 
 /// Gift catalogue bottom sheet. Used by the live room and chat
 /// screens. The sheet only collects the selection — the actual
@@ -35,6 +37,9 @@ class _GiftSheetState extends State<GiftSheet> {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    // Batch 3: the admin's gift catalog (from GET /config) replaces
+    // the built-in gifts when the server sent one.
+    final gifts = AppConfig.effectiveGifts();
     final total = (_selected?.coins ?? 0) * _qty;
     return Container(
       decoration: BoxDecoration(
@@ -80,9 +85,9 @@ class _GiftSheetState extends State<GiftSheet> {
               height: 264,
               child: GridView.builder(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82),
-                itemCount: AppData.gifts.length,
+                itemCount: gifts.length,
                 itemBuilder: (context, i) {
-                  final g = AppData.gifts[i];
+                  final g = gifts[i];
                   final sel = _selected?.id == g.id;
                   return FadeSlideIn(
                     index: i % 8,
@@ -104,12 +109,15 @@ class _GiftSheetState extends State<GiftSheet> {
                           AnimatedScale(
                             scale: sel ? 1.12 : 1,
                             duration: AppMotion.fast,
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: g.colors)),
-                              child: Icon(g.icon, color: Colors.white, size: 22),
-                            ),
+                            child: g.imageUrl != null
+                                // Batch 3: admin-set artwork (PNG/JPG/SVG).
+                                ? RemoteMedia(url: g.imageUrl!, size: 42, borderRadius: 21)
+                                : Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: g.colors)),
+                                    child: Icon(g.icon, color: Colors.white, size: 22),
+                                  ),
                           ),
                           const SizedBox(height: 6),
                           Text(g.name, style: ts(11, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),

@@ -92,6 +92,10 @@ class GiftItem {
   final IconData icon;
   final List<Color> colors;
   final GiftTier tier;
+
+  /// Remote artwork the admin set for this gift (PNG/JPG/SVG URL).
+  /// Null = the built-in icon circle is shown.
+  final String? imageUrl;
   const GiftItem({
     required this.id,
     required this.name,
@@ -99,6 +103,7 @@ class GiftItem {
     required this.icon,
     required this.colors,
     required this.tier,
+    this.imageUrl,
   });
 }
 

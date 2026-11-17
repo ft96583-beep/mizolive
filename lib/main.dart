@@ -59,7 +59,7 @@ class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
   /// the app's palette flips with it — live, no restart.
   @override
   void didChangePlatformBrightness() {
-    AppState.instance.setDarkMode(WidgetsBinding.instance.platformBrightness == Brightness.dark);
+    AppState.instance.setDarkMode(WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark);
   }
 
   @override
