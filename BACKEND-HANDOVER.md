@@ -216,3 +216,5 @@ CREATE TABLE post_saves (
   only); the market and ID transfer are demo-local until the backend
   confirms real trades/transfers.
 Batch-3 pushed 2026-11-17.
+
+Batch-3 fix2 pushed 2026-11-17.
