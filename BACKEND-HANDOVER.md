@@ -273,3 +273,5 @@ CREATE TABLE post_saves (
 Batch-4B pushed 2026-11-18.
 
 - Fix 1 (2026-11-18): messages_screen.dart const Center error fixed (non-const theme color).
+
+- Fix 2 (2026-11-18): Go Live seats default clamped to level max + locked-seat lock icon and message; live-approval pending screen fully English (tr keys); FAQ sign-in/recharge/forgot-password answers corrected; splash 2.2s; Settings rows fully tappable (Expanded label).
