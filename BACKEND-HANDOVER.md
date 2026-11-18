@@ -275,3 +275,4 @@ Batch-4B pushed 2026-11-18.
 - Fix 1 (2026-11-18): messages_screen.dart const Center error fixed (non-const theme color).
 
 - Fix 2 (2026-11-18): Go Live seats default clamped to level max + locked-seat lock icon and message; live-approval pending screen fully English (tr keys); FAQ sign-in/recharge/forgot-password answers corrected; splash 2.2s; Settings rows fully tappable (Expanded label).
+- Fix 3 (2026-11-18): every registration draws a fresh unique user ID from the persisted counter (the Batch-4 guard only fired once per device — the 5-pass user test proved three accounts all got PL-10001).
