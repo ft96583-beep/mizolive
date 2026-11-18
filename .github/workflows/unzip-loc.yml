@@ -1,0 +1,22 @@
+name: Unzip localization push
+on:
+  push:
+    paths:
+      - paklive22-loc-push.zip
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip localization file
+        run: |
+          if [ ! -f paklive22-loc-push.zip ]; then echo "zip missing, nothing to do"; exit 0; fi
+          unzip -o paklive22-loc-push.zip
+          git rm --ignore-unmatch paklive22-loc-push.zip
+          git add lib/services/localization.dart
+          git config user.name "Muse"
+          git config user.email "muse@paklive.local"
+          git commit -m "Remove raffle localization strings (missed from Batch 5 push)" || echo "nothing to commit"
+          git push
