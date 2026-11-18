@@ -245,3 +245,4 @@ CREATE TABLE post_saves (
   from `/config` `referral_reward_coins` (0 = not set yet). No
   invite URL is generated client-side — the server should define
   the invite-link format when it owns referrals.
+Batch-4 pushed 2026-11-18.
