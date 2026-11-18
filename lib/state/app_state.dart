@@ -760,16 +760,21 @@ class AppState extends ChangeNotifier {
     // and New User all showed PL-10000, so referral/raffle/ID
     // transfer could not tell users apart). The counter persists,
     // so a number is never handed out twice on this device.
-    if (userId == 'PL-10000') {
-      userId = 'PL-$_nextUserNumber';
-      _nextUserNumber++;
-      final assignedId = userId;
-      final nextNo = _nextUserNumber;
-      _persist((p) async {
-        await p.setString(_kUserId, assignedId);
-        await p.setInt(_kNextUserNo, nextNo);
-      });
-    }
+    // Fix 3: EVERY registration takes a fresh number. The old
+    // guard (`if userId == 'PL-10000'`) only fired once per
+    // device — the 5-pass user test (2026-11-18) proved it: three
+    // accounts registered on one device ALL got PL-10001.
+    // completeRegistration runs only from the register flow (after
+    // OTP), never on login or app start, so existing users keep
+    // their ID — only a brand-new registration draws a new one.
+    userId = 'PL-$_nextUserNumber';
+    _nextUserNumber++;
+    final assignedId = userId;
+    final nextNo = _nextUserNumber;
+    _persist((p) async {
+      await p.setString(_kUserId, assignedId);
+      await p.setInt(_kNextUserNo, nextNo);
+    });
     if (referredByCode != null && referredByCode.trim().isNotEmpty) {
       referredBy = referredByCode.trim();
       _persist((p) => p.setString(_kReferredBy, referredBy!));
