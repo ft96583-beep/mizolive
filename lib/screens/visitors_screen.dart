@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../state/app_state.dart';
+import 'premium_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
@@ -49,8 +50,32 @@ class VisitorsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 18),
-            const FadeSlideIn(index: 1, child: SectionHeader(title: 'Recent visitors')),
+            if (!s.canViewVisitors) ...[
+              const SizedBox(height: 18),
+              FadeSlideIn(
+                index: 1,
+                child: SurfaceCard(
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(16)),
+                        child: Icon(Icons.lock_rounded, size: 28, color: AppColors.goldText),
+                      ),
+                      const SizedBox(height: 14),
+                      Text('Visitors is a Premium feature', textAlign: TextAlign.center, style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+                      const SizedBox(height: 6),
+                      Text('See who visited your profile with a Premium plan. The admin decides which plan includes Visitors.', textAlign: TextAlign.center, style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                      const SizedBox(height: 16),
+                      GradientButton(label: 'View Premium plans', icon: Icons.workspace_premium, onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen()))),
+                    ],
+                  ),
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 18),
+              const FadeSlideIn(index: 1, child: SectionHeader(title: 'Recent visitors')),
             const SizedBox(height: 10),
             SurfaceCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -94,6 +119,7 @@ class VisitorsScreen extends StatelessWidget {
                 ],
               ),
             ),
+            ],
           ],
         ),
       ),

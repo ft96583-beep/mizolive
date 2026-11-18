@@ -8,6 +8,7 @@ import '../data/levels.dart';
 import '../data/topup_request.dart';
 import '../data/vidlive.dart';
 import '../data/groups.dart';
+import '../data/chat_request.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
@@ -21,7 +22,7 @@ enum LiveApprovalStatus { notRequested, pending, approved, rejected }
 enum KycStatus { none, pending, approved, rejected }
 
 /// Blue-tick plan kind (Batch 2, system 5).
-enum VerificationPlanKind { weekly, monthly, lifetime }
+enum VerificationPlanKind { weekly, monthly, yearly, lifetime }
 
 /// App-wide session/wallet store (no state package — a single
 /// ChangeNotifier is enough at this stage), fed by ApiService.
@@ -55,8 +56,6 @@ class AppState extends ChangeNotifier {
   static const _kAge = 'pl_user_age';
   static const _kGender = 'pl_user_gender';
   static const _kReferredBy = 'pl_referred_by';
-  static const _kRaffleCode = 'pl_raffle_code';
-  static const _kRaffleCounted = 'pl_raffle_counted';
   // Batch 3 — manual top-up requests (pending admin verification).
   static const _kTopUpRequests = 'pl_topup_requests';
   static const _kModerators = 'pl_moderators';
@@ -65,6 +64,12 @@ class AppState extends ChangeNotifier {
   static const _kEquippedFrame = 'pl_equipped_frame';
   static const _kMarketListings = 'pl_market_listings';
   static const _kReportedListings = 'pl_reported_listings';
+  // Batch 5 — report reasons + chat requests + local chats + DOB.
+  static const _kReportedReasons = 'pl_reported_reasons';
+  static const _kChatRequests = 'pl_chat_requests';
+  static const _kChatRequestsSeeded = 'pl_chat_requests_seeded';
+  static const _kLocalChats = 'pl_local_chats';
+  static const _kDob = 'pl_user_dob';
   // Batch 4B — coin-seller application + trade history + a photo
   // picked before Android killed the app (see setPendingAvatar).
   static const _kSellerApplication = 'pl_seller_application';
@@ -109,6 +114,26 @@ class AppState extends ChangeNotifier {
   // means not shown. Gender is one of 'Male' / 'Female' / 'Other'.
   int? age;
   String? gender;
+
+  /// Date of birth (Batch 5 — the profile-setup page). Stored as
+  /// an ISO date; age is computed from it. The 15+ gate lives on
+  /// the setup page; existing accounts without a DOB are not gated.
+  DateTime? dateOfBirth;
+
+  int? get ageYears {
+    final dob = dateOfBirth;
+    if (dob == null) return age;
+    final now = DateTime.now();
+    var a = now.year - dob.year;
+    if (now.month < dob.month || (now.month == dob.month && now.day < dob.day)) a--;
+    return a;
+  }
+
+  void setDateOfBirth(DateTime dob) {
+    dateOfBirth = dob;
+    _persist((p) => p.setString(_kDob, dob.toIso8601String()));
+    notifyListeners();
+  }
   int userSeed = 2;
   int userLevel = 1;
 
@@ -138,16 +163,17 @@ class AppState extends ChangeNotifier {
   int totalCoinsSpent = 0;
   int totalDiamondsEarned = 0;
 
-  // --- Raffle (Batch 3) ---
-  /// The raffle code this account registered with (from a raffle
-  /// link). Stored locally and sent with the register payload as
-  /// `raffle_code`.
-  String? raffleCode;
+  // --- Referral (video issues #4, #5, #33) ---
+  /// The referral code this account entered at registration (the
+  /// inviter's code). Stored locally and sent with the register
+  /// payload as `referral_code`; reward rules are admin-managed.
+  String? referredBy;
 
-  /// True when this account was created through a raffle link —
-  /// that IS the count event. A download alone never counts, and
-  /// the app never claims a count it did not see happen.
-  bool raffleCounted = false;
+  /// This account's own referral code (shown on Profile with a
+  /// copy button). Derived from the user ID — stable, no server
+  /// needed.
+  String get myReferralCode => 'PL${userId.replaceAll(RegExp(r'[^0-9]'), '')}';
+
 
   // --- Manual top-up requests (Batch 3) ---
   /// Requests the user submitted (TID + optional screenshot).
@@ -161,17 +187,6 @@ class AppState extends ChangeNotifier {
     _persist((p) => p.setString(_kTopUpRequests, jsonEncode(pendingTopUps.map((e) => e.toJson()).toList())));
     notifyListeners();
   }
-
-  // --- Referral (video issues #4, #5, #33) ---
-  /// The referral code this account entered at registration (the
-  /// inviter's code). Stored locally and sent with the register
-  /// payload as `referral_code`; reward rules are admin-managed.
-  String? referredBy;
-
-  /// This account's own referral code (shown on Profile with a
-  /// copy button). Derived from the user ID — stable, no server
-  /// needed.
-  String get myReferralCode => 'PL${userId.replaceAll(RegExp(r'[^0-9]'), '')}';
 
   /// Host-appointed moderators for this user's rooms (video issue
   /// #19). Local list; the admin panel manages moderators server-
@@ -344,12 +359,13 @@ class AppState extends ChangeNotifier {
     return switch (verificationPlan) {
       VerificationPlanKind.weekly => 'Weekly',
       VerificationPlanKind.monthly => 'Monthly',
+      VerificationPlanKind.yearly => 'Yearly',
       VerificationPlanKind.lifetime => 'Lifetime',
       null => '',
     };
   }
 
-  /// Days left on a Weekly/Monthly tick (null for Lifetime / none).
+  /// Days left on a Weekly/Monthly/Yearly tick (null for Lifetime / none).
   int? get verificationDaysLeft {
     final exp = verificationExpiresAt;
     if (verificationPlan == null || verificationPlan == VerificationPlanKind.lifetime || exp == null) return null;
@@ -541,12 +557,111 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Reports a listing (anti-cheating). The report is stored on
-  /// the device; the admin reviews it once the backend connects.
-  void reportListing(String id) {
+  /// Reasons users reported listings with (Batch 5 — the report
+  /// sheet asks first). Listing id → reason text.
+  Map<String, String> reportedListingReasons = {};
+
+  /// Reports a listing (anti-cheating) with the user's reason.
+  /// The report is stored on the device; the admin reviews it
+  /// once the backend connects (POST /market/reports).
+  void reportListing(String id, {String reason = 'No reason given'}) {
     reportedListingIds.add(id);
-    _persist((p) => p.setStringList(_kReportedListings, reportedListingIds.toList()));
+    reportedListingReasons[id] = reason;
+    _persist((p) async {
+      await p.setStringList(_kReportedListings, reportedListingIds.toList());
+      await p.setString(_kReportedReasons, jsonEncode(reportedListingReasons));
+    });
     notifyListeners();
+  }
+
+  // --- Chat message requests (Batch 5) ---------------------------
+
+  /// Message requests, newest first. Persisted; the backend owns
+  /// them once messaging connects (POST /chats/requests).
+  List<ChatRequest> chatRequests = [];
+
+  /// The request (if any) between this user and [peerId].
+  ChatRequest? requestForPeer(String peerId) {
+    for (final r in chatRequests) {
+      if (r.peerId == peerId) return r;
+    }
+    return null;
+  }
+
+  /// True when [peerId] is a friend: an accepted request. (The Pak
+  /// Live Team system account never reaches a ChatScreen — MainShell
+  /// routes it to SystemChatScreen — so it needs no special case.)
+  bool isFriend(String peerId) {
+    final r = requestForPeer(peerId);
+    return r != null && r.status == ChatRequestStatus.accepted;
+  }
+
+  List<ChatRequest> get pendingIncomingRequests =>
+      chatRequests.where((r) => !r.outgoing && r.status == ChatRequestStatus.pending).toList();
+
+  /// Sends the ONE message a stranger gets before approval: it is
+  /// stored as a pending outgoing request and the composer locks
+  /// until the recipient accepts.
+  void sendChatRequest({required String peerId, required String peerName, required String peerUsername, required String message}) {
+    if (requestForPeer(peerId) != null) return;
+    chatRequests = [
+      ChatRequest(
+        id: 'cr_${DateTime.now().millisecondsSinceEpoch}',
+        peerId: peerId,
+        peerName: peerName,
+        peerUsername: peerUsername,
+        message: message,
+        outgoing: true,
+        status: ChatRequestStatus.pending,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+      ...chatRequests,
+    ];
+    _persistChatRequests();
+    notifyListeners();
+  }
+
+  void acceptChatRequest(String id) {
+    final i = chatRequests.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    chatRequests[i] = chatRequests[i].withStatus(ChatRequestStatus.accepted);
+    _persistChatRequests();
+    notifyListeners();
+  }
+
+  void rejectChatRequest(String id) {
+    final i = chatRequests.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    chatRequests[i] = chatRequests[i].withStatus(ChatRequestStatus.rejected);
+    _persistChatRequests();
+    notifyListeners();
+  }
+
+  void _persistChatRequests() {
+    _persist((p) => p.setString(_kChatRequests, jsonEncode(chatRequests.map((e) => e.toJson()).toList())));
+  }
+
+  /// Device-local messages of accepted conversations (Batch 5).
+  /// Messaging is not connected yet, so accepted chats store their
+  /// messages on this device — the chat screen says so.
+  Map<String, List<LocalChatMessage>> localChatMessages = {};
+
+  List<LocalChatMessage> localMessagesFor(String peerId) => localChatMessages[peerId] ?? const [];
+
+  void addLocalChatMessage(String peerId, LocalChatMessage m) {
+    final list = [...localMessagesFor(peerId), m];
+    localChatMessages[peerId] = list;
+    _persist((p) => p.setString(_kLocalChats, jsonEncode(localChatMessages.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())))));
+    notifyListeners();
+  }
+
+  /// Visitors is a paid-plan feature (Batch 5 — Boss). Free
+  /// accounts see the lock screen; the admin decides per plan.
+  bool get canViewVisitors {
+    if (!isPremium) return false;
+    final tier = AppConfig.vipTierForPlanName(premiumPlanName);
+    if (tier == null) return false;
+    return AppConfig.planHasFeature(tier.id, 'visitors');
   }
 
   /// Coin-seller application (Batch 4B, Boss): a user may apply
@@ -751,13 +866,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Called by the register flow after OTP verification succeeds.
-  /// Stores the referral code entered at registration (if any),
-  /// and the raffle code (if any) — an account created with a
-  /// raffle code IS the raffle count (download alone never counts).
-  void completeRegistration({String? referredByCode, String? raffleCode}) {
+  /// Stores the referral code entered at registration (if any).
+  /// (Batch 5 correction — Boss: the RAFFLE system is removed;
+  /// referral stays.)
+  void completeRegistration({String? referredByCode}) {
     isNewAccount = true;
     // Batch 4 — one unique ID per account (video: Fsusv, FAIZAN
-    // and New User all showed PL-10000, so referral/raffle/ID
+    // and New User all showed PL-10000, so referral/ID
     // transfer could not tell users apart). The counter persists,
     // so a number is never handed out twice on this device.
     // Fix 3: EVERY registration takes a fresh number. The old
@@ -782,14 +897,6 @@ class AppState extends ChangeNotifier {
       // the admin-set amount; 0 while the admin has not set one.
       final reward = AppConfig.referralRewardCoins;
       if (reward > 0) addCoins(reward);
-    }
-    if (raffleCode != null && raffleCode.trim().isNotEmpty) {
-      this.raffleCode = raffleCode.trim();
-      raffleCounted = true;
-      _persist((p) async {
-        await p.setString(_kRaffleCode, this.raffleCode!);
-        await p.setBool(_kRaffleCounted, true);
-      });
     }
     createWelcomeThread();
     NotificationService.instance.add(
@@ -854,8 +961,8 @@ class AppState extends ChangeNotifier {
       age = prefs.getInt(_kAge);
       gender = prefs.getString(_kGender);
       referredBy = prefs.getString(_kReferredBy);
-      raffleCode = prefs.getString(_kRaffleCode);
-      raffleCounted = prefs.getBool(_kRaffleCounted) ?? false;
+      final dobRaw = prefs.getString(_kDob);
+      dateOfBirth = dobRaw == null ? null : DateTime.tryParse(dobRaw);
       final topUpsRaw = prefs.getString(_kTopUpRequests);
       if (topUpsRaw != null && topUpsRaw.isNotEmpty) {
         try {
@@ -884,6 +991,60 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
       }
       reportedListingIds = (prefs.getStringList(_kReportedListings) ?? const []).toSet();
+      // Batch 5 — report reasons.
+      final reasonsRaw = prefs.getString(_kReportedReasons);
+      if (reasonsRaw != null && reasonsRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(reasonsRaw);
+          if (decoded is Map) {
+            reportedListingReasons = decoded.map((k, v) => MapEntry('$k', '$v'));
+          }
+        } catch (_) {}
+      }
+      // Batch 5 — chat requests + device-local chat messages.
+      final reqRaw = prefs.getString(_kChatRequests);
+      if (reqRaw != null && reqRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(reqRaw);
+          if (decoded is List) {
+            chatRequests = decoded.whereType<Map>().map((m) => ChatRequest.fromJson(m.cast<String, dynamic>())).whereType<ChatRequest>().toList();
+          }
+        } catch (_) {}
+      }
+      // One DEMO incoming request so the Accept/Reject flow can be
+      // tried on the phone (labelled DEMO in the UI). Seeded once.
+      if ((prefs.getBool(_kChatRequestsSeeded) ?? false) == false) {
+        chatRequests = [
+          const ChatRequest(
+            id: 'cr_demo_ayesha',
+            peerId: 'host_ayesha',
+            peerName: 'Ayesha Khan',
+            peerUsername: '@ayesha_live',
+            message: 'Hi! I saw your profile and wanted to say hello.',
+            outgoing: false,
+            status: ChatRequestStatus.pending,
+            createdAtMs: 0,
+            isDemo: true,
+          ),
+          ...chatRequests,
+        ];
+        _persist((p) async {
+          await p.setString(_kChatRequests, jsonEncode(chatRequests.map((e) => e.toJson()).toList()));
+          await p.setBool(_kChatRequestsSeeded, true);
+        });
+      }
+      final chatsRaw = prefs.getString(_kLocalChats);
+      if (chatsRaw != null && chatsRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(chatsRaw);
+          if (decoded is Map) {
+            localChatMessages = decoded.map((k, v) {
+              final list = (v is List) ? v.whereType<Map>().map((m) => LocalChatMessage.fromJson(m.cast<String, dynamic>())).whereType<LocalChatMessage>().toList() : const <LocalChatMessage>[];
+              return MapEntry('$k', list);
+            });
+          }
+        } catch (_) {}
+      }
       // Batch 4B: seller application + trade history.
       sellerApplicationStatus = prefs.getString(_kSellerApplication) ?? 'none';
       final tradesRaw = prefs.getString(_kTradeHistory);

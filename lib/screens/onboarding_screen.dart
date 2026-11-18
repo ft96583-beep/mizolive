@@ -123,45 +123,56 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _interestsPage() {
+    // Batch 5 (Boss's video): the old Wrap reflowed on every tap —
+    // a selected chip grew (check icon) and every chip jumped to a
+    // new place. A fixed grid never moves: each chip owns one cell,
+    // and the check lives in a fixed-width slot, so selecting only
+    // changes colour, never position or size.
     return _pageShell(
       title: 'What do you enjoy?',
       subtitle: 'Pick a few topics and your feed will be shaped around them.',
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: List.generate(AppData.interests.length, (i) {
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 2.5,
+        ),
+        itemCount: AppData.interests.length,
+        itemBuilder: (context, i) {
           final item = AppData.interests[i];
           final name = item['name'] as String;
           final icon = item['icon'] as IconData;
           final sel = _picked.contains(name);
-          return FadeSlideIn(
-            index: i % 6,
-            child: Pressable(
-              onTap: () => setState(() => sel ? _picked.remove(name) : _picked.add(name)),
-              child: AnimatedContainer(
-                duration: AppMotion.fast,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                decoration: BoxDecoration(
-                  color: sel ? AppColors.primarySoft : AppColors.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: sel ? AppColors.primary : AppColors.border, width: sel ? 1.6 : 1),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 17, color: sel ? AppColors.primaryText : AppColors.textMuted),
-                    const SizedBox(width: 7),
-                    Text(name, style: ts(13.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary)),
-                    if (sel) ...[
-                      const SizedBox(width: 6),
-                      const Icon(Icons.check_circle, size: 16, color: AppColors.primary),
-                    ],
-                  ],
-                ),
+          return Pressable(
+            onTap: () => setState(() => sel ? _picked.remove(name) : _picked.add(name)),
+            child: AnimatedContainer(
+              duration: AppMotion.fast,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: sel ? AppColors.primarySoft : AppColors.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: sel ? AppColors.primary : AppColors.border, width: sel ? 1.6 : 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 17, color: sel ? AppColors.primaryText : AppColors.textMuted),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(name, style: ts(13, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  // Fixed-width check slot: the chip never grows
+                  // when selected, so nothing around it moves.
+                  SizedBox(
+                    width: 20,
+                    child: sel ? const Icon(Icons.check_circle, size: 16, color: AppColors.primary) : null,
+                  ),
+                ],
               ),
             ),
           );
-        }),
+        },
       ),
     );
   }

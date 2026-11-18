@@ -241,7 +241,6 @@ class ApiService {
     required bool contactIsPhone,
     required String password,
     String? referralCode,
-    String? raffleCode,
   }) async {
     if (!ApiConfig.isConfigured) {
       if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-up service is not available yet.');
@@ -253,9 +252,6 @@ class ApiService {
       if (contactIsPhone) 'phone': contact else 'email': contact,
       'password': password,
       if (referralCode != null && referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim(),
-      // Batch 3: raffle code from a raffle link — the server counts
-      // the account creation, never the download.
-      if (raffleCode != null && raffleCode.trim().isNotEmpty) 'raffle_code': raffleCode.trim(),
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
@@ -278,6 +274,8 @@ class ApiService {
     required int coins,
     required String transactionId,
     required bool hasScreenshot,
+    String purpose = 'recharge',
+    String itemTitle = '',
   }) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Top-up service is not connected yet.');
     final r = await _request('POST', '/wallet/topup-requests', body: {
@@ -286,9 +284,43 @@ class ApiService {
       'coins': coins,
       'transaction_id': transactionId.trim(),
       'has_screenshot': hasScreenshot,
+      // Batch 5: what the payment is for — 'recharge' | 'vip' |
+      // 'blue-tick' — so the admin sees the item, not just an amount.
+      'purpose': purpose,
+      if (itemTitle.isNotEmpty) 'item_title': itemTitle,
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  // ---------------------------------------------------------------
+  // Market report — POST /market/reports (Batch 5). The user picks
+  // a reason first; the report reaches the admin. Unconnected: the
+  // report is stored locally (pending) instead.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<bool>> reportMarketListing({required String listingId, required String reason}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Report service is not connected yet.');
+    final r = await _request('POST', '/market/reports', body: {
+      'listing_id': listingId,
+      'reason': reason,
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(true);
+  }
+
+  // ---------------------------------------------------------------
+  // Chat message request — POST /chats/requests (Batch 5). The
+  // first message to a stranger goes as a request; the recipient
+  // accepts or rejects it. Unconnected: stored locally instead.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<bool>> sendMessageRequest({required String peerId, required String message}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Messaging service is not connected yet.');
+    final r = await _request('POST', '/chats/requests', body: {
+      'peer_id': peerId,
+      'message': message,
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(true);
   }
 
   // ---------------------------------------------------------------

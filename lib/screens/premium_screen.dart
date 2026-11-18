@@ -246,6 +246,11 @@ class _PremiumScreenState extends State<PremiumScreen> {
     );
   }
 
+  String _featureLabel(String feature) => switch (feature) {
+        'visitors' => 'See who visited your profile',
+        _ => feature,
+      };
+
   Widget _planCard(int i) {
     final p = _plans[i];
     final sel = i == _selected;
@@ -310,6 +315,20 @@ class _PremiumScreenState extends State<PremiumScreen> {
                       const Icon(Icons.check_rounded, size: 15, color: AppColors.primary),
                       const SizedBox(width: 8),
                       Expanded(child: Text(perk, style: ts(12.5, FontWeight.w600, AppColors.textSecondary))),
+                    ],
+                  ),
+                ),
+              // Batch 5 (Boss): the admin decides which plan gets
+              // which feature — the plan's feature list comes from
+              // /config `plan_features`, not from this file.
+              for (final f in AppConfig.planFeatures[p.id] ?? const <String>[])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.star_rounded, size: 15, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_featureLabel(f), style: ts(12.5, FontWeight.w700, AppColors.textPrimary))),
                     ],
                   ),
                 ),

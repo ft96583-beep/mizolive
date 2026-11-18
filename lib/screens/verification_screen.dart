@@ -1,25 +1,31 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'kyc_screen.dart';
+import 'manual_payment_screen.dart';
 
-/// Blue-tick verification (Batch 2, system 5 — Batch 3 changed
-/// by the video).
+/// Blue-tick verification (Batch 2, system 5 — Batch 3 changed by
+/// the video — Batch 5 changed again by Boss).
 ///
-/// ADMIN-GRANT ONLY (video [6:27–6:48]): the blue tick must NOT
-/// be purchasable — it is granted officially, by the admin alone,
-/// after reviewing the account's quality. The user can only
-/// REQUEST one from here; the admin decides. The Batch-2 buy flow
-/// (Weekly / Monthly / Lifetime purchase) was removed.
+/// PAID + admin gift + user request, with KYC MANDATORY (Boss,
+/// 2026-11-18): the tick comes in four plans — Weekly / Monthly /
+/// Yearly / Lifetime — priced by the admin (AppConfig.blueTickPlans,
+/// /config `blue_tick_plans`). Buying runs the manual payment flow:
+/// the user pays, submits the TID, and the request stays PENDING
+/// until the admin confirms the payment — the tick activates only
+/// then (or by an admin grant). The admin can also gift a tick, and
+/// the user can request one — but NOTHING here works until KYC is
+/// approved: buy and request are both locked behind the KYC gate.
 /// The tick shows next to the name on the profile, host profile,
 /// chat and live rooms (VerifiedTick).
 ///
-/// Expiry: an admin-granted tick can carry an expiry (e.g. a
-/// Monthly grant); it stops showing the day it ends and the user
-/// asks the admin to renew it. A Lifetime grant never expires; an
+/// Expiry: a Weekly/Monthly/Yearly tick stops showing the day it
+/// ends and the user renews it. A Lifetime tick never expires; an
 /// admin-granted tick can be revoked by the admin.
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
@@ -30,11 +36,14 @@ class VerificationScreen extends StatefulWidget {
 
 class _VerificationScreenState extends State<VerificationScreen> {
   bool _requesting = false;
+  BlueTickPlan? _selected;
+  bool _buying = false;
 
   @override
   void initState() {
     super.initState();
     AppState.instance.checkVerificationExpiry();
+    _selected = AppConfig.blueTickPlans.length > 1 ? AppConfig.blueTickPlans[1] : AppConfig.blueTickPlans.first;
   }
 
   Future<void> _requestGrant() async {
@@ -50,6 +59,23 @@ class _VerificationScreenState extends State<VerificationScreen> {
     showAppSnack(context, 'Request sent to the admin. They review your account quality and decide.');
   }
 
+  Future<void> _buy() async {
+    final plan = _selected;
+    if (plan == null || _buying) return;
+    setState(() => _buying = true);
+    final submitted = await ManualPaymentScreen.show(
+      context,
+      kind: 'blue-tick',
+      itemTitle: 'Blue tick — ${plan.label}',
+      amountRs: plan.priceRs,
+    );
+    if (!mounted) return;
+    setState(() => _buying = false);
+    if (submitted) {
+      showAppSnack(context, 'Payment request sent — the admin activates your blue tick after confirming the payment.');
+    }
+  }
+
   void _simulateGrant() {
     // DEMO ONLY (no backend connected): lets the tick be reviewed
     // everywhere (profile, chat, live). Labelled as such. Grants a
@@ -62,9 +88,20 @@ class _VerificationScreenState extends State<VerificationScreen> {
     showAppSnack(context, 'DEMO: tick granted by admin (testing only).');
   }
 
+  String _kycNote(AppState s) {
+    return switch (s.kycStatus) {
+      KycStatus.approved => '',
+      KycStatus.pending => 'Your KYC is under review — the admin will verify your documents. The blue tick unlocks once KYC is approved.',
+      KycStatus.rejected => 'Your KYC was rejected${s.kycRejectReason == null ? '' : ' — ${s.kycRejectReason}'}. Please resubmit your documents to unlock the blue tick.',
+      KycStatus.none => 'Blue tick needs KYC verification first — verify your CNIC once and the tick unlocks.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppState.instance;
+    final kycOk = s.kycStatus == KycStatus.approved;
+    final hasPendingPurchase = s.pendingTopUps.any((r) => r.purpose == 'blue-tick' && r.status == 'pending');
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
@@ -112,7 +149,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 !s.isVerified
-                                    ? 'Not verified yet — only the admin can grant a blue tick. Request one below.'
+                                    ? 'Not verified yet — buy a plan below, or ask the admin for one.'
                                     : s.verificationPlan == VerificationPlanKind.lifetime
                                         ? 'Lifetime verified — never expires.'
                                         : 'Verified • ${s.verificationLabel} • ${s.verificationDaysLeft ?? 0} days left',
@@ -138,56 +175,173 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         children: [
                           Icon(Icons.schedule_rounded, size: 19, color: AppColors.goldText),
                           const SizedBox(width: 9),
-                          Expanded(child: Text('Your tick expires in ${s.verificationDaysLeft} days — ask the admin to renew it so it never drops.', style: ts(12.5, FontWeight.w700, AppColors.goldText, height: 1.4))),
+                          Expanded(child: Text('Your tick expires in ${s.verificationDaysLeft} days — renew it below so it never drops.', style: ts(12.5, FontWeight.w700, AppColors.goldText, height: 1.4))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasPendingPurchase) ...[
+                  const SizedBox(height: 12),
+                  FadeSlideIn(
+                    index: 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
+                      child: Row(
+                        children: [
+                          Icon(Icons.hourglass_top_rounded, size: 19, color: AppColors.goldText),
+                          const SizedBox(width: 9),
+                          Expanded(child: Text('Payment request sent — your blue tick activates once the admin confirms the payment.', style: ts(12.5, FontWeight.w700, AppColors.goldText, height: 1.4))),
                         ],
                       ),
                     ),
                   ),
                 ],
                 const SizedBox(height: 20),
-                // ---- Ask the admin (the only way to get a tick) ----
-                FadeSlideIn(
-                  index: 2,
-                  child: SurfaceCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text('Ask the admin for a blue tick', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
-                        const SizedBox(height: 6),
-                        Text(
-                          'The blue tick is granted officially by the admin after reviewing your account quality — it cannot be bought. You will be notified when they decide.',
-                          style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45),
-                        ),
-                        const SizedBox(height: 12),
-                        Pressable(
-                          onTap: _requesting ? null : _requestGrant,
-                          child: Container(
-                            height: 48,
-                            decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.mark_email_read_outlined, size: 19, color: AppColors.primaryText),
-                                const SizedBox(width: 8),
-                                Text(
-                                  s.verificationRequested ? 'Request sent — waiting for admin' : 'Request from admin',
-                                  style: ts(13.5, FontWeight.w800, AppColors.textPrimary),
-                                ),
-                              ],
-                            ),
+                // ---- KYC gate (Batch 5: KYC is mandatory) ----
+                if (!kycOk)
+                  FadeSlideIn(
+                    index: 2,
+                    child: SurfaceCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(13)),
+                                child: Icon(Icons.badge_outlined, size: 22, color: AppColors.goldText),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text('KYC verification required', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                              ),
+                            ],
                           ),
-                        ),
-                        if (!ApiConfig.isConfigured) ...[
-                          const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: _simulateGrant,
-                            child: Text('DEMO: simulate admin grant — Monthly (testing only)', style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
+                          const SizedBox(height: 10),
+                          Text(_kycNote(s), style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)),
+                          const SizedBox(height: 12),
+                          GradientButton(
+                            label: s.kycStatus == KycStatus.rejected ? 'Resubmit KYC' : 'Complete KYC verification',
+                            icon: Icons.badge_outlined,
+                            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen())),
                           ),
                         ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  // ---- Paid plans (Batch 5) ----
+                  FadeSlideIn(
+                    index: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SectionHeader(title: 'Choose a plan'),
+                        const SizedBox(height: 10),
+                        for (final plan in AppConfig.blueTickPlans) ...[
+                          Pressable(
+                            onTap: () => setState(() => _selected = plan),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: _selected == plan ? AppColors.primary : AppColors.border, width: _selected == plan ? 1.6 : 1),
+                                boxShadow: AppShadows.card,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(color: _selected == plan ? AppColors.primary : AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+                                    child: Icon(Icons.verified_rounded, size: 21, color: _selected == plan ? Colors.white : AppColors.primaryText),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(plan.label, style: ts(14.5, FontWeight.w900, AppColors.textPrimary)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          plan.duration == null ? 'Never expires' : 'Valid for ${plan.duration!.inDays} days',
+                                          style: ts(11.5, FontWeight.w600, AppColors.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(AppConfig.money(plan.priceRs), style: ts(15, FontWeight.w900, AppColors.primaryText)),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        GradientButton(
+                          label: _selected == null ? 'Buy blue tick' : 'Buy • ${_selected!.label} ${AppConfig.money(_selected!.priceRs)}',
+                          icon: Icons.verified_rounded,
+                          loading: _buying,
+                          onTap: _buying || _selected == null ? null : _buy,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'You pay with JazzCash, EasyPaisa or bank — the admin activates your tick after confirming the payment. No tick is given before that.',
+                          textAlign: TextAlign.center,
+                          style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.45),
+                        ),
                       ],
                     ),
                   ),
-                ),
+                  const SizedBox(height: 20),
+                  // ---- Ask the admin (gift / request path) ----
+                  FadeSlideIn(
+                    index: 3,
+                    child: SurfaceCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('Ask the admin for a blue tick', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                          const SizedBox(height: 6),
+                          Text(
+                            'The admin can also gift you a blue tick after reviewing your account quality. You will be notified when they decide.',
+                            style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45),
+                          ),
+                          const SizedBox(height: 12),
+                          Pressable(
+                            onTap: _requesting ? null : _requestGrant,
+                            child: Container(
+                              height: 48,
+                              decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.mark_email_read_outlined, size: 19, color: AppColors.primaryText),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    s.verificationRequested ? 'Request sent — waiting for admin' : 'Request from admin',
+                                    style: ts(13.5, FontWeight.w800, AppColors.textPrimary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (!ApiConfig.isConfigured) ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: _simulateGrant,
+                              child: Text('DEMO: simulate admin grant — Monthly (testing only)', style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           );

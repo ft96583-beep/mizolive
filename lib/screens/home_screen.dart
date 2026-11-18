@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../services/localization.dart';
 import '../services/quick_links.dart';
 import '../widgets/app_logo.dart';
@@ -35,11 +36,54 @@ class _HomeScreenState extends State<HomeScreen> {
   List<LiveRoom> _rooms = [];
   bool _loading = true;
   bool _failed = false;
+  // Batch 5: the Home popup shows once per session, not on every
+  // visit — the bell keeps the full list.
+  bool _popupShown = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowPopup());
+  }
+
+  /// Home popup notifications (Batch 5 — Boss): when Home opens
+  /// with unread notifications, the latest one pops up here AND
+  /// stays in the in-app list (the bell).
+  void _maybeShowPopup() {
+    if (_popupShown || !mounted) return;
+    final unread = NotificationService.instance.local.where((n) => n.unread).toList();
+    if (unread.isEmpty) return;
+    _popupShown = true;
+    final n = unread.first;
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: n.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+              child: Icon(n.icon, size: 20, color: n.color),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(n.title, style: ts(15.5, FontWeight.w900, AppColors.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        content: Text(n.body, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Dismiss', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dctx).pop();
+              widget.onOpenNotifications();
+            },
+            child: Text('View', style: ts(13.5, FontWeight.w800, AppColors.primaryText)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -98,7 +142,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   _iconButton(Icons.search_rounded, widget.onOpenSearch),
                   const SizedBox(width: 9),
-                  _iconButton(Icons.notifications_none_rounded, widget.onOpenNotifications),
+                  // Batch 5: unread-count badge on the bell.
+                  AnimatedBuilder(
+                    animation: NotificationService.instance,
+                    builder: (context, _) {
+                      final unread = NotificationService.instance.unreadCount;
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          _iconButton(Icons.notifications_none_rounded, widget.onOpenNotifications),
+                          if (unread > 0)
+                            Positioned(
+                              top: -3,
+                              right: -3,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(color: AppColors.rose, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.bg, width: 1.5)),
+                                child: Text('$unread', style: ts(10, FontWeight.w900, Colors.white)),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             ),

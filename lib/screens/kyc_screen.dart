@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
@@ -10,6 +9,7 @@ import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'crop_photo_screen.dart';
 
 /// KYC verification (Batch 2, system 3).
 ///
@@ -122,24 +122,21 @@ class _KycScreenState extends State<KycScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(source: source, maxWidth: 1280, maxHeight: 1280, imageQuality: 88);
       if (picked == null || !mounted) return;
+      // Batch 5: crop IN-APP (same DP-crash fix as the profile
+      // photo — the old external cropper could kill the app).
       // CNIC cards crop wide (8:5), selfies square.
-      final cropped = await ImageCropper().cropImage(
-        sourcePath: picked.path,
-        aspectRatio: slot == _KycSlot.selfie ? const CropAspectRatio(ratioX: 1, ratioY: 1) : const CropAspectRatio(ratioX: 8, ratioY: 5),
-        uiSettings: [
-          AndroidUiSettings(
-            toolbarTitle: 'Crop ${_slotLabel(slot)}',
-            toolbarColor: AppColors.primary,
-            toolbarWidgetColor: Colors.white,
-            activeControlsWidgetColor: AppColors.primary,
-            initAspectRatio: slot == _KycSlot.selfie ? CropAspectRatioPreset.square : CropAspectRatioPreset.ratio16x9,
-            lockAspectRatio: true,
-          ),
-          IOSUiSettings(title: 'Crop ${_slotLabel(slot)}', aspectRatioLockEnabled: true),
-        ],
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      final isSelfie = slot == _KycSlot.selfie;
+      final stored = await CropPhotoScreen.show(
+        context,
+        imageBytes: bytes,
+        fileName: 'kyc_${slot.name}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        aspectRatio: isSelfie ? 1 : 8 / 5,
+        withCircleUi: isSelfie,
       );
-      if (cropped == null || !mounted) return;
-      _setSlot(slot, cropped.path);
+      if (stored == null || stored.isEmpty || !mounted) return;
+      _setSlot(slot, stored);
     } catch (_) {
       if (mounted) showAppSnack(context, 'Could not pick the photo. Please allow photo access and try again.');
     }

@@ -14,6 +14,10 @@ class TopUpRequest {
   final String transactionId;
   final bool hasScreenshot;
   final String status; // 'pending' | 'approved' | 'rejected'
+  /// What the payment is for (Batch 5): 'recharge' | 'vip' |
+  /// 'blue-tick'. The wallet list shows the item, not just an amount.
+  final String purpose;
+  final String itemTitle;
   final DateTime createdAt;
   const TopUpRequest({
     required this.id,
@@ -24,6 +28,8 @@ class TopUpRequest {
     required this.transactionId,
     this.hasScreenshot = false,
     this.status = 'pending',
+    this.purpose = 'recharge',
+    this.itemTitle = '',
     required this.createdAt,
   });
 
@@ -36,6 +42,8 @@ class TopUpRequest {
         'transaction_id': transactionId,
         'has_screenshot': hasScreenshot,
         'status': status,
+        'purpose': purpose,
+        'item_title': itemTitle,
         'created_at': createdAt.toIso8601String(),
       };
 
@@ -57,6 +65,8 @@ class TopUpRequest {
       transactionId: tid,
       hasScreenshot: j['has_screenshot'] == true,
       status: '${j['status'] ?? 'pending'}',
+      purpose: '${j['purpose'] ?? 'recharge'}',
+      itemTitle: '${j['item_title'] ?? ''}',
       createdAt: created,
     );
   }

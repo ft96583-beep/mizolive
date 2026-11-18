@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -7,11 +5,11 @@ import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:image_cropper/image_cropper.dart';
 import '../services/api_service.dart';
 import '../services/local_files.dart';
 import '../data/app_config.dart';
 import 'agency_screen.dart';
+import 'crop_photo_screen.dart';
 import 'kyc_screen.dart';
 import 'posts_feed_screen.dart';
 import 'verification_screen.dart';
@@ -20,7 +18,6 @@ import 'wallet_screen.dart';
 import 'premium_screen.dart';
 import 'rewards_screen.dart';
 import 'rankings_screen.dart';
-import 'raffle_screen.dart';
 import 'visitors_screen.dart';
 import 'shop_screen.dart';
 import 'market_screen.dart';
@@ -352,18 +349,21 @@ class ProfileScreen extends StatelessWidget {
                         const Divider(height: 1),
                         _menuRow(context, Icons.verified_outlined, tr('profile.blueTick'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VerificationScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.confirmation_number_outlined, tr('profile.raffle'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RaffleScreen()))),
-                        const Divider(height: 1),
                         // Batch 3 — VidLive: visitors, shop, market,
                         // ID transfer.
-                        _menuRow(context, Icons.visibility_outlined, '${tr('profile.visitors')} • ${s.visitorCount}', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorsScreen()))),
+                        _menuRow(context, Icons.visibility_outlined, s.canViewVisitors ? '${tr('profile.visitors')} • ${s.visitorCount}' : '${tr('profile.visitors')} • Premium', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorsScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.storefront_outlined, tr('profile.shop'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShopScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.store_outlined, tr('profile.market'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MarketScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.swap_horiz_rounded, tr('profile.idTransfer'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen()))),
-                        const Divider(height: 1),
+                        // Batch 5 (Boss): ID Transfer is admin
+                        // ON/OFF — the row hides when the admin
+                        // disables it.
+                        if (AppConfig.idTransferEnabled) ...[
+                          _menuRow(context, Icons.swap_horiz_rounded, tr('profile.idTransfer'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen()))),
+                          const Divider(height: 1),
+                        ],
                         _menuRow(context, Icons.photo_library_outlined, tr('profile.myPosts'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.settings_outlined, tr('profile.settings'), onOpenSettings),
@@ -600,52 +600,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  /// Photo pick + square crop (video issue #22): the user picks
-  /// from the gallery, crops to a square, and the cropped photo
-  /// becomes the avatar everywhere.
+  /// Photo pick + square crop (Batch 5 — Boss's video: the app
+  /// CLOSED when adding a photo). The old image_cropper launched
+  /// an external UCrop activity and Android killed our app while
+  /// it was in front. Now the crop happens IN-APP on the crop page
+  /// — no external activity, so the app cannot be killed mid-crop.
+  /// The pending-avatar recovery in main() stays as a safety net.
   Future<void> _pickPhoto() async {
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 88);
       if (picked == null || !mounted) return;
-      // Batch 4B (Boss: the app closed when adding a photo):
-      // Android can kill the app while the cropper is in front,
-      // so the picked file is copied into the app dir FIRST and
-      // remembered as pending — the next launch applies it (see
-      // main() recovery) instead of the photo just vanishing.
-      final pickedStored = await LocalFiles.copyToAppDir(File(picked.path), LocalFiles.avatarFileName());
-      AppState.instance.setPendingAvatar(pickedStored);
-      final cropped = await ImageCropper().cropImage(
-        sourcePath: pickedStored,
-        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
-        uiSettings: [
-          AndroidUiSettings(
-            toolbarTitle: 'Crop photo',
-            toolbarColor: AppColors.primary,
-            toolbarWidgetColor: Colors.white,
-            activeControlsWidgetColor: AppColors.primary,
-            initAspectRatio: CropAspectRatioPreset.square,
-            lockAspectRatio: true,
-          ),
-          IOSUiSettings(title: 'Crop photo', aspectRatioLockEnabled: true),
-        ],
-      );
-      if (cropped == null || !mounted) {
-        // Crop cancelled — forget the pending pick so the next
-        // launch does not apply a photo the user did not confirm.
-        AppState.instance.clearPendingAvatar();
-        return;
-      }
-      // Batch 3: the cropped file lives in a temp cache dir that
-      // Android can wipe — copy it into the app documents dir
-      // FIRST, then persist the new path and only then rebuild.
-      // The old code stored the cache path with a fire-and-forget
-      // write: when the OS killed the app after picking, the photo
-      // was gone and the restart landed on Login.
-      final storedPath = await LocalFiles.copyToAppDir(File(cropped.path), LocalFiles.avatarFileName());
+      final bytes = await picked.readAsBytes();
       if (!mounted) return;
+      final stored = await CropPhotoScreen.show(context, imageBytes: bytes, fileName: LocalFiles.avatarFileName());
+      if (stored == null || stored.isEmpty || !mounted) return;
       AppState.instance.clearPendingAvatar();
-      await AppState.instance.setAvatar(storedPath);
+      await AppState.instance.setAvatar(stored);
       if (!mounted) return;
       setState(() {});
       showAppSnack(context, 'Profile photo updated.');

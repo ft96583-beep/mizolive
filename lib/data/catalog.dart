@@ -156,6 +156,67 @@ class AppNotification {
   final bool unread;
   const AppNotification({required this.title, required this.body, required this.when, required this.icon, required this.color, this.unread = false});
 
+  /// Device-local persistence (Fix 4): the Notifications page
+  /// and the bell badge must survive a reload, so local events
+  /// are stored as JSON. The icon is stored as a kind string:
+  /// IconData's codePoint is @mustBeConst in this Flutter
+  /// version, so neither a runtime codePoint nor a const map
+  /// keyed by one can build an IconData.
+  static String _iconKindFor(IconData icon) {
+    if (icon == Icons.waving_hand_outlined) return 'wave';
+    if (icon == Icons.chat_bubble_outline) return 'chat';
+    if (icon == Icons.live_tv_outlined) return 'live_outlined';
+    if (icon == Icons.mic_rounded) return 'mic';
+    if (icon == Icons.card_giftcard) return 'gift';
+    if (icon == Icons.person_add_alt_1) return 'follow';
+    if (icon == Icons.login_rounded) return 'login';
+    if (icon == Icons.live_tv) return 'live';
+    if (icon == Icons.account_balance_wallet) return 'wallet';
+    if (icon == Icons.workspace_premium) return 'vip';
+    return 'bell';
+  }
+
+  static IconData _iconForKind(String kind) {
+    switch (kind) {
+      case 'wave':
+        return Icons.waving_hand_outlined;
+      case 'chat':
+        return Icons.chat_bubble_outline;
+      case 'live_outlined':
+        return Icons.live_tv_outlined;
+      case 'mic':
+        return Icons.mic_rounded;
+      case 'gift':
+        return Icons.card_giftcard;
+      case 'follow':
+        return Icons.person_add_alt_1;
+      case 'login':
+        return Icons.login_rounded;
+      case 'live':
+        return Icons.live_tv;
+      case 'wallet':
+        return Icons.account_balance_wallet;
+      case 'vip':
+        return Icons.workspace_premium;
+      default:
+        return Icons.notifications;
+    }
+  }
+
+  Map<String, dynamic> toJson() => {'title': title, 'body': body, 'when': when, 'icon': _iconKindFor(icon), 'color': color.value, 'unread': unread};
+
+  factory AppNotification.fromLocal(Map<String, dynamic> j) {
+    final colorValue = (j['color'] as num?)?.toInt() ?? 0xFF0D9488;
+    return AppNotification(
+      title: '${j['title'] ?? ''}',
+      body: '${j['body'] ?? ''}',
+      when: '${j['when'] ?? 'Just now'}',
+      icon: _iconForKind('${j['icon'] ?? 'bell'}'),
+      color: Color(colorValue),
+      unread: j['unread'] == true,
+    );
+  }
+
   /// Backend shape: GET /notifications items. `kind` selects the icon.
   factory AppNotification.fromJson(Map<String, dynamic> j) {
     final kind = '${j['kind'] ?? 'info'}';

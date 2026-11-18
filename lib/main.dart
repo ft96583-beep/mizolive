@@ -7,10 +7,12 @@ import 'data/app_config.dart';
 import 'services/api_service.dart';
 import 'services/localization.dart';
 import 'theme/app_theme.dart';
+import 'services/notification_service.dart';
 import 'state/app_state.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/profile_setup_screen.dart';
 import 'screens/main_shell.dart';
 
 /// Pak Live — app entry.
@@ -25,6 +27,7 @@ Future<void> main() async {
   // load before the first frame so there is no light-flash for
   // dark-mode users.
   await AppState.instance.loadPrefs();
+  await NotificationService.instance.load();
   // Batch 4B (Boss: the app closed when adding a profile photo):
   // Android can kill the app while the gallery/cropper is in
   // front. Recover here, before the first frame.
@@ -74,7 +77,7 @@ class PakLiveApp extends StatefulWidget {
   State<PakLiveApp> createState() => _PakLiveAppState();
 }
 
-enum _Stage { splash, auth, onboarding, home }
+enum _Stage { splash, auth, profileSetup, onboarding, home }
 
 class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
@@ -128,9 +131,13 @@ class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
                 },
                 onRegistered: () async {
                   await AppState.instance.markSignedIn();
-                  if (mounted) setState(() => _stage = _Stage.onboarding);
+                  // Batch 5: new accounts set up their profile
+                  // (photo + date of birth + gender, 15+ gate)
+                  // before the category page.
+                  if (mounted) setState(() => _stage = _Stage.profileSetup);
                 },
               ),
+            _Stage.profileSetup => ProfileSetupScreen(onDone: () => setState(() => _stage = _Stage.onboarding)),
             _Stage.onboarding => OnboardingScreen(onDone: () => setState(() => _stage = _Stage.home)),
             _Stage.home => MainShell(
                 onLogout: () {

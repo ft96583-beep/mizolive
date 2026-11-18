@@ -8,7 +8,7 @@ import '../widgets/app_logo.dart';
 /// then a smooth hand-off to Login after ~2.2s (Fix 2: the 1.5s
 /// splash was over before the 900ms wordmark fade had been seen).
 ///
-/// Composition is deliberately compact: the logo is ~46dp and the
+/// Composition is deliberately compact: the logo is ~40dp and the
 /// ring stage never exceeds 42% of the screen width, all inside a
 /// SafeArea — nothing can spill off a small (360dp) screen.
 /// (Batch 4B, video: Boss said the logo is still too big.)
@@ -44,7 +44,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final stage = math.min(120.0, width * 0.42);
+    final stage = math.min(110.0, width * 0.42);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -79,10 +79,10 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                         ScaleTransition(
                           scale: CurvedAnimation(parent: _intro, curve: Curves.elasticOut),
                           child: Container(
-                            width: 46,
-                            height: 46,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(borderRadius: BorderRadius.circular(13), boxShadow: AppShadows.raised),
-                            child: const AppLogo(width: 46, height: 46, borderRadius: 13),
+                            child: const AppLogo(width: 40, height: 40, borderRadius: 13),
                           ),
                         ),
                       ],

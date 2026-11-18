@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../services/api_service.dart';
+import 'chat_screen.dart';
+import '../data/chat_request.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import 'group_chat_screen.dart';
@@ -98,16 +100,46 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  /// Accepted chat requests are real conversations (Fix 4 — the
+  /// Batch-5 runtime test found an accepted DM never appears in
+  /// the Chats list: after accepting, the request leaves the
+  /// pending section and the chat was unreachable). Friend threads
+  /// are built from the accepted requests + the device-local
+  /// messages, and listed above the server threads.
+  List<ChatThread> _friendThreads() {
+    final s = AppState.instance;
+    final out = <ChatThread>[];
+    for (final req in s.chatRequests) {
+      if (req.status != ChatRequestStatus.accepted) continue;
+      if (req.peerId == teamHost.id) continue;
+      final peer = Host(id: req.peerId, name: req.peerName, username: req.peerUsername, level: 1, followers: 0, seed: 2, country: 'PK', tagline: '');
+      final msgs = s.localMessagesFor(req.peerId);
+      final last = msgs.isNotEmpty ? msgs.last.text : req.message;
+      out.add(ChatThread(peer: peer, lastMessage: last, when: 'Just now'));
+    }
+    return out;
+  }
+
+  List<ChatThread> get _allThreads {
+    final friends = _friendThreads();
+    final ids = friends.map((t) => t.peer.id).toSet();
+    return [...friends, ..._threads.where((t) => !ids.contains(t.peer.id))];
+  }
+
   /// Threads visible under the active filter (Batch 4B). Groups
   /// live in the strip above, never in this list.
   List<ChatThread> get _visibleThreads {
+    final all = _allThreads;
     switch (_filter) {
       case 1:
-        return _threads.where((t) => t.unread > 0).toList();
+        return all.where((t) => t.unread > 0).toList();
       case 2:
         return const [];
+      case 3:
+        // Friends: accepted 1:1 chats (not the pinned Team thread).
+        return all.where((t) => t.peer.id != teamHost.id).toList();
       default:
-        return _threads;
+        return all;
     }
   }
 
@@ -290,6 +322,116 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ],
             ),
           ),
+          // Batch 5: incoming message requests — Accept / Reject
+          // before any chat starts (Boss: a stranger's message is
+          // a request; until accepted they can send only one).
+          AnimatedBuilder(
+            animation: AppState.instance,
+            builder: (context, _) {
+              final reqs = AppState.instance.pendingIncomingRequests;
+              if (reqs.isEmpty) return const SizedBox.shrink();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                    child: Text('Message requests', style: ts(13, FontWeight.w900, AppColors.textPrimary)),
+                  ),
+                  for (final r in reqs)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                      child: SurfaceCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: AppColors.paletteFor(r.peerName.hashCode.abs()), begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                                  alignment: Alignment.center,
+                                  child: Text(r.peerName.isNotEmpty ? r.peerName.characters.first.toUpperCase() : 'P', style: ts(16, FontWeight.w900, Colors.white)),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(child: Text(r.peerName, style: ts(14, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                          if (r.isDemo) ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                              decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
+                                              child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      Text(r.peerUsername, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                                    ],
+                                  ),
+                                ),
+                                Pressable(
+                                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                    builder: (_) => ChatScreen(peer: Host(id: r.peerId, name: r.peerName, username: r.peerUsername, level: 1, followers: 0, seed: 2, country: 'PK', tagline: '')),
+                                  )),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                                    decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(10)),
+                                    child: Text('View', style: ts(12, FontWeight.w800, AppColors.primaryText)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(r.message, style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Pressable(
+                                    onTap: () {
+                                      AppState.instance.acceptChatRequest(r.id);
+                                      showAppSnack(context, 'You accepted — you can now chat with ${r.peerName}.');
+                                    },
+                                    child: Container(
+                                      height: 40,
+                                      decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(12)),
+                                      alignment: Alignment.center,
+                                      child: Text('Accept', style: ts(13, FontWeight.w800, Colors.white)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Pressable(
+                                    onTap: () {
+                                      AppState.instance.rejectChatRequest(r.id);
+                                      showAppSnack(context, 'Request declined.');
+                                    },
+                                    child: Container(
+                                      height: 40,
+                                      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+                                      alignment: Alignment.center,
+                                      child: Text('Reject', style: ts(13, FontWeight.w800, AppColors.textSecondary)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
           // Batch 4: the user's groups sit above the 1:1 chats.
           AnimatedBuilder(
             animation: AppState.instance,
@@ -347,7 +489,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
               );
             },
           ),
-          Expanded(child: _listBody()),
+          Expanded(
+            child: AnimatedBuilder(
+              animation: AppState.instance,
+              builder: (context, _) => _listBody(),
+            ),
+          ),
         ],
       ),
     );

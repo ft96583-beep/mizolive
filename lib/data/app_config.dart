@@ -64,6 +64,32 @@ class PaymentMethod {
 /// plans (Silver / Gold / Diamond) as admin-managed tiers — the
 /// app reads them from GET /config -> `vip_tiers`; the local list
 /// below is the default until the admin changes it.
+/// One blue-tick plan (Batch 5). The kind is a plain string so
+/// AppConfig never imports AppState (no import cycle); screens map
+/// it to VerificationPlanKind by name.
+class BlueTickPlan {
+  final String kind; // 'weekly' | 'monthly' | 'yearly' | 'lifetime'
+  final int priceRs;
+  const BlueTickPlan({required this.kind, required this.priceRs});
+
+  String get label => switch (kind) {
+        'weekly' => 'Weekly',
+        'monthly' => 'Monthly',
+        'yearly' => 'Yearly',
+        'lifetime' => 'Lifetime',
+        _ => kind,
+      };
+
+  /// How long the tick lasts once the admin confirms payment.
+  /// Null = never expires (Lifetime).
+  Duration? get duration => switch (kind) {
+        'weekly' => const Duration(days: 7),
+        'monthly' => const Duration(days: 30),
+        'yearly' => const Duration(days: 365),
+        _ => null,
+      };
+}
+
 class VipTier {
   final String id;
   final String name;
@@ -303,7 +329,7 @@ class AppConfig {
       'Fake activity, duplicate accounts or abuse can lead to reward removal and account action.';
 
   // ---------------------------------------------------------------
-  // Currency + referral reward (Batch 3 — video).
+  // Currency (Batch 3 — video).
   // ---------------------------------------------------------------
 
   /// Currency label shown before every price (default 'Rs'). The
@@ -319,6 +345,35 @@ class AppConfig {
   /// Default 0 = OFF until the admin sets an amount — the app
   /// never invents a reward value.
   static int referralRewardCoins = 0;
+
+  // ---------------------------------------------------------------
+  // Blue-tick plans + plan features (Batch 5 — Boss: the blue tick
+  // is paid, and the ADMIN decides which plan gets which feature).
+  // ---------------------------------------------------------------
+
+  /// Blue-tick plans (admin-set prices via /config
+  /// `blue_tick_plans`). Defaults are placeholders the admin can
+  /// change from the panel — the app never invents a price the
+  /// admin cannot see or change.
+  static List<BlueTickPlan> blueTickPlans = const [
+    BlueTickPlan(kind: 'weekly', priceRs: 99),
+    BlueTickPlan(kind: 'monthly', priceRs: 299),
+    BlueTickPlan(kind: 'yearly', priceRs: 2499),
+    BlueTickPlan(kind: 'lifetime', priceRs: 4999),
+  ];
+
+  /// Plan id → feature keys the admin gives that plan (Batch 5).
+  /// Feature keys today: 'visitors'. The admin sets this via
+  /// /config `plan_features`; defaults give every paid tier the
+  /// Visitors feature, free gets none.
+  static Map<String, List<String>> planFeatures = {
+    'vip-silver': ['visitors'],
+    'vip-gold': ['visitors'],
+    'vip-diamond': ['visitors'],
+  };
+
+  static bool planHasFeature(String planId, String feature) =>
+      (planFeatures[planId] ?? const []).contains(feature);
 
   // ---------------------------------------------------------------
   // Remote logo (Batch 2, system 1) — admin-selected app logo.
@@ -517,15 +572,6 @@ class AppConfig {
   ];
 
   // ---------------------------------------------------------------
-  // Raffle (Batch 3) — GET /config -> `raffle_landing_url`.
-  // ---------------------------------------------------------------
-
-  /// Landing-page URL a raffle link opens (admin-selected, own
-  /// domain/subdomain). Empty = not configured yet; the app never
-  /// invents a raffle link.
-  static String raffleLandingUrl = '';
-
-  // ---------------------------------------------------------------
   // Languages (Batch 2, system 6) — GET /config.
   // ---------------------------------------------------------------
 
@@ -580,10 +626,31 @@ class AppConfig {
     final terms = j['rewardsTerms'];
     if (terms is String && terms.trim().isNotEmpty) rewardsTerms = terms.trim();
     // Batch 3 — currency + referral reward + agencies (video).
+    // Batch 5 — blue-tick plans + plan features (admin decides).
     final cur = j['currency'];
     if (cur is String && cur.trim().isNotEmpty) currency = cur.trim();
     final refReward = j['referral_reward_coins'];
     if (refReward is num && refReward.toInt() >= 0) referralRewardCoins = refReward.toInt();
+    final btPlans = j['blue_tick_plans'];
+    if (btPlans is List && btPlans.isNotEmpty) {
+      final parsed = <BlueTickPlan>[];
+      for (final raw in btPlans) {
+        if (raw is Map) {
+          final kind = '${raw['kind'] ?? ''}';
+          final price = (raw['price_rs'] as num?)?.toInt();
+          if (kind.isNotEmpty && price != null && price >= 0) parsed.add(BlueTickPlan(kind: kind, priceRs: price));
+        }
+      }
+      if (parsed.isNotEmpty) blueTickPlans = parsed;
+    }
+    final pf = j['plan_features'];
+    if (pf is Map && pf.isNotEmpty) {
+      final parsed = <String, List<String>>{};
+      pf.forEach((k, v) {
+        if (v is List) parsed['$k'] = v.map((e) => '$e').toList();
+      });
+      if (parsed.isNotEmpty) planFeatures = parsed;
+    }
     final ags = j['agencies'];
     if (ags is List) {
       final parsed = <AgencyInfo>[];
@@ -671,9 +738,6 @@ class AppConfig {
       }
       if (parsed.isNotEmpty) entryBanners = parsed;
     }
-    // Batch 3 — raffle landing URL.
-    final raffleUrl = j['raffle_landing_url'];
-    if (raffleUrl is String && raffleUrl.trim().isNotEmpty) raffleLandingUrl = raffleUrl.trim();
     // Batch 3 — manual payment methods (replace, even with an empty
     // list, so the admin can withdraw methods without an update).
     final methods = j['payment_methods'];

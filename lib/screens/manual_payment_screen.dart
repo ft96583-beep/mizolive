@@ -32,7 +32,7 @@ import '../widgets/remote_media.dart';
 enum _Phase { select, pay, proof, sent }
 
 class ManualPaymentScreen extends StatefulWidget {
-  final String kind; // 'recharge' | 'vip'
+  final String kind; // 'recharge' | 'vip' | 'blue-tick' (Batch 5)
   final String itemTitle;
   final int amountRs;
   final int coins; // recharge package coins; 0 for VIP
@@ -99,6 +99,8 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
       coins: widget.coins,
       transactionId: tid,
       hasScreenshot: _proofPath != null,
+      purpose: widget.kind,
+      itemTitle: widget.itemTitle,
       createdAt: DateTime.now(),
     );
     if (ApiConfig.isConfigured) {
@@ -108,6 +110,8 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
         coins: widget.coins,
         transactionId: tid,
         hasScreenshot: _proofPath != null,
+        purpose: widget.kind,
+        itemTitle: widget.itemTitle,
       );
       if (!mounted) return;
       if (res.isError) {

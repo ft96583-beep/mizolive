@@ -5,18 +5,16 @@ import 'package:image_picker/image_picker.dart';
 import 'posts_feed_screen.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
-import '../services/api_service.dart';
 import '../services/local_files.dart';
 import '../services/localization.dart';
 import '../services/post_service.dart';
 import '../widgets/common.dart';
-import '../widgets/room_card.dart';
 
-/// Discover: search entry, post upload (stories / photos /
-/// videos), and the live grid fed by ApiService — with honest
-/// loading / error / empty states and pull-to-refresh.
-/// (Video issues #9, #10, #34: the "Browse categories" grid was
-/// removed; users upload their own posts here instead.)
+/// Discover: search entry and post upload (stories / photos /
+/// videos). (Batch 5 — Boss: the "Live for you" live-rooms section
+/// is removed from Discover; live rooms live on Home. Video issues
+/// #9, #10, #34: the "Browse categories" grid was removed; users
+/// upload their own posts here instead.)
 class DiscoverScreen extends StatefulWidget {
   final void Function(LiveRoom) onOpenRoom;
   final void Function(Host) onOpenHost;
@@ -32,27 +30,12 @@ class DiscoverScreen extends StatefulWidget {
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  List<LiveRoom> _rooms = [];
-  bool _loading = true;
-  bool _failed = false;
-  String? _filter;
   final _caption = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _filter = widget.initialCategory == 'Popular' ? null : widget.initialCategory;
-    _load(widget.initialCategory);
     PostService.instance.loadFeed();
-  }
-
-  @override
-  void didUpdateWidget(covariant DiscoverScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialCategory != widget.initialCategory) {
-      _filter = widget.initialCategory == 'Popular' ? null : widget.initialCategory;
-      _load(widget.initialCategory);
-    }
   }
 
   @override
@@ -61,25 +44,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     super.dispose();
   }
 
-  Future<void> _load(String category) async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
-    final r = await ApiService.getLiveRooms(category);
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      if (r.isSuccess) {
-        _rooms = r.data ?? [];
-      } else {
-        _failed = true;
-      }
-    });
-  }
-
   Future<void> _refresh() async {
-    await _load(_filter ?? 'Popular');
+    await PostService.instance.loadFeed();
   }
 
   // --- Post upload (video issue #10) -----------------------------
@@ -322,7 +288,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     children: [
                       Text(tr('nav.discover'), style: ts(24, FontWeight.w900, AppColors.textPrimary)),
                       const SizedBox(height: 4),
-                      Text('Find shows, hosts and rooms you will love.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                      Text('Discover posts, hosts and photos you will love.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
                       const SizedBox(height: 16),
                       Pressable(
                         onTap: widget.onOpenSearch,
@@ -346,51 +312,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
               ),
             ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
-                child: SectionHeader(title: _filter == null ? tr('home.liveForYou') : '$_filter • live'),
-              ),
-            ),
-            if (_loading)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
-                  delegate: SliverChildBuilderDelegate((_, i) => const SkeletonCard(), childCount: 4),
-                ),
-              )
-            else if (_failed)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 8),
-                  child: EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load live rooms', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: () => _load('Popular')),
-                ),
-              )
-            else if (_rooms.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 8),
-                  child: EmptyStateView(
-                    icon: Icons.explore_outlined,
-                    title: tr('home.nothingLive'),
-                    subtitle: 'When hosts go live in this category, their shows will appear here instantly.',
-                    actionLabel: 'Search hosts',
-                    onAction: widget.onOpenSearch,
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) => CardEntrance(index: i, child: LiveRoomCard(room: _rooms[i], onTap: () => widget.onOpenRoom(_rooms[i]))),
-                    childCount: _rooms.length,
-                  ),
-                ),
-              ),
             // ---- Posts at the bottom (Batch 3): the feed card,
             // the upload button and My posts sit BELOW the live
             // grid now — Boss: neeche button ho to zyada attractive.

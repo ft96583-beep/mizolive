@@ -267,12 +267,89 @@ CREATE TABLE post_saves (
   gallery/cropper step, the app recovers the picked photo on
   the next launch (picker lost-data API + pending file). No
   server change needed.
-- **Referral detail:** the app shows the admin-set reward from
-  /config `referral_reward_coins`; the invite-link format is
-  still the server's to define.
-Batch-4B pushed 2026-11-18.
+- **Referral detail (Batch 5 correction — referral RESTORED,
+  raffle REMOVED):** the referral system stays as it was. The
+  register payload sends `referral_code`, and /config
+  `referral_reward_coins` is read for the reward. The website
+  link Boss will give is a REFERRAL link (code auto-appended,
+  count on successful account creation); until then a demo URL.
+  The RAFFLE system is deleted: no `raffle_code` payload, no
+  `raffle_landing_url`, no `paklive.app/r/*` deep link.
 
-- Fix 1 (2026-11-18): messages_screen.dart const Center error fixed (non-const theme color).
 
-- Fix 2 (2026-11-18): Go Live seats default clamped to level max + locked-seat lock icon and message; live-approval pending screen fully English (tr keys); FAQ sign-in/recharge/forgot-password answers corrected; splash 2.2s; Settings rows fully tappable (Expanded label).
-- Fix 3 (2026-11-18): every registration draws a fresh unique user ID from the persisted counter (the Batch-4 guard only fired once per device — the 5-pass user test proved three accounts all got PL-10001).
+---
+
+## Batch 5 (2026-11-18) — Boss's video review of the Fix 2 build
+
+- **Raffle — REMOVED ENTIRELY (Boss's correction 2026-11-18
+  ~18:23 PKT: referral was NOT to be removed — raffle was).**
+  No raffle field, screen, menu row, `raffle_code` payload,
+  `raffleLandingUrl`, or `paklive.app/r/*` deep link anywhere.
+  The REFERRAL system is restored exactly as it was before
+  Batch 5 (register sends `referral_code`; profile card + sheet
+  + admin-set reward from /config `referral_reward_coins`).
+  The website link Boss will give is a REFERRAL link (code
+  auto-appended, count on successful account creation).
+- **New onboarding page after email verification** (before
+  categories): optional photo (in-app crop, see below), date of
+  birth via dropdowns (day adapts to month/year incl. leap
+  years), 15+ age gate (under 15 is blocked), gender
+  Male/Female/Other. New server field: `users.dob` (ISO date).
+- **In-app crop:** the profile photo and KYC photos are now
+  cropped INSIDE the app (crop_your_image). The old external
+  cropper launched another activity and Android killed the app
+  mid-pick — that was the DP crash. No server change.
+- **Market reports:** `POST /market/reports` with
+  `{listing_id, reason}` — reason is one of
+  `Scam or fraud | Fewer coins than promised | Abusive language
+  | Fake listing | Payment problem | Other: <free text>`.
+  The app stores the reason locally and shows it when the
+  listing is already reported. Until the endpoint exists the
+  app stores the report on-device only (demo) — never fakes a
+  server receipt.
+- **Chat message requests:** `POST /chats/requests` with
+  `{peer_id, message}` creates a request; the recipient
+  accepts or rejects it; the sender may send only ONE message
+  until accepted. Accept/reject contract is the server's to
+  define (the app's local state is the stopgap). A request is
+  NOT a friendship until accepted; friends message normally.
+- **Blue tick — paid plans + KYC mandatory:** /config
+  `blue_tick_plans` — list of `{kind, label, price_rs,
+  duration_days}`; kinds `weekly | monthly | yearly |
+  lifetime` (lifetime = null duration). Demo defaults:
+  Weekly Rs 99 / Monthly Rs 299 / Yearly Rs 2,499 /
+  Lifetime Rs 4,999. Buy goes through the manual-payment
+  flow and stays PENDING until the admin confirms — never
+  instant. Buying AND requesting both require
+  `kyc_status == approved`. Admin gift/request path unchanged.
+  Top-up records now carry `purpose` (`recharge | vip |
+  blue-tick`) and `item_title` so the wallet labels a blue-tick
+  payment correctly.
+- **Visitors — paid plan feature:** /config `plan_features` —
+  map of plan id → feature keys, e.g.
+  `{"vip-silver": ["visitors"], "vip-gold": ["visitors"],
+  "vip-diamond": ["visitors"]}`. Free plans get no features.
+  The app hides the visitor count for locked users and shows
+  a Premium upsell instead.
+- **ID Transfer admin gate:** /config `id_transfer_enabled`
+  (default true). When false the app hides the ID Transfer
+  menu row entirely.
+- **Splash/startup logo:** the old giant pink logo was the
+  ANDROID NATIVE launch image (`launch_image.png`), not the
+  Flutter splash. It is now the new green logo, downscaled
+  to 192x192. The Flutter splash logo is 40dp.
+- **Discover:** the "Live for you" live-rooms section is
+  removed from Discover (live rooms live on Home). No server
+  change — the app simply stops calling `GET /rooms/live`
+  from Discover.
+- **Home popup notifications:** no new endpoint — the app
+  pops the latest unread notification once per session on
+  Home; the full list stays in the bell. Uses the existing
+  notification feed.
+- **Fix 4 (2026-11-18, runtime-test defects):** accepted chat
+  requests now appear in the Chats list as real conversations
+  (device-local merge of accepted requests + local messages;
+  the server's GET /chats should list accepted friends the
+  same way once it owns chats). Notifications are now
+  persisted on-device (SharedPreferences, newest 50) so the
+  bell badge and the list survive a reload. No new endpoints.

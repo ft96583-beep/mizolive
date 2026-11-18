@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_config.dart';
+import '../services/api_service.dart';
 import '../data/vidlive.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -276,12 +277,7 @@ class _MarketScreenState extends State<MarketScreen> {
               ),
               const SizedBox(width: 10),
               Pressable(
-                onTap: s.reportedListingIds.contains(m.id)
-                    ? null
-                    : () {
-                        AppState.instance.reportListing(m.id);
-                        showAppSnack(context, 'Listing reported — the admin will review it.');
-                      },
+                onTap: () => _showReportSheet(context, s, m),
                 child: Container(
                   height: 42,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -293,6 +289,102 @@ class _MarketScreenState extends State<MarketScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// Report with a reason (Batch 5 — Boss: tapping Report must
+  /// ASK first — 5 reasons + Other with free text — then the
+  /// report goes to the admin). Tapping an already-reported
+  /// listing shows the reason that was sent.
+  void _showReportSheet(BuildContext context, AppState s, MarketListing m) {
+    if (s.reportedListingIds.contains(m.id)) {
+      final reason = s.reportedListingReasons[m.id] ?? 'No reason given';
+      showAppSnack(context, 'You reported this listing: $reason');
+      return;
+    }
+    const reasons = [
+      'Scam or fraud',
+      'Fewer coins than promised',
+      'Abusive language',
+      'Fake listing',
+      'Payment problem',
+    ];
+    String selected = reasons.first;
+    final otherCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Report this listing', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+              const SizedBox(height: 4),
+              Text('Why are you reporting ${m.sellerName}? The admin reviews every report.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+              const SizedBox(height: 14),
+              for (final r in reasons)
+                Pressable(
+                  onTap: () => setSheetState(() => selected = r),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      children: [
+                        Icon(selected == r ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 21, color: selected == r ? AppColors.primary : AppColors.textMuted),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(r, style: ts(13.5, FontWeight.w700, AppColors.textPrimary))),
+                      ],
+                    ),
+                  ),
+                ),
+              Pressable(
+                onTap: () => setSheetState(() => selected = 'Other'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Icon(selected == 'Other' ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 21, color: selected == 'Other' ? AppColors.primary : AppColors.textMuted),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Other — write your own reason', style: ts(13.5, FontWeight.w700, AppColors.textPrimary))),
+                    ],
+                  ),
+                ),
+              ),
+              if (selected == 'Other') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: otherCtrl,
+                  maxLines: 2,
+                  minLines: 1,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Your reason', hintText: 'e.g. isne scam kiya hai, coins kam diye hain…'),
+                ),
+              ],
+              const SizedBox(height: 16),
+              GradientButton(
+                label: 'Send report to admin',
+                icon: Icons.flag_outlined,
+                onTap: () async {
+                  final reason = selected == 'Other' ? otherCtrl.text.trim() : selected;
+                  if (reason.isEmpty) {
+                    showAppSnack(ctx, 'Please write the reason first.');
+                    return;
+                  }
+                  AppState.instance.reportListing(m.id, reason: reason);
+                  if (ApiConfig.isConfigured) {
+                    await ApiService.reportMarketListing(listingId: m.id, reason: reason);
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (context.mounted) showAppSnack(context, 'Report sent to the admin.');
+                },
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

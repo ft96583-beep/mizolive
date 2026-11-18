@@ -398,8 +398,8 @@ class _WalletScreenState extends State<WalletScreen> {
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text('${reqs[i].methodName} • ${AppConfig.money(reqs[i].amountRs)}', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                            Text('TID ${reqs[i].transactionId}', style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                            Text(reqs[i].itemTitle.isNotEmpty ? reqs[i].itemTitle : '${reqs[i].methodName} • ${AppConfig.money(reqs[i].amountRs)}', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                            Text(reqs[i].itemTitle.isNotEmpty ? '${reqs[i].methodName} • ${AppConfig.money(reqs[i].amountRs)} • TID ${reqs[i].transactionId}' : 'TID ${reqs[i].transactionId}', style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                                           ],
                                         ),
                                       ),

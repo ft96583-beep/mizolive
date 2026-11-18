@@ -34,6 +34,20 @@ class LocalFiles {
     }
   }
 
+  /// Writes [bytes] into the app documents dir under [name]
+  /// and returns the new path (Batch 5 — the in-app cropper
+  /// produces bytes, not a file). On failure returns ''.
+  static Future<String> writeBytesToAppDir(List<int> bytes, String name) async {
+    try {
+      final dir = await _docsDir();
+      final dst = File('${dir.path}/$name');
+      await dst.writeAsBytes(bytes);
+      return dst.path;
+    } catch (_) {
+      return '';
+    }
+  }
+
   static String avatarFileName() =>
       'avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
 

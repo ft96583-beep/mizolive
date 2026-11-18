@@ -4,7 +4,6 @@ import '../services/localization.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
-import '../services/permissions_service.dart';
 import '../widgets/common.dart';
 import 'home_screen.dart';
 import 'discover_screen.dart';
@@ -55,9 +54,9 @@ class _MainShellState extends State<MainShell> {
       // (the register flow normally creates it; this is the net).
       final s = AppState.instance;
       if (s.isNewAccount && !s.hasWelcomeThread) s.createWelcomeThread();
-      // First launch on this device: friendly gallery-permission
-      // explainer (asked exactly once, never blocks the app).
-      PermissionsService.maybeAskGalleryOnFirstLaunch(context);
+      // Batch 5: the first-launch "Add your photo" popup is
+      // gone — new accounts set their photo on the profile-setup
+      // page right after registration instead.
     });
   }
 

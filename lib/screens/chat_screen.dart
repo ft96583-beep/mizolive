@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
+import '../data/chat_request.dart';
 import '../services/api_service.dart';
+import '../state/app_state.dart';
 import '../services/notification_service.dart';
 import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
@@ -37,6 +39,41 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<_Msg> _msgs = [];
   bool _sending = false;
   GiftItem? _animGift;
+  ChatRequest? _request;
+
+  @override
+  void initState() {
+    super.initState();
+    _request = AppState.instance.requestForPeer(widget.peer.id);
+    // Device-local messages of an accepted conversation.
+    for (final m in AppState.instance.localMessagesFor(widget.peer.id)) {
+      _msgs.add(_Msg(m.text, mine: m.mine));
+    }
+    // The request message itself shows in the conversation.
+    final r = _request;
+    if (r != null && r.status == ChatRequestStatus.pending) {
+      _msgs.add(_Msg(r.message, mine: r.outgoing));
+    }
+  }
+
+  /// The composer is locked while a request waits or was declined;
+  /// a stranger gets exactly ONE message (the request itself).
+  bool get _composerLocked {
+    final req = _request;
+    if (req == null) return false;
+    if (req.status == ChatRequestStatus.rejected) return true;
+    if (req.status == ChatRequestStatus.pending) return true;
+    return false;
+  }
+
+  String get _composerHint {
+    final req = _request;
+    if (req != null && !req.outgoing && req.status == ChatRequestStatus.pending) return 'Accept or reject the request first…';
+    if (req != null && req.outgoing && req.status == ChatRequestStatus.pending) return 'Request sent — waiting for approval…';
+    if (req != null && req.status == ChatRequestStatus.rejected) return 'Request declined…';
+    if (req == null) return 'Your first message goes as a request…';
+    return 'Type a message…';
+  }
 
   @override
   void dispose() {
@@ -54,23 +91,66 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    final r = await ApiService.sendChatMessage(widget.peer.id, text);
-    if (!mounted) return;
-    setState(() => _sending = false);
-    if (r.isUnavailable) {
-      await showServiceUnavailableSheet(
-        context,
-        title: 'Messaging is not live yet',
-        message: 'Chat will be available as soon as the messaging service is connected. Your message was not sent.',
-      );
+    final s = AppState.instance;
+    final req = s.requestForPeer(widget.peer.id);
+    // A pending incoming request must be answered first.
+    if (req != null && !req.outgoing && req.status == ChatRequestStatus.pending) {
+      showAppSnack(context, 'Accept or reject ${widget.peer.name}\'s request first.');
       return;
     }
-    if (r.isError) {
-      showAppSnack(context, r.message);
+    // Declined: no more messages.
+    if (req != null && req.status == ChatRequestStatus.rejected) {
+      showAppSnack(context, 'Your request was declined — you cannot message ${widget.peer.name}.');
       return;
+    }
+    // Waiting on an earlier request: only one message is allowed.
+    if (req != null && req.outgoing && req.status == ChatRequestStatus.pending) {
+      showAppSnack(context, 'Your request is waiting for approval — you can send one message.');
+      return;
+    }
+    // Stranger: this first message IS the request (Batch 5).
+    if (!s.isFriend(widget.peer.id)) {
+      s.sendChatRequest(peerId: widget.peer.id, peerName: widget.peer.name, peerUsername: widget.peer.username, message: text);
+      if (ApiConfig.isConfigured) {
+        // Best effort — the local record is the source of truth
+        // until the backend owns requests.
+        await ApiService.sendMessageRequest(peerId: widget.peer.id, message: text);
+      }
+      if (!mounted) return;
+      _input.clear();
+      setState(() {
+        _request = s.requestForPeer(widget.peer.id);
+        _msgs.add(_Msg(text, mine: true));
+      });
+      showAppSnack(context, 'Request sent — ${widget.peer.name} can accept or reject it.');
+      _scrollDown();
+      return;
+    }
+    // Friend: normal send. Connected → server; not connected →
+    // the message is stored on this device (same rule as groups),
+    // never faked as delivered.
+    setState(() => _sending = true);
+    if (ApiConfig.isConfigured) {
+      final r = await ApiService.sendChatMessage(widget.peer.id, text);
+      if (!mounted) return;
+      setState(() => _sending = false);
+      if (r.isUnavailable) {
+        await showServiceUnavailableSheet(
+          context,
+          title: 'Messaging is not live yet',
+          message: 'Chat will be available as soon as the messaging service is connected. Your message was not sent.',
+        );
+        return;
+      }
+      if (r.isError) {
+        showAppSnack(context, r.message);
+        return;
+      }
+    } else {
+      setState(() => _sending = false);
     }
     _input.clear();
+    s.addLocalChatMessage(widget.peer.id, LocalChatMessage(text: text, mine: true, createdAtMs: DateTime.now().millisecondsSinceEpoch));
     setState(() => _msgs.add(_Msg(text, mine: true)));
     NotificationService.instance.add(
       title: 'Message sent',
@@ -143,6 +223,14 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           Column(
             children: [
+              // Batch 5 — request states.
+              if (_request != null && !_request!.outgoing && _request!.status == ChatRequestStatus.pending) _requestBanner(),
+              if (_request != null && _request!.outgoing && _request!.status == ChatRequestStatus.pending)
+                _statusNote('Request sent — waiting for ${widget.peer.name} to accept. You can send one message.', Icons.hourglass_top_rounded),
+              if (_request != null && _request!.status == ChatRequestStatus.rejected)
+                _statusNote('Your request was declined — you cannot message ${widget.peer.name}.', Icons.block_rounded),
+              if (!ApiConfig.isConfigured && AppState.instance.isFriend(widget.peer.id))
+                _statusNote('Messaging is not connected yet — messages are stored on this device.', Icons.info_outline_rounded),
               Expanded(
                 child: _msgs.isEmpty
                     ? EmptyStateView(
@@ -170,6 +258,86 @@ class _ChatScreenState extends State<ChatScreen> {
                 onDone: () => setState(() => _animGift = null),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusNote(String text, IconData icon) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: AppColors.textMuted),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: ts(12, FontWeight.w600, AppColors.textSecondary, height: 1.35))),
+        ],
+      ),
+    );
+  }
+
+  Widget _requestBanner() {
+    final r = _request!;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.mark_email_unread_outlined, size: 19, color: AppColors.primaryText),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${r.peerName} wants to message you', style: ts(13.5, FontWeight.w800, AppColors.textPrimary))),
+              if (r.isDemo)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
+                  child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('Accept the request to start chatting, or reject it — until you accept, they cannot send another message.', style: ts(12, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Expanded(
+                child: Pressable(
+                  onTap: () {
+                    AppState.instance.acceptChatRequest(r.id);
+                    setState(() => _request = AppState.instance.requestForPeer(widget.peer.id));
+                    showAppSnack(context, 'You accepted — you can now chat with ${r.peerName}.');
+                  },
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(12)),
+                    alignment: Alignment.center,
+                    child: Text('Accept', style: ts(13, FontWeight.w800, Colors.white)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Pressable(
+                  onTap: () {
+                    AppState.instance.rejectChatRequest(r.id);
+                    setState(() => _request = AppState.instance.requestForPeer(widget.peer.id));
+                    showAppSnack(context, 'Request declined.');
+                  },
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+                    alignment: Alignment.center,
+                    child: Text('Reject', style: ts(13, FontWeight.w800, AppColors.textSecondary)),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -231,10 +399,11 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: TextField(
                 controller: _input,
+                enabled: !_composerLocked,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _send(),
                 decoration: InputDecoration(
-                  hintText: 'Type a message…',
+                  hintText: _composerHint,
                   filled: true,
                   fillColor: AppColors.surfaceAlt,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
@@ -246,7 +415,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 8),
             Pressable(
-              onTap: _sending ? null : _send,
+              onTap: (_sending || _composerLocked) ? null : _send,
               child: Container(
                 width: 46,
                 height: 46,
