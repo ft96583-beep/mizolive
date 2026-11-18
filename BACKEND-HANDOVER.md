@@ -363,3 +363,13 @@ CREATE TABLE post_saves (
   message as the first message of the thread (device-local;
   the server should do the same when it owns chats). No new
   endpoints.
+
+## Fix 6 (2026-11-18, passes 16-20 defects)
+- Pressable is now HitTestBehavior.opaque: every tappable row/card
+  reports hits over its whole bounds (chat rows previously had a
+  dead Spacer gap). No API change.
+- Splash timer starts after the first painted frame (was initState),
+  so a slow first load cannot skip the splash. No API change.
+- AppConfig.money() groups thousands: Rs 2,499 / Rs 4,999
+  (was Rs 2499 / Rs 4999). Applies everywhere money() renders
+  (plans, wallet packs, VIP prices). No API change.

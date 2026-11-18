@@ -28,8 +28,15 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 2200), () {
-      if (mounted) widget.onFinished();
+    // Fix 6: start the 2.2s timer only after the first frame is
+    // painted — on a slow first load the old initState timer
+    // could fire before anything was visible, so the splash was
+    // never seen. The splash now shows a full 2.2s from the
+    // first painted frame, on web and on the phone.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 2200), () {
+        if (mounted) widget.onFinished();
+      });
     });
   }
 

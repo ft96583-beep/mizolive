@@ -25,6 +25,12 @@ class _PressableState extends State<Pressable> {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      // Fix 6: opaque — the whole Pressable bounds report hits.
+      // With the default deferToChild, Spacer/padding gaps inside
+      // a row (e.g. a chat row) were dead zones and taps there
+      // did nothing. Every Pressable wraps a small control, so
+      // opaque cannot swallow taps meant for anything else.
+      behavior: HitTestBehavior.opaque,
       onTap: widget.onTap == null
           ? null
           : () {

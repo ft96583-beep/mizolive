@@ -338,7 +338,16 @@ class AppConfig {
   static String currency = 'Rs';
 
   /// Formats an amount with the admin-set currency label.
-  static String money(int amountRs) => '$currency $amountRs';
+  static String money(int amountRs) {
+    // Fix 6: group thousands — Rs 2,499, not Rs 2499.
+    final s = amountRs.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return '$currency ${buf.toString()}';
+  }
 
   /// Coins a new user gets for entering a referral code at
   /// registration (video: "referral code entry gives a reward").
