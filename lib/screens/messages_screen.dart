@@ -144,7 +144,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           onAction: _showCreateGroupSheet,
         );
       }
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text('Your groups are listed above — tap one to open it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
