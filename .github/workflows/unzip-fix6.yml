@@ -1,0 +1,20 @@
+name: Unzip Fix6
+on:
+  push:
+    paths:
+      - paklive22-fix6-push.zip
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit Fix 6 files
+        run: |
+          if [ ! -f paklive22-fix6-push.zip ]; then echo "zip not present, skipping"; exit 0; fi
+          unzip -o paklive22-fix6-push.zip
+          git rm -q --ignore-unmatch paklive22-fix6-push.zip
+          git add BACKEND-HANDOVER.md lib/data/app_config.dart lib/screens/splash_screen.dart lib/widgets/common.dart test/zz_pressable_row_test.dart
+          git -c user.name="ft96583-beep" -c user.email="ft96583-beep@users.noreply.github.com" commit -m "Fix 6: Pressable opaque (chat rows tappable), splash timer after first frame, money thousands separators" || echo "nothing to commit"
+          git push
