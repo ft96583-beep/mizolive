@@ -47,6 +47,7 @@ const _demoGifters = [
 class _RankingsScreenState extends State<RankingsScreen> {
   int _tab = 0; // 0 = Top hosts, 1 = Top gifters
   int _period = 0; // 0 = This week, 1 = All time
+  int _extraVisible = 0; // rows beyond the top 3, revealed by Show more (Batch 4B).
 
   @override
   Widget build(BuildContext context) {
@@ -117,21 +118,36 @@ class _RankingsScreenState extends State<RankingsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            // ---- Rest of the list ----
-            FadeSlideIn(
-              index: 4,
-              child: SurfaceCard(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Column(
-                  children: [
-                    for (var i = 3; i < entries.length; i++) ...[
-                      _row(i + 1, entries[i], scoreLabel),
-                      if (i < entries.length - 1) const Divider(height: 1),
+            // ---- Rest of the list: hidden behind Show more ----
+            // Batch 4B (Boss): only the top 3 show at first; Show
+            // more reveals the rest, a few at a time.
+            if (_extraVisible > 0)
+              FadeSlideIn(
+                index: 4,
+                child: SurfaceCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Column(
+                    children: [
+                      for (var i = 3; i < 3 + _extraVisible && i < entries.length; i++) ...[
+                        _row(i + 1, entries[i], scoreLabel),
+                        if (i < 3 + _extraVisible - 1 && i < entries.length - 1) const Divider(height: 1),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
+            if (_extraVisible < entries.length - 3) ...[
+              const SizedBox(height: 12),
+              Pressable(
+                onTap: () => setState(() => _extraVisible = (_extraVisible + 5).clamp(0, entries.length - 3)),
+                child: Container(
+                  height: 46,
+                  decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+                  alignment: Alignment.center,
+                  child: Text('Show more', style: ts(13.5, FontWeight.w800, AppColors.primaryText)),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             // ---- You (real session counters) ----
             FadeSlideIn(

@@ -194,8 +194,10 @@ class _MainShellState extends State<MainShell> {
 
   Widget _goLiveButton() {
     final active = _tab == 2;
+    // Batch 4B (Boss): the Go Live button sits a little lower
+    // in the nav bar now.
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.fromLTRB(2, 4, 2, 0),
       child: Pressable(
         onTap: () {
           HapticFeedback.mediumImpact();

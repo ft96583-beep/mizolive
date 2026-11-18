@@ -7,10 +7,10 @@ import '../widgets/app_logo.dart';
 /// official Pak Live logo, a gold shimmer sweeping the wordmark,
 /// then a smooth hand-off to Login after ~1.5s.
 ///
-/// Composition is deliberately compact: the logo is ~52dp and the
+/// Composition is deliberately compact: the logo is ~46dp and the
 /// ring stage never exceeds 42% of the screen width, all inside a
 /// SafeArea — nothing can spill off a small (360dp) screen.
-/// (Batch 4, video: Boss said the logo still looks too big.)
+/// (Batch 4B, video: Boss said the logo is still too big.)
 class SplashScreen extends StatefulWidget {
   final VoidCallback onFinished;
   const SplashScreen({super.key, required this.onFinished});
@@ -43,7 +43,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final stage = math.min(128.0, width * 0.42);
+    final stage = math.min(120.0, width * 0.42);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -78,10 +78,10 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                         ScaleTransition(
                           scale: CurvedAnimation(parent: _intro, curve: Curves.elasticOut),
                           child: Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), boxShadow: AppShadows.raised),
-                            child: const AppLogo(width: 52, height: 52, borderRadius: 15),
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(13), boxShadow: AppShadows.raised),
+                            child: const AppLogo(width: 46, height: 46, borderRadius: 13),
                           ),
                         ),
                       ],
@@ -105,7 +105,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                           child: child,
                         );
                       },
-                      child: Text('Pak Live', style: ts(24, FontWeight.w900, AppColors.textPrimary, spacing: 0.4)),
+                      child: Text('Pak Live', style: ts(22, FontWeight.w900, AppColors.textPrimary, spacing: 0.4)),
                     ),
                   ),
                   const SizedBox(height: 6),

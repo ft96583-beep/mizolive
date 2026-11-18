@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'catalog.dart';
+import 'vidlive.dart';
 
 /// One blue-tick verification plan (Batch 2, system 5).
 /// `durationDays: -1` = Lifetime, never expires.
@@ -421,6 +422,12 @@ class AppConfig {
   /// [effectiveGifts], never this list directly.
   static List<GiftOption> giftCatalog = [];
 
+  // Coin-market sellers (Batch 4B) — GET /config -> `market_sellers`.
+  /// Official sellers the admin added (`market_sellers`). Empty =
+  /// the built-in DEMO seeds in AppState.marketListings. Each
+  /// entry is a MarketListing (seller + offer + badge).
+  static List<MarketListing> marketSellers = [];
+
   /// The gifts the GiftSheet shows: the admin's catalog when the
   /// server sent one, otherwise the built-in gifts.
   static List<GiftItem> effectiveGifts() {
@@ -630,6 +637,16 @@ class AppConfig {
         }
       }
       giftCatalog = parsed;
+    }
+    // Batch 4B — admin-set coin-market sellers (replace even
+    // with an empty list, so the admin can clear them).
+    final sellers = j['market_sellers'];
+    if (sellers is List) {
+      final parsed = <MarketListing>[];
+      for (final raw in sellers) {
+        if (raw is Map) parsed.add(MarketListing.fromJson(raw.cast<String, dynamic>()));
+      }
+      marketSellers = parsed;
     }
     // Batch 3 — remote images + check-in logo + entry banners.
     final remote = j['remote_images'];

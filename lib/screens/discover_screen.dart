@@ -177,6 +177,112 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
   }
 
+  /// Audit fix (Batch 4B): tapping a post did nothing (the tap
+  /// handler was empty). It now opens a viewer with the media,
+  /// caption, author, counts, a working like button and a link to
+  /// the full feed. Long-press still deletes (own posts).
+  void _openPost(LocalPost post) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          height: MediaQuery.of(ctx).size.height * 0.82,
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
+              const SizedBox(height: 13),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: AppColors.paletteFor(post.authorHandle.hashCode.abs()), begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                    alignment: Alignment.center,
+                    child: Text(post.authorName.isNotEmpty ? post.authorName.characters.first.toUpperCase() : 'P', style: ts(16, FontWeight.w900, Colors.white)),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(post.authorName, style: ts(14.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(post.authorHandle, style: ts(11.5, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  if (post.isSeed)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
+                      child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: post.isVideo
+                      ? Container(
+                          color: AppColors.bgDeep,
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.play_circle_fill_rounded, size: 64, color: Colors.white),
+                        )
+                      : Image.file(File(post.path), fit: BoxFit.cover, width: double.infinity, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted))),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(post.caption.isEmpty ? (post.isVideo ? 'My video' : 'My photo') : post.caption, style: ts(14, FontWeight.w700, AppColors.textPrimary), maxLines: 3, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Pressable(
+                    onTap: () async {
+                      await PostService.instance.toggleLike(post.id);
+                      setSheetState(() {});
+                    },
+                    child: Row(
+                      children: [
+                        Icon(post.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 22, color: post.liked ? AppColors.rose : AppColors.textSecondary),
+                        const SizedBox(width: 5),
+                        Text('${post.likesCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Icon(Icons.mode_comment_outlined, size: 21, color: AppColors.textSecondary),
+                  const SizedBox(width: 5),
+                  Text('${post.commentsCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                  const SizedBox(width: 20),
+                  Icon(Icons.share_outlined, size: 21, color: AppColors.textSecondary),
+                  const SizedBox(width: 5),
+                  Text('${post.sharesCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                  const Spacer(),
+                  Pressable(
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()));
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                      decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(11)),
+                      child: Text('Open in feed', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _confirmDeletePost(LocalPost post) {
     showDialog<void>(
       context: context,
@@ -372,7 +478,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           itemBuilder: (context, i) {
                             final post = posts[i];
                             return Pressable(
-                              onTap: () {},
+                              onTap: () => _openPost(post),
                               child: GestureDetector(
                                 onLongPress: () => _confirmDeletePost(post),
                                 child: Container(

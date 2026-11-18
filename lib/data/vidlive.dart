@@ -10,9 +10,9 @@ class ProfileVisitor {
   const ProfileVisitor({required this.name, required this.handle, required this.visitedLabel, this.isDemo = true});
 }
 
-/// One coin-selling listing on the Market. `badge` is 'New',
-/// 'Officially' or ''. `isDemo` marks the seeded listings; a
-/// listing the user creates has isDemo false.
+/// One coin-selling offer on the Market. `badge` is 'Official',
+/// 'New' or 'Old'. `isDemo` marks the seeded listings (Batch 4B:
+/// users never post offers — only sellers do).
 class MarketListing {
   final String id;
   final String sellerName;
@@ -74,4 +74,31 @@ class IdTransfer {
       );
 
   Map<String, dynamic> toJson() => {'id': id, 'recipient': recipient, 'amountCoins': amountCoins, 'createdAtMs': createdAtMs};
+}
+
+/// One completed coin trade (Batch 4B, Boss: market history).
+/// Trades are recorded here once real trading lands; until then
+/// the history stays empty and the screen says so honestly.
+class TradeRecord {
+  final String id;
+  final String sellerName;
+  final int coins;
+  final int priceRs;
+  final int createdAtMs;
+
+  const TradeRecord({required this.id, required this.sellerName, required this.coins, required this.priceRs, required this.createdAtMs});
+
+  Map<String, dynamic> toJson() => {'id': id, 'sellerName': sellerName, 'coins': coins, 'priceRs': priceRs, 'createdAtMs': createdAtMs};
+
+  static TradeRecord? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}';
+    if (id.isEmpty) return null;
+    return TradeRecord(
+      id: id,
+      sellerName: '${j['sellerName'] ?? ''}',
+      coins: (j['coins'] as num?)?.toInt() ?? 0,
+      priceRs: (j['priceRs'] as num?)?.toInt() ?? 0,
+      createdAtMs: (j['createdAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
 }

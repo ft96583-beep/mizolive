@@ -245,4 +245,28 @@ CREATE TABLE post_saves (
   from `/config` `referral_reward_coins` (0 = not set yet). No
   invite URL is generated client-side — the server should define
   the invite-link format when it owns referrals.
-Batch-4 pushed 2026-11-18.
+
+## Batch 4B (2026-11-18, Boss's corrections)
+
+- **Market — sellers only:** users never post offers. The admin
+  adds Official sellers via GET /config -> `market_sellers`
+  (list of MarketListing: sellerName, sellerHandle, coins,
+  priceRs, paymentMethod, badge; a non-empty list replaces the
+  DEMO seeds; an empty list clears them back to seeds). Badges:
+  Official / New / Old.
+- **Seller applications:** `POST /market/seller-applications`
+  (future). The app sends an application only from Level 10 and
+  stores it as pending locally until the admin approves; the
+  server owns approval and must tell the app the outcome.
+- **Trades:** no real trading yet. `POST /market/trades` is the
+  future contract (buyer + seller + coins + price + payment
+  proof); the app records completed trades in `tradeHistory`
+  once the server confirms them. Seller chat also waits for the
+  backend.
+- **Photo recovery:** if Android kills the app during the
+  gallery/cropper step, the app recovers the picked photo on
+  the next launch (picker lost-data API + pending file). No
+  server change needed.
+- **Referral detail:** the app shows the admin-set reward from
+  /config `referral_reward_coins`; the invite-link format is
+  still the server's to define.

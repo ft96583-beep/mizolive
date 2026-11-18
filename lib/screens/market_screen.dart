@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../data/app_config.dart';
+import '../data/vidlive.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
-/// Coin Market (Batch 3 — VidLive): users sell coins to each
-/// other. Listings show the seller, an Officially/New badge, the
-/// coins + price + payment method. DEMO seeds are labelled; a
-/// listing the user posts shows with no DEMO label.
-/// Anti-cheating, frontend side: the "trade at your own risk"
-/// warning on top, the Officially badge only for verified sellers,
-/// and Report on every listing. Real trading and seller chat need
-/// the backend — the buttons say so honestly instead of faking it.
+/// Coin Market (Batch 4B — Boss, market rework).
+///
+/// Sellers only — users do NOT post listings. The sellers are the
+/// admin's Official sellers (GET /config -> `market_sellers`) plus
+/// approved user-sellers; DEMO seeds stand in until the backend
+/// serves real ones. A user may apply to become a Coin Seller
+/// from Level 10 (Boss: minimum level ten); the application stays
+/// pending until the admin approves. Badges: Official / New / Old.
+/// Chat with a seller and real trading need the backend — the
+/// buttons say so honestly instead of faking it. "My trades" is
+/// the history; it is empty until a real trade is recorded.
 class MarketScreen extends StatefulWidget {
   const MarketScreen({super.key});
 
@@ -22,33 +25,12 @@ class MarketScreen extends StatefulWidget {
 }
 
 class _MarketScreenState extends State<MarketScreen> {
-  final _coins = TextEditingController();
-  final _price = TextEditingController();
-  String _method = 'Easypaisa';
-  static const _methods = ['Easypaisa', 'JazzCash', 'Bank Transfer'];
+  String _badgeFilter = 'All';
+  static const _filters = ['All', 'Official', 'New', 'Old'];
 
-  @override
-  void dispose() {
-    _coins.dispose();
-    _price.dispose();
-    super.dispose();
-  }
-
-  void _post() {
-    final coins = int.tryParse(_coins.text.trim());
-    final price = int.tryParse(_price.text.trim());
-    if (coins == null || coins <= 0) {
-      showAppSnack(context, 'Please enter the coins you want to sell.');
-      return;
-    }
-    if (price == null || price <= 0) {
-      showAppSnack(context, 'Please enter your asking price.');
-      return;
-    }
-    AppState.instance.addMarketListing(coins: coins, priceRs: price, paymentMethod: _method);
-    _coins.clear();
-    _price.clear();
-    showAppSnack(context, 'Listing posted — buyers will see it here.');
+  void _applySeller() {
+    AppState.instance.applyForSeller();
+    showAppSnack(context, 'Application sent — the admin will review it.');
   }
 
   @override
@@ -63,6 +45,10 @@ class _MarketScreenState extends State<MarketScreen> {
       body: AnimatedBuilder(
         animation: s,
         builder: (context, _) {
+          // Admin sellers replace the DEMO seeds when the server
+          // sent any; otherwise the seeds show (labelled DEMO).
+          final all = AppConfig.marketSellers.isNotEmpty ? AppConfig.marketSellers : s.marketListings;
+          final shown = _badgeFilter == 'All' ? all : all.where((m) => m.badge == _badgeFilter).toList();
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
             child: Column(
@@ -89,7 +75,8 @@ class _MarketScreenState extends State<MarketScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                const FadeSlideIn(index: 1, child: SectionHeader(title: 'Sell your coins')),
+                // ---- Become a Coin Seller ----
+                const FadeSlideIn(index: 1, child: SectionHeader(title: 'Become a Coin Seller')),
                 const SizedBox(height: 10),
                 FadeSlideIn(
                   index: 2,
@@ -99,145 +86,213 @@ class _MarketScreenState extends State<MarketScreen> {
                       children: [
                         Row(
                           children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _coins,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                decoration: const InputDecoration(labelText: 'Coins', hintText: 'e.g. 1000', prefixIcon: Icon(Icons.monetization_on_outlined, size: 20)),
-                              ),
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
+                              child: Icon(Icons.store_rounded, size: 22, color: AppColors.primaryText),
                             ),
-                            const SizedBox(width: 11),
+                            const SizedBox(width: 12),
                             Expanded(
-                              child: TextField(
-                                controller: _price,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                decoration: const InputDecoration(labelText: 'Price', hintText: 'e.g. 550', prefixIcon: Icon(Icons.payments_outlined, size: 20)),
+                              child: Text(
+                                'Sell coins to other users. Sellers are checked by the admin — buyers see your badge.',
+                                style: ts(12.5, FontWeight.w600, AppColors.textSecondary, height: 1.4),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          value: _method,
-                          decoration: const InputDecoration(labelText: 'Payment method', prefixIcon: Icon(Icons.account_balance_wallet_outlined, size: 20)),
-                          items: [for (final m in _methods) DropdownMenuItem(value: m, child: Text(m))],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _method = v);
-                          },
-                        ),
                         const SizedBox(height: 13),
-                        GradientButton(label: 'Post listing', icon: Icons.add_rounded, onTap: _post),
+                        if (s.sellerApplicationStatus == 'approved')
+                          Text('You are an approved Coin Seller — your offers will appear here once the backend connects.', style: ts(13, FontWeight.w700, AppColors.pakGreen, height: 1.4))
+                        else if (s.sellerApplicationStatus == 'pending')
+                          Text('Application sent — the admin will review it. You will be notified once approved.', style: ts(13, FontWeight.w700, AppColors.textSecondary, height: 1.4))
+                        else if (s.canApplyForSeller)
+                          GradientButton(label: 'Apply to sell coins', icon: Icons.store_rounded, onTap: _applySeller)
+                        else
+                          Text('Coin sellers need Level 10 — you are Level ${s.userLevel}. Keep hosting and gifting to level up.', style: ts(13, FontWeight.w700, AppColors.textSecondary, height: 1.4)),
                       ],
                     ),
                   ),
                 ),
                 const SizedBox(height: 18),
-                const FadeSlideIn(index: 3, child: SectionHeader(title: 'Coin listings')),
+                // ---- Badge filters ----
+                SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _filters.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, i) {
+                      final f = _filters[i];
+                      final active = _badgeFilter == f;
+                      return Pressable(
+                        onTap: () => setState(() => _badgeFilter = f),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: active ? AppColors.primary : AppColors.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: active ? AppColors.primary : AppColors.border),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(f, style: ts(12.5, FontWeight.w800, active ? Colors.white : AppColors.textSecondary)),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const FadeSlideIn(index: 3, child: SectionHeader(title: 'Coin sellers')),
                 const SizedBox(height: 10),
-                for (var i = 0; i < s.marketListings.length; i++) ...[
+                if (shown.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text('No sellers in this filter yet.', style: ts(13, FontWeight.w600, AppColors.textMuted)),
+                  ),
+                for (var i = 0; i < shown.length; i++) ...[
                   FadeSlideIn(
                     index: 3,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 11),
-                      padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
-                      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: AppColors.paletteFor(s.marketListings[i].sellerHandle.hashCode.abs()), begin: Alignment.topLeft, end: Alignment.bottomRight)),
-                                alignment: Alignment.center,
-                                child: Text(s.marketListings[i].sellerName.isNotEmpty ? s.marketListings[i].sellerName.characters.first.toUpperCase() : 'P', style: ts(17, FontWeight.w900, Colors.white)),
-                              ),
-                              const SizedBox(width: 11),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(child: Text(s.marketListings[i].sellerName, style: ts(14, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                        if (s.marketListings[i].badge.isNotEmpty) ...[
-                                          const SizedBox(width: 6),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                            decoration: BoxDecoration(color: s.marketListings[i].badge == 'Officially' ? AppColors.goldTint : AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                                            child: Text(s.marketListings[i].badge, style: ts(9, FontWeight.w900, s.marketListings[i].badge == 'Officially' ? AppColors.goldText : AppColors.textMuted, spacing: 0.5)),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                    Text(s.marketListings[i].sellerHandle, style: ts(11.5, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  ],
-                                ),
-                              ),
-                              if (s.marketListings[i].isDemo)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                                  child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 11),
-                          Row(
-                            children: [
-                              Icon(Icons.monetization_on_outlined, size: 18, color: AppColors.goldText),
-                              const SizedBox(width: 5),
-                              Text('${s.marketListings[i].coins} coins', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
-                              const Spacer(),
-                              Text(AppConfig.money(s.marketListings[i].priceRs), style: ts(15, FontWeight.w900, AppColors.primaryText)),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text('Payment: ${s.marketListings[i].paymentMethod}', style: ts(12, FontWeight.w600, AppColors.textSecondary)),
-                          const SizedBox(height: 11),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Pressable(
-                                  onTap: () => showAppSnack(context, 'Chat with the seller opens when the backend connects — this is a preview listing.'),
-                                  child: Container(
-                                    height: 42,
-                                    decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
-                                    alignment: Alignment.center,
-                                    child: Text('Chat with seller', style: ts(13, FontWeight.w800, AppColors.primaryText)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Pressable(
-                                onTap: s.reportedListingIds.contains(s.marketListings[i].id)
-                                    ? null
-                                    : () {
-                                        AppState.instance.reportListing(s.marketListings[i].id);
-                                        showAppSnack(context, 'Listing reported — the admin will review it.');
-                                      },
-                                child: Container(
-                                  height: 42,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(12)),
-                                  alignment: Alignment.center,
-                                  child: Text(s.reportedListingIds.contains(s.marketListings[i].id) ? 'Reported' : 'Report', style: ts(13, FontWeight.w800, AppColors.textSecondary)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: _sellerCard(context, s, shown[i]),
                   ),
                 ],
+                const SizedBox(height: 18),
+                // ---- My trades (history) ----
+                const FadeSlideIn(index: 4, child: SectionHeader(title: 'My trades')),
+                const SizedBox(height: 10),
+                if (s.tradeHistory.isEmpty)
+                  FadeSlideIn(
+                    index: 4,
+                    child: SurfaceCard(
+                      child: Text('No trades yet — your completed coin trades will show here.', style: ts(13, FontWeight.w600, AppColors.textMuted, height: 1.4)),
+                    ),
+                  )
+                else
+                  for (final t in s.tradeHistory) ...[
+                    FadeSlideIn(
+                      index: 4,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
+                        child: Row(
+                          children: [
+                            Icon(Icons.receipt_long_rounded, size: 20, color: AppColors.primaryText),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${t.coins} coins from ${t.sellerName}', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  Text('Completed trade', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                                ],
+                              ),
+                            ),
+                            Text(AppConfig.money(t.priceRs), style: ts(13.5, FontWeight.w900, AppColors.primaryText)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
               ],
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _sellerCard(BuildContext context, AppState s, MarketListing m) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 11),
+      padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: AppColors.paletteFor(m.sellerHandle.hashCode.abs()), begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                alignment: Alignment.center,
+                child: Text(m.sellerName.isNotEmpty ? m.sellerName.characters.first.toUpperCase() : 'P', style: ts(17, FontWeight.w900, Colors.white)),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(child: Text(m.sellerName, style: ts(14, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        if (m.badge.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(color: m.badge == 'Official' ? AppColors.goldTint : AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
+                            child: Text(m.badge, style: ts(9, FontWeight.w900, m.badge == 'Official' ? AppColors.goldText : AppColors.textMuted, spacing: 0.5)),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(m.sellerHandle, style: ts(11.5, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              if (m.isDemo)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
+                  child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Icon(Icons.monetization_on_outlined, size: 18, color: AppColors.goldText),
+              const SizedBox(width: 5),
+              Text('${m.coins} coins', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+              const Spacer(),
+              Text(AppConfig.money(m.priceRs), style: ts(15, FontWeight.w900, AppColors.primaryText)),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text('Payment: ${m.paymentMethod}', style: ts(12, FontWeight.w600, AppColors.textSecondary)),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Expanded(
+                child: Pressable(
+                  onTap: () => showAppSnack(context, 'Chat with the seller opens when the backend connects — this is a preview listing.'),
+                  child: Container(
+                    height: 42,
+                    decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+                    alignment: Alignment.center,
+                    child: Text('Chat with seller', style: ts(13, FontWeight.w800, AppColors.primaryText)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Pressable(
+                onTap: s.reportedListingIds.contains(m.id)
+                    ? null
+                    : () {
+                        AppState.instance.reportListing(m.id);
+                        showAppSnack(context, 'Listing reported — the admin will review it.');
+                      },
+                child: Container(
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(12)),
+                  alignment: Alignment.center,
+                  child: Text(s.reportedListingIds.contains(m.id) ? 'Reported' : 'Report', style: ts(13, FontWeight.w800, AppColors.textSecondary)),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

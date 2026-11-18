@@ -21,6 +21,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   List<ChatThread> _threads = [];
   bool _loading = true;
   bool _failed = false;
+  int _filter = 0; // 0 All, 1 Unread, 2 Groups, 3 Friends (Batch 4B).
 
   @override
   void initState() {
@@ -97,6 +98,144 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  /// Threads visible under the active filter (Batch 4B). Groups
+  /// live in the strip above, never in this list.
+  List<ChatThread> get _visibleThreads {
+    switch (_filter) {
+      case 1:
+        return _threads.where((t) => t.unread > 0).toList();
+      case 2:
+        return const [];
+      default:
+        return _threads;
+    }
+  }
+
+  Widget _tabChip(String label, bool active, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primary : AppColors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: active ? AppColors.primary : AppColors.border),
+        ),
+        alignment: Alignment.center,
+        child: Text(label, style: ts(12.5, FontWeight.w800, active ? Colors.white : AppColors.textSecondary)),
+      ),
+    );
+  }
+
+  /// The list area under the active filter (Batch 4B).
+  Widget _listBody() {
+    if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.primary));
+    if (_failed) {
+      return EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load messages', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: _load);
+    }
+    if (_filter == 2) {
+      final groups = AppState.instance.groups;
+      if (groups.isEmpty) {
+        return EmptyStateView(
+          icon: Icons.groups_outlined,
+          title: 'No groups yet',
+          subtitle: 'Create your first group — name it, add members by username, and start chatting.',
+          actionLabel: 'Create a group',
+          onAction: _showCreateGroupSheet,
+        );
+      }
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Your groups are listed above — tap one to open it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+        ),
+      );
+    }
+    final visible = _visibleThreads;
+    if (visible.isEmpty) {
+      if (_filter == 1) {
+        return const EmptyStateView(icon: Icons.mark_email_read_outlined, title: 'All caught up', subtitle: 'No unread conversations right now.');
+      }
+      return EmptyStateView(
+        icon: Icons.chat_bubble_outline_rounded,
+        title: 'No messages yet',
+        subtitle: 'When you chat with a host or friend, your conversations will live here.',
+        actionLabel: 'Find hosts',
+        onAction: widget.onOpenSearch,
+      );
+    }
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: _load,
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 140),
+        itemCount: visible.length,
+        itemBuilder: (context, i) {
+          final t = visible[i];
+          return FadeSlideIn(
+            index: i,
+            child: Pressable(
+              onTap: () => widget.onOpenChat(t.peer),
+              scaleTo: 0.98,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                child: Row(
+                  children: [
+                    Stack(
+                      children: [
+                        AvatarCircle(host: t.peer, size: 52),
+                        if (t.online)
+                          Positioned(
+                            bottom: 1,
+                            right: 1,
+                            child: Container(width: 13, height: 13, decoration: BoxDecoration(color: AppColors.pakGreen, shape: BoxShape.circle, border: Border.all(color: AppColors.bg, width: 2))),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(child: Text(t.peer.name, style: ts(14.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              if (t.peer.verified) ...[const SizedBox(width: 5), const VerifiedTick(size: 15)],
+                              const Spacer(),
+                              if (t.peer.id == teamHost.id) ...[
+                                const Icon(Icons.push_pin, size: 11, color: AppColors.primary),
+                                const SizedBox(width: 3),
+                                Text('PINNED', style: ts(9, FontWeight.w900, AppColors.primaryText, spacing: 0.6)),
+                                const SizedBox(width: 7),
+                              ],
+                              Text(t.when, style: ts(11, FontWeight.w600, AppColors.textMuted)),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Expanded(child: Text(t.lastMessage, style: ts(12.5, FontWeight.w500, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              if (t.unread > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(10)),
+                                  child: Text('${t.unread}', style: ts(10.5, FontWeight.w900, Colors.white)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -107,39 +246,48 @@ class _MessagesScreenState extends State<MessagesScreen> {
           FadeSlideIn(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
-              child: Row(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Text('Messages', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
+                  const SizedBox(height: 4),
+                  Text('Your conversations with hosts and friends.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ),
+          // Batch 4B (Boss): filter tabs on top — All / Unread /
+          // Groups / Friends — with Create group beside them.
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+              children: [
+                _tabChip('All', _filter == 0, () => setState(() => _filter = 0)),
+                const SizedBox(width: 8),
+                _tabChip('Unread', _filter == 1, () => setState(() => _filter = 1)),
+                const SizedBox(width: 8),
+                _tabChip('Groups', _filter == 2, () => setState(() => _filter = 2)),
+                const SizedBox(width: 8),
+                _tabChip('Friends', _filter == 3, () => setState(() => _filter = 3)),
+                const SizedBox(width: 8),
+                Pressable(
+                  onTap: _showCreateGroupSheet,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(999)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('Messages', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
-                        const SizedBox(height: 4),
-                        Text('Your conversations with hosts and friends.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
+                        const Icon(Icons.group_add_rounded, size: 16, color: Colors.white),
+                        const SizedBox(width: 5),
+                        Text('New group', style: ts(12.5, FontWeight.w800, Colors.white)),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  // Batch 4 (video): "groups wala option rakho" —
-                  // create a group chat from here.
-                  Pressable(
-                    onTap: _showCreateGroupSheet,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                      decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(999)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.group_add_rounded, size: 17, color: Colors.white),
-                          const SizedBox(width: 6),
-                          Text('New group', style: ts(12.5, FontWeight.w800, Colors.white)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           // Batch 4: the user's groups sit above the 1:1 chats.
@@ -147,6 +295,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             animation: AppState.instance,
             builder: (context, _) {
               final groups = AppState.instance.groups;
+              if (_filter != 0 && _filter != 2) return const SizedBox.shrink();
               if (groups.isEmpty) return const SizedBox.shrink();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,90 +347,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               );
             },
           ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                : _failed
-                    ? EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load messages', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: _load)
-                    : _threads.isEmpty
-                        ? EmptyStateView(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            title: 'No messages yet',
-                            subtitle: 'When you chat with a host or friend, your conversations will live here.',
-                            actionLabel: 'Find hosts',
-                            onAction: widget.onOpenSearch,
-                          )
-                        : RefreshIndicator(
-                            color: AppColors.primary,
-                            onRefresh: _load,
-                            child: ListView.builder(
-                              padding: const EdgeInsets.only(bottom: 140),
-                              itemCount: _threads.length,
-                              itemBuilder: (context, i) {
-                                final t = _threads[i];
-                                return FadeSlideIn(
-                                  index: i,
-                                  child: Pressable(
-                                    onTap: () => widget.onOpenChat(t.peer),
-                                    scaleTo: 0.98,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                                      child: Row(
-                                        children: [
-                                          Stack(
-                                            children: [
-                                              AvatarCircle(host: t.peer, size: 52),
-                                              if (t.online)
-                                                Positioned(
-                                                  bottom: 1,
-                                                  right: 1,
-                                                  child: Container(width: 13, height: 13, decoration: BoxDecoration(color: AppColors.pakGreen, shape: BoxShape.circle, border: Border.all(color: AppColors.bg, width: 2))),
-                                                ),
-                                            ],
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Row(
-                                                  children: [
-                                                    Flexible(child: Text(t.peer.name, style: ts(14.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                                    if (t.peer.verified) ...[const SizedBox(width: 5), const VerifiedTick(size: 15)],
-                                                    const Spacer(),
-                                                    if (t.peer.id == teamHost.id) ...[
-                                                      const Icon(Icons.push_pin, size: 11, color: AppColors.primary),
-                                                      const SizedBox(width: 3),
-                                                      Text('PINNED', style: ts(9, FontWeight.w900, AppColors.primaryText, spacing: 0.6)),
-                                                      const SizedBox(width: 7),
-                                                    ],
-                                                    Text(t.when, style: ts(11, FontWeight.w600, AppColors.textMuted)),
-                                                  ],
-                                                ),
-                                                const SizedBox(height: 3),
-                                                Row(
-                                                  children: [
-                                                    Expanded(child: Text(t.lastMessage, style: ts(12.5, FontWeight.w500, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                                    if (t.unread > 0)
-                                                      Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                        decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(10)),
-                                                        child: Text('${t.unread}', style: ts(10.5, FontWeight.w900, Colors.white)),
-                                                      ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-          ),
+          Expanded(child: _listBody()),
         ],
       ),
     );

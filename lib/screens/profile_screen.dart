@@ -296,6 +296,12 @@ class ProfileScreen extends StatelessWidget {
                               Text('Your referral code', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
                               const SizedBox(height: 2),
                               Text('Share it — friends sign up with it.', style: ts(11.5, FontWeight.w500, AppColors.textSecondary)),
+                              const SizedBox(height: 4),
+                              // Batch 4B (Boss): a visible button on
+                              // the card — details + rewards live
+                              // behind it (the whole card is tappable
+                              // too).
+                              Text('View details & rewards', style: ts(11.5, FontWeight.w800, AppColors.primaryText)),
                             ],
                           ),
                         ),
@@ -602,8 +608,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 88);
       if (picked == null || !mounted) return;
+      // Batch 4B (Boss: the app closed when adding a photo):
+      // Android can kill the app while the cropper is in front,
+      // so the picked file is copied into the app dir FIRST and
+      // remembered as pending — the next launch applies it (see
+      // main() recovery) instead of the photo just vanishing.
+      final pickedStored = await LocalFiles.copyToAppDir(File(picked.path), LocalFiles.avatarFileName());
+      AppState.instance.setPendingAvatar(pickedStored);
       final cropped = await ImageCropper().cropImage(
-        sourcePath: picked.path,
+        sourcePath: pickedStored,
         aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
         uiSettings: [
           AndroidUiSettings(
@@ -617,7 +630,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           IOSUiSettings(title: 'Crop photo', aspectRatioLockEnabled: true),
         ],
       );
-      if (cropped == null || !mounted) return;
+      if (cropped == null || !mounted) {
+        // Crop cancelled — forget the pending pick so the next
+        // launch does not apply a photo the user did not confirm.
+        AppState.instance.clearPendingAvatar();
+        return;
+      }
       // Batch 3: the cropped file lives in a temp cache dir that
       // Android can wipe — copy it into the app documents dir
       // FIRST, then persist the new path and only then rebuild.
@@ -626,6 +644,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       // was gone and the restart landed on Login.
       final storedPath = await LocalFiles.copyToAppDir(File(cropped.path), LocalFiles.avatarFileName());
       if (!mounted) return;
+      AppState.instance.clearPendingAvatar();
       await AppState.instance.setAvatar(storedPath);
       if (!mounted) return;
       setState(() {});

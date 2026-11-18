@@ -354,10 +354,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
               ],
               const SizedBox(height: 30),
               // Resend — plain text link, NO timer/countdown (video).
-              // Batch 4: hidden once verified.
-              if (!_done)
-                FadeSlideIn(
-                  index: 5,
+              // Batch 4B (Boss): the Resend line STAYS visible after
+              // verify — do not hide it.
+              FadeSlideIn(
+                index: 5,
                 child: GestureDetector(
                   onTap: _resend,
                   child: RichText(

@@ -65,6 +65,11 @@ class AppState extends ChangeNotifier {
   static const _kEquippedFrame = 'pl_equipped_frame';
   static const _kMarketListings = 'pl_market_listings';
   static const _kReportedListings = 'pl_reported_listings';
+  // Batch 4B — coin-seller application + trade history + a photo
+  // picked before Android killed the app (see setPendingAvatar).
+  static const _kSellerApplication = 'pl_seller_application';
+  static const _kTradeHistory = 'pl_trade_history';
+  static const _kPendingAvatar = 'pl_pending_avatar';
   static const _kTransfers = 'pl_id_transfers';
   // Batch 2 (live approval / KYC / blue tick) — device-local
   // demo state until the backend owns it.
@@ -485,9 +490,9 @@ class AppState extends ChangeNotifier {
   /// Coin-market listings. DEMO seeds until the backend serves
   /// real ones; listings the user creates are persisted too.
   List<MarketListing> marketListings = const [
-    MarketListing(id: 'demo-m1', sellerName: 'Coin Seller PK', sellerHandle: '@coins_pk', coins: 1000, priceRs: 550, paymentMethod: 'Easypaisa', badge: 'Officially'),
+    MarketListing(id: 'demo-m1', sellerName: 'Coin Seller PK', sellerHandle: '@coins_pk', coins: 1000, priceRs: 550, paymentMethod: 'Easypaisa', badge: 'Official'),
     MarketListing(id: 'demo-m2', sellerName: 'Hassan Raza', sellerHandle: '@hassan_r', coins: 500, priceRs: 280, paymentMethod: 'JazzCash', badge: 'New'),
-    MarketListing(id: 'demo-m3', sellerName: 'Fatima Noor', sellerHandle: '@fatima_n', coins: 5000, priceRs: 2600, paymentMethod: 'Easypaisa', badge: ''),
+    MarketListing(id: 'demo-m3', sellerName: 'Fatima Noor', sellerHandle: '@fatima_n', coins: 5000, priceRs: 2600, paymentMethod: 'Easypaisa', badge: 'Old'),
   ];
 
   /// Listing ids the user reported (anti-cheating).
@@ -541,6 +546,39 @@ class AppState extends ChangeNotifier {
   void reportListing(String id) {
     reportedListingIds.add(id);
     _persist((p) => p.setStringList(_kReportedListings, reportedListingIds.toList()));
+    notifyListeners();
+  }
+
+  /// Coin-seller application (Batch 4B, Boss): a user may apply
+  /// to sell coins only from Level 10. 'none' | 'pending' |
+  /// 'approved'. The admin approves once the backend connects.
+  String sellerApplicationStatus = 'none';
+
+  bool get canApplyForSeller => userLevel >= 10;
+
+  void applyForSeller() {
+    if (!canApplyForSeller || sellerApplicationStatus != 'none') return;
+    sellerApplicationStatus = 'pending';
+    _persist((p) => p.setString(_kSellerApplication, 'pending'));
+    notifyListeners();
+  }
+
+  /// Completed coin trades (Batch 4B): empty until real trading
+  /// lands — the Market screen shows an honest empty state.
+  List<TradeRecord> tradeHistory = [];
+
+  void addTrade({required String sellerName, required int coins, required int priceRs}) {
+    tradeHistory = [
+      TradeRecord(
+        id: 't-${DateTime.now().millisecondsSinceEpoch}',
+        sellerName: sellerName,
+        coins: coins,
+        priceRs: priceRs,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+      ...tradeHistory,
+    ];
+    _persist((p) => p.setString(_kTradeHistory, jsonEncode(tradeHistory.map((t) => t.toJson()).toList())));
     notifyListeners();
   }
 
@@ -607,6 +645,22 @@ class AppState extends ChangeNotifier {
 
   void _persistGroups() {
     _persist((p) => p.setString(_kGroups, jsonEncode(groups.map((g) => g.toJson()).toList())));
+  }
+
+  /// A photo picked before Android killed the app (Batch 4B):
+  /// the picked file is copied to the app dir FIRST and its path
+  /// is remembered, so the next launch can still apply it
+  /// (main() recovery) instead of the photo just vanishing.
+  String? pendingAvatarPath;
+
+  void setPendingAvatar(String path) {
+    pendingAvatarPath = path;
+    _persist((p) => p.setString(_kPendingAvatar, path));
+  }
+
+  void clearPendingAvatar() {
+    pendingAvatarPath = null;
+    _persist((p) => p.remove(_kPendingAvatar));
   }
 
   void addDiamonds(int amount) {
@@ -788,6 +842,7 @@ class AppState extends ChangeNotifier {
       userId = prefs.getString(_kUserId) ?? 'PL-10000';
       _nextUserNumber = prefs.getInt(_kNextUserNo) ?? 10001;
       avatarPath = prefs.getString(_kAvatarPath);
+      pendingAvatarPath = prefs.getString(_kPendingAvatar);
       galleryAsked = prefs.getBool(_kGalleryAsked) ?? false;
       hasWelcomeThread = prefs.getBool(_kWelcomeCreated) ?? false;
       bio = prefs.getString(_kBio) ?? '';
@@ -824,6 +879,17 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
       }
       reportedListingIds = (prefs.getStringList(_kReportedListings) ?? const []).toSet();
+      // Batch 4B: seller application + trade history.
+      sellerApplicationStatus = prefs.getString(_kSellerApplication) ?? 'none';
+      final tradesRaw = prefs.getString(_kTradeHistory);
+      if (tradesRaw != null && tradesRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(tradesRaw);
+          if (decoded is List) {
+            tradeHistory = decoded.whereType<Map>().map((m) => TradeRecord.fromJson(m.cast<String, dynamic>())).whereType<TradeRecord>().toList();
+          }
+        } catch (_) {}
+      }
       final transfersRaw = prefs.getString(_kTransfers);
       if (transfersRaw != null && transfersRaw.isNotEmpty) {
         try {

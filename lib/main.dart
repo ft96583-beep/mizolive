@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'services/local_files.dart';
 import 'data/app_config.dart';
 import 'services/api_service.dart';
 import 'services/localization.dart';
@@ -21,6 +25,10 @@ Future<void> main() async {
   // load before the first frame so there is no light-flash for
   // dark-mode users.
   await AppState.instance.loadPrefs();
+  // Batch 4B (Boss: the app closed when adding a profile photo):
+  // Android can kill the app while the gallery/cropper is in
+  // front. Recover here, before the first frame.
+  await _recoverAvatar();
   // Admin-managed config (reward amounts, seat bands, terms):
   // fetched once at startup when the backend is connected; the
   // app keeps its built-in defaults until then (video issue #24).
@@ -29,6 +37,34 @@ Future<void> main() async {
     AppConfig.applyFromJson(config.data!);
   }
   runApp(const PakLiveApp());
+}
+
+/// Recovers a profile photo that was picked when Android
+/// killed the app (Batch 4B). Two sources, in order: the picker's
+/// lost-data API (a pick that never returned) and the pending file
+/// the photo flow copied into the app dir before cropping. Either
+/// way the photo becomes the avatar instead of vanishing; a
+/// cancelled crop clears the pending path, so it is never applied.
+Future<void> _recoverAvatar() async {
+  final s = AppState.instance;
+  try {
+    final lost = await ImagePicker().retrieveLostData();
+    final file = lost.file;
+    if (file != null) {
+      final stored = await LocalFiles.copyToAppDir(File(file.path), LocalFiles.avatarFileName());
+      await s.setAvatar(stored);
+      return;
+    }
+  } catch (_) {
+    // No lost pick — fall through to the pending-file check.
+  }
+  final pending = s.pendingAvatarPath;
+  if (pending != null && pending.isNotEmpty) {
+    if (await File(pending).exists()) {
+      await s.setAvatar(pending);
+    }
+    s.clearPendingAvatar();
+  }
 }
 
 class PakLiveApp extends StatefulWidget {
