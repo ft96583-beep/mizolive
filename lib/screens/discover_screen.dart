@@ -290,7 +290,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             // grid now — Boss: neeche button ho to zyada attractive.
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 110),
+                // Batch 4: 110 was not enough for the floating nav
+                // + system bar on Boss's phone.
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 140),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

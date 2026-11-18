@@ -75,8 +75,10 @@ class RewardsScreen extends StatelessWidget {
         animation: s,
         builder: (context, _) {
           final tasks = _tasksFor(s);
+          // Batch 4 (video): a little more top room — the hero's
+          // header looked cut against the AppBar.
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

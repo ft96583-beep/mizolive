@@ -143,6 +143,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
     final r = await ApiService.verifyOtp(widget.target, _code);
     if (!mounted) return;
     if (r.isSuccess) {
+      // Batch 4 (video): the keyboard stayed open on the
+      // "Email Verified!" screen — dismiss it at once.
+      _focusNode.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
       HapticFeedback.heavyImpact();
       setState(() {
         _verifying = false;
@@ -350,8 +354,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
               ],
               const SizedBox(height: 30),
               // Resend — plain text link, NO timer/countdown (video).
-              FadeSlideIn(
-                index: 5,
+              // Batch 4: hidden once verified.
+              if (!_done)
+                FadeSlideIn(
+                  index: 5,
                 child: GestureDetector(
                   onTap: _resend,
                   child: RichText(

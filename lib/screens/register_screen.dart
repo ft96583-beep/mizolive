@@ -26,9 +26,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _username = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirm = TextEditingController();
   final _referral = TextEditingController();
   final _raffle = TextEditingController();
   bool _showPw = false;
+  bool _showConfirm = false;
   bool _sending = false;
   bool _agreed = true;
   String? _error;
@@ -39,6 +41,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _username.dispose();
     _email.dispose();
     _password.dispose();
+    _confirm.dispose();
     _referral.dispose();
     _raffle.dispose();
     super.dispose();
@@ -53,6 +56,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
     if (!RegExp(r'^[a-zA-Z0-9_.]{3,20}$').hasMatch(_username.text.trim())) return 'Choose a username (3–20 characters: letters, numbers, _ or .).';
     if (_password.text.length < 6) return 'Password must be at least 6 characters.';
+    if (_confirm.text != _password.text) return 'Passwords do not match — please type the same password twice.';
     final ref = _referral.text.trim();
     if (ref.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]{4,20}$').hasMatch(ref)) {
       return 'Referral code looks wrong — it should be 4–20 letters or numbers.';
@@ -158,7 +162,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _name,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(labelText: 'Full name', hintText: 'e.g. Ayesha Khan', prefixIcon: Icon(Icons.person_outline, size: 20)),
+                      decoration: const InputDecoration(labelText: 'Full name', hintText: 'Your full name', prefixIcon: Icon(Icons.person_outline, size: 20)),
                     ),
                     const SizedBox(height: 14),
                     TextField(
@@ -185,6 +189,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         suffixIcon: IconButton(
                           icon: Icon(_showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
                           onPressed: () => setState(() => _showPw = !_showPw),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    // Batch 4 (video): re-enter the password — both
+                    // must match, and both have an eye button.
+                    TextField(
+                      controller: _confirm,
+                      obscureText: !_showConfirm,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm password',
+                        hintText: 'Type the same password again',
+                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(_showConfirm ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
+                          onPressed: () => setState(() => _showConfirm = !_showConfirm),
                         ),
                       ),
                     ),

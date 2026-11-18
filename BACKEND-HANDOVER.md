@@ -215,6 +215,33 @@ CREATE TABLE post_saves (
   Lifetime. The blue tick has NO buy endpoint anymore (admin-grant
   only); the market and ID transfer are demo-local until the backend
   confirms real trades/transfers.
-Batch-3 pushed 2026-11-17.
 
-Batch-3 fix2 pushed 2026-11-17.
+## Batch 4 (2026-11-18, video fixes)
+
+- **Unique account IDs:** the app now assigns a device-local unique
+  ID at registration (`PL-10001`, `PL-10002`, ... from a persisted
+  counter; the pre-registration default PL-10000 is never assigned).
+  The referral code derives from the ID, so it is unique too. Once
+  the backend exists it MUST own canonical IDs — the device counter
+  cannot guarantee uniqueness across devices. On first login the
+  server should return its own ID via `applyServerProfile(id: ...)`
+  and the app will persist it.
+- **Profile identity persists** on device now (name/handle/ID in
+  SharedPreferences). The server remains the source of truth once
+  connected (`GET /users/me` → `applyServerProfile`).
+- **Groups (new, device-local):** `POST /groups` (create: name +
+  member usernames) and `GET /groups`, `POST /groups/:id/messages`
+  are the future contract. Until then groups + messages live in
+  `pl_groups` on the device. Members are plain usernames typed in
+  by the creator.
+- **Push notifications (NOT built):** Boss asked for Firebase push.
+  The app has no FCM wiring yet — it needs a Firebase project,
+  `google-services.json` in `android/app/`, the `firebase_messaging`
+  dependency, and a backend that stores FCM tokens per user and
+  sends to topics (live started, gift received, group message).
+  Do NOT add the plugin before the Firebase project exists — the
+  build breaks without the config file.
+- **Referral:** detail sheet explains the reward; the amount comes
+  from `/config` `referral_reward_coins` (0 = not set yet). No
+  invite URL is generated client-side — the server should define
+  the invite-link format when it owns referrals.

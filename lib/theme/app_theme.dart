@@ -228,7 +228,10 @@ class FadeSlidePageTransitionsBuilder extends PageTransitionsBuilder {
   ) {
     final curved = CurvedAnimation(parent: animation, curve: AppMotion.enter, reverseCurve: AppMotion.exit);
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.4, end: 1).animate(curved),
+      // Batch 4 (video): the route faded in from 0.4, so the old
+      // screen showed through the new one (ghost text over text).
+      // The route is opaque now — only the small slide remains.
+      opacity: Tween<double>(begin: 1.0, end: 1).animate(curved),
       child: SlideTransition(
         position: Tween<Offset>(begin: const Offset(0.06, 0), end: Offset.zero).animate(curved),
         child: child,

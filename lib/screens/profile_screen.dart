@@ -45,7 +45,10 @@ class ProfileScreen extends StatelessWidget {
         return SafeArea(
           bottom: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 112),
+            // Batch 4: 112 was not enough — the floating nav +
+            // system bar are ~128px on Boss's phone, so Sign out
+            // hid behind the nav. 170 clears it with margin.
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 170),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -104,14 +107,15 @@ class ProfileScreen extends StatelessWidget {
                                       // (Video issue #23: Wealth and
                                       // Charm level chips removed.)
                                       LevelChip(level: s.userLevel, fontSize: 10.5),
-                                      // Batch 3 (video): gender + age
-                                      // show on the profile once set.
-                                      if (s.gender != null || s.age != null)
+                                      // Batch 4 (video): gender shows
+                                      // on the profile once set. Age
+                                      // is not asked anymore.
+                                      if (s.gender != null)
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                           decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(999)),
                                           child: Text(
-                                            [if (s.gender != null) s.gender!, if (s.age != null) '${s.age} yrs'].join(' • '),
+                                            s.gender!,
                                             style: ts(10.5, FontWeight.w800, AppColors.textSecondary),
                                           ),
                                         ),
@@ -181,7 +185,7 @@ class ProfileScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(s.isPremium ? 'Premium • ${s.premiumPlanName}' : tr('home.joinPremium'), style: ts(15, FontWeight.w900, Colors.white)),
-                                Text(s.isPremium ? 'Premium perks are active on your account' : 'Golden frames, badges & priority support', style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted)),
+                                Text(s.isPremium ? 'Premium perks are active on your account' : _premiumTiersLine(), style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted)),
                               ],
                             ),
                           ),
@@ -192,13 +196,10 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                // ---- VIP card (Batch 3) ----
-                FadeSlideIn(
-                  index: 2,
-                  child: _vipCard(context, s),
-                ),
-                const SizedBox(height: 14),
                 // ---- Host Center + Agency (video issue #23) ----
+                // (Batch 4, video: the second VIP card below the
+                // Join Premium banner was removed — one Premium
+                // entry is enough.)
                 // Sits in the middle of the profile, like the Join
                 // Premium banner — host tools live here now that
                 // the Wealth/Charm levels are gone.
@@ -272,9 +273,14 @@ class ProfileScreen extends StatelessWidget {
                 // ---- Referral code (video issue #33) ----
                 FadeSlideIn(
                   index: 4,
-                  child: SurfaceCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    child: Row(
+                  // Batch 4 (video): tapping the card opens the
+                  // referral detail — what it is, the reward, and
+                  // copy/share actions. The copy icon still works.
+                  child: Pressable(
+                    onTap: () => _showReferralSheet(context, s),
+                    child: SurfaceCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      child: Row(
                       children: [
                         Container(
                           width: 42,
@@ -312,6 +318,7 @@ class ProfileScreen extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
                     ),
                   ),
                 ),
@@ -414,6 +421,83 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  /// Batch 4 (video): the plan prices sit with the Premium
+  /// banner now — Boss asked what each plan gives, and the prices
+  /// were only visible after opening the plans. Built from
+  /// AppConfig.vipTiers, so the admin's prices show.
+  String _premiumTiersLine() {
+    final tiers = AppConfig.vipTiers;
+    if (tiers.isEmpty) return 'Golden frames, badges & priority support';
+    final parts = tiers.map((t) => '${t.name} ${AppConfig.money(t.priceRs)}').join(' • ');
+    return '$parts /mo — frames, badges & priority support';
+  }
+
+  /// Batch 4 (video): the referral detail sheet — what the code
+  /// is, what the reward is, and copy/share actions. Boss said
+  /// the code on its own meant nothing to him ("is ki mujhe
+  /// kuch nahi samajh").
+  void _showReferralSheet(BuildContext context, AppState s) {
+    final code = s.myReferralCode;
+    final reward = AppConfig.referralRewardCoins;
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Your referral code', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+            const SizedBox(height: 6),
+            Text(
+              'Share this code with friends. When they create an account with it, they join through your invite${reward > 0 ? ' and you earn $reward coins' : ''}.',
+              style: ts(13, FontWeight.w500, AppColors.textSecondary, height: 1.45),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(14)),
+              child: Row(
+                children: [
+                  Expanded(child: Text(code, style: ts(20, FontWeight.w900, AppColors.primaryText))),
+                  Pressable(
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: code));
+                      if (ctx.mounted) showAppSnack(ctx, 'Referral code copied.');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(10)),
+                      child: Text('Copy code', style: ts(12.5, FontWeight.w800, Colors.white)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              reward > 0 ? 'Referral reward: $reward coins per friend (set by the admin).' : 'The admin has not set a referral reward yet — the code still tracks your invites.',
+              style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            GradientButton(
+              label: 'Copy share message',
+              icon: Icons.share_rounded,
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: 'Join me on Pak Live! Use my referral code $code when you create your account.'));
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                  showAppSnack(context, 'Share message copied — paste it anywhere.');
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _stat(String value, String label) {
     return Expanded(
       child: Column(
@@ -427,50 +511,6 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _vline() => Container(width: 1, height: 28, color: AppColors.border);
-
-  /// VIP card (Batch 3): the current VIP tier comes from the
-  /// Premium plan (admin-managed tiers in AppConfig.vipTiers).
-  /// No VIP yet = the next tier + a button to the plans.
-  Widget _vipCard(BuildContext context, AppState s) {
-    final tier = s.isPremium ? AppConfig.vipTierForPlanName(s.premiumPlanName) : null;
-    return Pressable(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen())),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(13)),
-              child: const Icon(Icons.workspace_premium, size: 23, color: AppColors.premiumInk),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tr('vip.title'), style: ts(14.5, FontWeight.w900, AppColors.textPrimary)),
-                  Text(
-                    tier != null ? '${tr('vip.currentTier')} • ${tier.name}' : tr('vip.noVip'),
-                    style: ts(11.5, FontWeight.w500, AppColors.textSecondary),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(10)),
-              child: Text(tr('vip.viewPlans'), style: ts(12, FontWeight.w800, AppColors.primaryText)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _walletCard(BuildContext context, IconData icon, String value, String label, Color fg, Color bg) {
     return Pressable(
@@ -522,14 +562,14 @@ class ProfileScreen extends StatelessWidget {
 }
 
 /// Edit profile: photo (from the gallery, cropped square),
-/// display name, age, gender and bio. The username is locked
+/// display name, gender and bio. The username is locked
 /// (video issue #21) and email is not shown here at all. The photo
 /// is the user's own device picture — it applies instantly
 /// everywhere (Home, Profile, rooms) and its path persists on the
 /// device. Name/bio/age/gender also go through
 /// ApiService.updateProfile so the backend stores them once
-/// connected. (Batch 3 — video: only name + age changeable,
-/// male/female shown on the profile.)
+/// connected. (Batch 4 — video: only the name is changeable;
+/// male/female shown on the profile; age is not asked.)
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
 
@@ -541,9 +581,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _name = TextEditingController(text: AppState.instance.userName);
   late final TextEditingController _handle = TextEditingController(text: AppState.instance.userHandle);
   late final TextEditingController _bio = TextEditingController(text: AppState.instance.bio);
-  // Batch 3 (video): age + gender. Both optional — empty age and
-  // no chip selected mean "not set".
-  late final TextEditingController _age = TextEditingController(text: AppState.instance.age?.toString() ?? '');
+  // Batch 4 (video): Boss said "ye age bhi na pooche" — the age
+  // field is gone. Gender stays (he did not ask to remove it).
   String? _gender = AppState.instance.gender;
   bool _saving = false;
 
@@ -552,7 +591,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _name.dispose();
     _handle.dispose();
     _bio.dispose();
-    _age.dispose();
     super.dispose();
   }
 
@@ -606,20 +644,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       showAppSnack(context, 'Please enter a name of at least 3 characters.');
       return;
     }
-    // Batch 3 (video): age is optional; when given it must be a
-    // sane number. Empty = not set.
-    int? age;
-    final ageText = _age.text.trim();
-    if (ageText.isNotEmpty) {
-      age = int.tryParse(ageText);
-      if (age == null || age < 1 || age > 120) {
-        showAppSnack(context, 'Please enter a valid age.');
-        return;
-      }
-    }
     setState(() => _saving = true);
-    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), age: age, gender: _gender);
-    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), age: age, gender: _gender);
+    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender);
+    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender);
     if (!mounted) return;
     setState(() => _saving = false);
     if (r.isError) {
@@ -680,14 +707,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Column(
                   children: [
                     TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Display name', prefixIcon: Icon(Icons.person_outline, size: 20))),
-                    const SizedBox(height: 14),
-                    // Batch 3 (video): only name + age changeable.
-                    TextField(
-                      controller: _age,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                      decoration: const InputDecoration(labelText: 'Age', helperText: 'Optional', prefixIcon: Icon(Icons.cake_outlined, size: 20)),
-                    ),
                     const SizedBox(height: 14),
                     // Batch 3 (video): gender shown on the profile.
                     Align(

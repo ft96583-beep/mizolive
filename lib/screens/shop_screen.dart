@@ -137,12 +137,22 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(gradient: LinearGradient(colors: item.gradientColors, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
-                      child: Icon(_iconForKind(item.kind), size: 24, color: Colors.white),
-                    ),
+                    // Batch 4 (video): bubbles show a real preview
+                    // of the bubble itself, not a generic icon.
+                    if (item.kind == 'bubble')
+                      Container(
+                        width: 72,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        decoration: BoxDecoration(gradient: LinearGradient(colors: item.gradientColors, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
+                        child: Text('Hey, let’s chat!', style: ts(11, FontWeight.w800, Colors.white, height: 1.25), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      )
+                    else
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(gradient: LinearGradient(colors: item.gradientColors, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
+                        child: Icon(_iconForKind(item.kind), size: 24, color: Colors.white),
+                      ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

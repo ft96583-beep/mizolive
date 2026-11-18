@@ -193,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   // ---- Feed states ----
                   if (_loading)
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(18, 2, 18, 110),
+                      padding: const EdgeInsets.fromLTRB(18, 2, 18, 140),
                       sliver: SliverGrid(
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
                         delegate: SliverChildBuilderDelegate((_, i) => const SkeletonCard(), childCount: 4),
@@ -215,21 +215,81 @@ class _HomeScreenState extends State<HomeScreen> {
                   else if (_rooms.isEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 26, bottom: 110),
-                        child: EmptyStateView(
-                          icon: Icons.live_tv_outlined,
-                          title: 'No one is live yet',
-                          subtitle: _category == 'Following'
-                              ? 'Hosts you follow will appear here the moment they go live.'
-                              : 'When hosts start streaming, their shows will appear here. Why not be the first to go live?',
-                          actionLabel: 'Explore categories',
-                          onAction: () => widget.onGoDiscoverCategory(QuickLinks.discoverCategoryFor(_category)),
+                        padding: const EdgeInsets.only(top: 26, bottom: 140),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            EmptyStateView(
+                              icon: Icons.live_tv_outlined,
+                              title: 'No one is live yet',
+                              subtitle: _category == 'Following'
+                                  ? 'Hosts you follow will appear here the moment they go live.'
+                                  : 'When hosts start streaming, their shows will appear here. Why not be the first to go live?',
+                              actionLabel: 'Explore categories',
+                              onAction: () => widget.onGoDiscoverCategory(QuickLinks.discoverCategoryFor(_category)),
+                            ),
+                            // Batch 4 (video): the empty Home looked
+                            // dead — categories to browse and a
+                            // go-live hint fill the space below.
+                            // No fake live rooms are shown.
+                            const SizedBox(height: 22),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 18),
+                              child: SectionHeader(title: 'Browse categories'),
+                            ),
+                            const SizedBox(height: 10),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final c in AppData.categories.where((c) => c != _category))
+                                    Pressable(
+                                      onTap: () => widget.onGoDiscoverCategory(QuickLinks.discoverCategoryFor(c)),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppColors.border)),
+                                        child: Text(c, style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              child: SurfaceCard(
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(13)),
+                                      child: const Icon(Icons.videocam_rounded, size: 22, color: Colors.white),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('Want to go live?', style: ts(14, FontWeight.w900, AppColors.textPrimary)),
+                                          const SizedBox(height: 2),
+                                          Text('Tap the green camera button below to start your own show.', style: ts(12, FontWeight.w500, AppColors.textSecondary, height: 1.35)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     )
                   else
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(18, 2, 18, 110),
+                      padding: const EdgeInsets.fromLTRB(18, 2, 18, 140),
                       sliver: SliverGrid(
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.78),
                         delegate: SliverChildBuilderDelegate(

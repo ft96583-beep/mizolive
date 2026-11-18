@@ -194,17 +194,30 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+            // Batch 4 (video): "Create account" is a real button
+            // now, not a small text link.
             FadeSlideIn(
               index: 2,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 26),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 26),
+                child: Column(
                   children: [
-                    Flexible(child: Text('New to Pak Live? ', style: ts(13.5, FontWeight.w500, AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    GestureDetector(
+                    Text('New to Pak Live?', style: ts(13, FontWeight.w600, AppColors.textMuted)),
+                    const SizedBox(height: 10),
+                    Pressable(
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(onRegistered: widget.onRegistered))),
-                      child: Text(tr('auth.createAccount'), style: ts(13.5, FontWeight.w900, AppColors.primary)),
+                      child: Container(
+                        height: 50,
+                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.primary, width: 1.4)),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.person_add_alt_1_rounded, size: 19, color: AppColors.primaryText),
+                            const SizedBox(width: 8),
+                            Text(tr('auth.createAccount'), style: ts(14.5, FontWeight.w900, AppColors.primary)),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),

@@ -7,6 +7,7 @@ import '../data/app_config.dart';
 import '../data/levels.dart';
 import '../data/topup_request.dart';
 import '../data/vidlive.dart';
+import '../data/groups.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
@@ -83,10 +84,21 @@ class AppState extends ChangeNotifier {
   // Batch 3 — signed-in session (so a process kill / restart
   // lands the user back on Home, not on Login).
   static const _kSignedIn = 'pl_signed_in';
+  // Batch 4 — profile identity persistence (video: the profile
+  // reset to "New User" after a restart because name/handle/ID
+  // were never saved) + one unique ID per account (video: every
+  // account showed PL-10000) + chat groups.
+  static const _kUserName = 'pl_user_name';
+  static const _kUserHandle = 'pl_user_handle';
+  static const _kUserId = 'pl_user_id';
+  static const _kNextUserNo = 'pl_next_user_no';
+  static const _kGroups = 'pl_groups';
 
   String userName = 'New User';
   String userHandle = '@newuser';
   String userId = 'PL-10000';
+  /// Next free account number for unique IDs (Batch 4).
+  int _nextUserNumber = 10001;
   String bio = '';
   // Batch 3 — profile age + gender (video). Both optional; unset
   // means not shown. Gender is one of 'Male' / 'Female' / 'Other'.
@@ -555,6 +567,48 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // --- Batch 4 — chat groups ------------------------------------
+  /// Groups created on this device (video: "groups wala option
+  /// rakho"). They live here until the backend owns groups; the
+  /// members are usernames the user typed in, and messages are
+  /// stored on the device.
+  List<GroupChat> groups = [];
+
+  GroupChat createGroup({required String name, required List<String> members}) {
+    final g = GroupChat(
+      id: 'g-${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      members: members,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      messages: [],
+    );
+    groups = [g, ...groups];
+    _persistGroups();
+    notifyListeners();
+    return g;
+  }
+
+  /// Appends a message the user sent in a group (own messages
+  /// only, until the backend delivers other members' messages).
+  void addGroupMessage(String groupId, String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final i = groups.indexWhere((g) => g.id == groupId);
+    if (i < 0) return;
+    groups[i].messages.add(GroupMessage(
+      id: 'm-${DateTime.now().millisecondsSinceEpoch}',
+      sender: userName,
+      text: clean,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+    ));
+    _persistGroups();
+    notifyListeners();
+  }
+
+  void _persistGroups() {
+    _persist((p) => p.setString(_kGroups, jsonEncode(groups.map((g) => g.toJson()).toList())));
+  }
+
   void addDiamonds(int amount) {
     diamonds += amount;
     charmXp += amount; // receiving value grows your Charm Level
@@ -571,6 +625,12 @@ class AppState extends ChangeNotifier {
   void updateProfile(String name, String handle, {String? bio, int? age, String? gender}) {
     userName = name;
     userHandle = handle;
+    // Batch 4: the identity itself is persisted now — a restart
+    // used to drop the name/handle back to "New User" (video).
+    _persist((p) async {
+      await p.setString(_kUserName, name);
+      await p.setString(_kUserHandle, handle);
+    });
     if (bio != null) {
       this.bio = bio;
       _persist((p) => p.setString(_kBio, bio));
@@ -642,6 +702,20 @@ class AppState extends ChangeNotifier {
   /// raffle code IS the raffle count (download alone never counts).
   void completeRegistration({String? referredByCode, String? raffleCode}) {
     isNewAccount = true;
+    // Batch 4 — one unique ID per account (video: Fsusv, FAIZAN
+    // and New User all showed PL-10000, so referral/raffle/ID
+    // transfer could not tell users apart). The counter persists,
+    // so a number is never handed out twice on this device.
+    if (userId == 'PL-10000') {
+      userId = 'PL-$_nextUserNumber';
+      _nextUserNumber++;
+      final assignedId = userId;
+      final nextNo = _nextUserNumber;
+      _persist((p) async {
+        await p.setString(_kUserId, assignedId);
+        await p.setInt(_kNextUserNo, nextNo);
+      });
+    }
     if (referredByCode != null && referredByCode.trim().isNotEmpty) {
       referredBy = referredByCode.trim();
       _persist((p) => p.setString(_kReferredBy, referredBy!));
@@ -707,6 +781,12 @@ class AppState extends ChangeNotifier {
       darkMode = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
       AppColors.usePalette(darkMode ? AppPalette.dark : AppPalette.light);
       isSignedIn = prefs.getBool(_kSignedIn) ?? false;
+      // Batch 4: the saved identity (name/handle/ID) and the
+      // next free account number.
+      userName = prefs.getString(_kUserName) ?? 'New User';
+      userHandle = prefs.getString(_kUserHandle) ?? '@newuser';
+      userId = prefs.getString(_kUserId) ?? 'PL-10000';
+      _nextUserNumber = prefs.getInt(_kNextUserNo) ?? 10001;
       avatarPath = prefs.getString(_kAvatarPath);
       galleryAsked = prefs.getBool(_kGalleryAsked) ?? false;
       hasWelcomeThread = prefs.getBool(_kWelcomeCreated) ?? false;
@@ -750,6 +830,16 @@ class AppState extends ChangeNotifier {
           final decoded = jsonDecode(transfersRaw);
           if (decoded is List) {
             transferHistory = decoded.whereType<Map>().map((m) => IdTransfer.fromJson(m.cast<String, dynamic>())).toList();
+          }
+        } catch (_) {}
+      }
+      // Batch 4: chat groups.
+      final groupsRaw = prefs.getString(_kGroups);
+      if (groupsRaw != null && groupsRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(groupsRaw);
+          if (decoded is List) {
+            groups = decoded.whereType<Map>().map((m) => GroupChat.fromJson(m.cast<String, dynamic>())).whereType<GroupChat>().toList();
           }
         } catch (_) {}
       }
@@ -818,6 +908,12 @@ class AppState extends ChangeNotifier {
     if (name != null && name.isNotEmpty) userName = name;
     if (handle != null && handle.isNotEmpty) userHandle = handle;
     if (id != null && id.isNotEmpty) userId = id;
+    // Batch 4: server-applied identity persists too.
+    _persist((p) async {
+      await p.setString(_kUserName, userName);
+      await p.setString(_kUserHandle, userHandle);
+      await p.setString(_kUserId, userId);
+    });
     if (level != null) userLevel = level;
     if (age != null) this.age = age;
     if (gender != null && gender.isNotEmpty) this.gender = gender;
