@@ -1,0 +1,22 @@
+name: Unzip Batch4B
+on:
+  push:
+    paths:
+      - 'paklive22-batch4b-push.zip'
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip Batch-4B files
+        run: |
+          if [ ! -f paklive22-batch4b-push.zip ]; then echo "no zip"; exit 0; fi
+          unzip -o paklive22-batch4b-push.zip
+          git rm -q paklive22-batch4b-push.zip || rm -f paklive22-batch4b-push.zip
+          git add lib/screens/otp_screen.dart lib/screens/profile_screen.dart lib/screens/splash_screen.dart lib/screens/rankings_screen.dart lib/screens/main_shell.dart lib/screens/messages_screen.dart lib/screens/market_screen.dart lib/data/vidlive.dart lib/data/app_config.dart lib/state/app_state.dart lib/main.dart lib/screens/discover_screen.dart BACKEND-HANDOVER.md
+          git config user.name "muse-bot"
+          git config user.email "muse-bot@users.noreply.github.com"
+          git commit -m "Batch-4B: Boss corrections (OTP resend stays, referral button, chats tabs, rankings show-more, market sellers, photo recovery, post viewer)" || echo "nothing to commit"
+          git push
