@@ -270,3 +270,4 @@ CREATE TABLE post_saves (
 - **Referral detail:** the app shows the admin-set reward from
   /config `referral_reward_coins`; the invite-link format is
   still the server's to define.
+Batch-4B pushed 2026-11-18.
