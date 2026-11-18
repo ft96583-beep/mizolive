@@ -271,3 +271,5 @@ CREATE TABLE post_saves (
   /config `referral_reward_coins`; the invite-link format is
   still the server's to define.
 Batch-4B pushed 2026-11-18.
+
+- Fix 1 (2026-11-18): messages_screen.dart const Center error fixed (non-const theme color).
