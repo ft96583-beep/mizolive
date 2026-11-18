@@ -48,6 +48,10 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   Future<void> _requestGrant() async {
     if (_requesting) return;
+    if (AppState.instance.kycStatus != KycStatus.approved) {
+      showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
+      return;
+    }
     setState(() => _requesting = true);
     final r = await ApiService.requestVerificationGrant();
     if (!mounted) return;
@@ -62,6 +66,10 @@ class _VerificationScreenState extends State<VerificationScreen> {
   Future<void> _buy() async {
     final plan = _selected;
     if (plan == null || _buying) return;
+    if (AppState.instance.kycStatus != KycStatus.approved) {
+      showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
+      return;
+    }
     setState(() => _buying = true);
     final submitted = await ManualPaymentScreen.show(
       context,
@@ -232,9 +240,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         ],
                       ),
                     ),
-                  )
-                else ...[
-                  // ---- Paid plans (Batch 5) ----
+                  ),
+                // ---- Paid plans (Batch 5) ----
+                // Always visible (Fix 5): the user sees the plans and
+                // prices first; buying and requesting stay locked
+                // behind KYC — the gate is on the actions, not the list.
                   FadeSlideIn(
                     index: 2,
                     child: Column(
@@ -286,7 +296,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
                           label: _selected == null ? 'Buy blue tick' : 'Buy • ${_selected!.label} ${AppConfig.money(_selected!.priceRs)}',
                           icon: Icons.verified_rounded,
                           loading: _buying,
-                          onTap: _buying || _selected == null ? null : _buy,
+                          onTap: _buying || _selected == null
+                              ? null
+                              : () {
+                                  if (!kycOk) {
+                                    showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
+                                    return;
+                                  }
+                                  _buy();
+                                },
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -341,7 +359,6 @@ class _VerificationScreenState extends State<VerificationScreen> {
                       ),
                     ),
                   ),
-                ],
               ],
             ),
           );

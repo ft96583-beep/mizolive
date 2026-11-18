@@ -353,3 +353,13 @@ CREATE TABLE post_saves (
   same way once it owns chats). Notifications are now
   persisted on-device (SharedPreferences, newest 50) so the
   bell badge and the list survive a reload. No new endpoints.
+- **Fix 5 (2026-11-18, passes 11–15 defects):** Blue Tick plans
+  are now ALWAYS visible (Weekly/Monthly/Yearly/Lifetime with
+  admin-set prices) — the KYC gate moved from hiding the list
+  to blocking the ACTIONS: Buy and Request both refuse until
+  KYC is approved (client-side; the server must enforce the
+  same rule on POST /verification/buy and /verification/request).
+  Accepting a chat request now seeds the request's opening
+  message as the first message of the thread (device-local;
+  the server should do the same when it owns chats). No new
+  endpoints.

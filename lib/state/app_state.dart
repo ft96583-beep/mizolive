@@ -624,8 +624,14 @@ class AppState extends ChangeNotifier {
   void acceptChatRequest(String id) {
     final i = chatRequests.indexWhere((r) => r.id == id);
     if (i < 0) return;
-    chatRequests[i] = chatRequests[i].withStatus(ChatRequestStatus.accepted);
+    final req = chatRequests[i];
+    chatRequests[i] = req.withStatus(ChatRequestStatus.accepted);
     _persistChatRequests();
+    // Fix 5: carry the request's opening message into the thread —
+    // the preview text the user saw must be the first message.
+    if (!req.outgoing && req.message.trim().isNotEmpty && localMessagesFor(req.peerId).isEmpty) {
+      addLocalChatMessage(req.peerId, LocalChatMessage(text: req.message, mine: false, createdAtMs: req.createdAtMs));
+    }
     notifyListeners();
   }
 
