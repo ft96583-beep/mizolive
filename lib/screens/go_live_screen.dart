@@ -64,6 +64,14 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   int get _maxSeats => AppConfig.seatsForLevel(AppState.instance.userLevel);
 
   @override
+  void initState() {
+    super.initState();
+    // Fix 2: never start on a seat count this host's level cannot
+    // use (the default was 8 even at Level 1, whose max is 2).
+    if (_seatCount > _maxSeats) _seatCount = _maxSeats;
+  }
+
+  @override
   void dispose() {
     _title.dispose();
     super.dispose();
@@ -329,7 +337,15 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: Pressable(
-                            onTap: allowed ? () => setState(() => _seatCount = n) : null,
+                            onTap: () {
+                              if (allowed) {
+                                setState(() => _seatCount = n);
+                              } else {
+                                // Fix 2: a locked seat count now explains
+                                // itself instead of silently ignoring the tap.
+                                showAppSnack(context, 'Level ${AppState.instance.userLevel} opens up to $_maxSeats seats — reach a higher host level to unlock $n seats.');
+                              }
+                            },
                             child: AnimatedContainer(
                               duration: AppMotion.fast,
                               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
@@ -338,9 +354,18 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
                               ),
-                              child: Text(
-                                '$n',
-                                style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : (allowed ? AppColors.textSecondary : AppColors.textMuted)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '$n',
+                                    style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : (allowed ? AppColors.textSecondary : AppColors.textMuted)),
+                                  ),
+                                  if (!allowed) ...[
+                                    const SizedBox(width: 3),
+                                    Icon(Icons.lock_outline_rounded, size: 11, color: AppColors.textMuted),
+                                  ],
+                                ],
                               ),
                             ),
                           ),

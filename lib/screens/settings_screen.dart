@@ -208,8 +208,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
-            Text(label, style: ts(13.5, FontWeight.w700, AppColors.textPrimary)),
-            const Spacer(),
+            // Fix 2: the label MUST be Expanded. Before, the row was
+            // [Text, Spacer(), trailing] — a GestureDetector only
+            // reports hits on its children, so the wide empty middle
+            // (the Spacer) was dead: taps there did nothing, and only
+            // taps exactly on the label text or the arrow worked.
+            // (Profile's _menuRow already uses Expanded — that is why
+            // its rows worked and these did not.)
+            Expanded(child: Text(label, style: ts(13.5, FontWeight.w700, AppColors.textPrimary))),
             if (trailing != null)
               Text(trailing, style: ts(13, FontWeight.w600, AppColors.textMuted))
             else

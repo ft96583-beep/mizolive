@@ -5,7 +5,8 @@ import '../widgets/app_logo.dart';
 
 /// Animated brand splash: expanding emerald pulse rings behind the
 /// official Pak Live logo, a gold shimmer sweeping the wordmark,
-/// then a smooth hand-off to Login after ~1.5s.
+/// then a smooth hand-off to Login after ~2.2s (Fix 2: the 1.5s
+/// splash was over before the 900ms wordmark fade had been seen).
 ///
 /// Composition is deliberately compact: the logo is ~46dp and the
 /// ring stage never exceeds 42% of the screen width, all inside a
@@ -27,7 +28,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+    Future<void>.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) widget.onFinished();
     });
   }

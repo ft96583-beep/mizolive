@@ -12,11 +12,9 @@ import 'search_screen.dart';
 ///
 /// The first time a host goes live, an admin must approve them.
 /// States: notRequested -> pending -> approved / rejected.
-/// While pending the user sees "Aapki verification pending me
-/// hai", the admin-set ETA ("Aapki live is time tak on ho
-/// jayegi"), and "Tab tak aap following/followers barhao" with
-/// actions to grow while waiting. Once approved, Go Live opens
-/// the room directly.
+/// While pending the user sees "Your verification is pending",
+/// the admin-set ETA, and actions to grow their audience while
+/// waiting. Once approved, Go Live opens the room directly.
 ///
 /// Pops `true` when the host may proceed to go live, `false`/
 /// null otherwise. In demo mode (no backend) there is no admin
@@ -120,12 +118,12 @@ class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
                             child: Icon(Icons.hourglass_top_rounded, size: 34, color: AppColors.goldText),
                           ),
                           const SizedBox(height: 14),
-                          Text('Aapki verification pending me hai', style: ts(18, FontWeight.w900, AppColors.textPrimary), textAlign: TextAlign.center),
+                          Text(tr('live.approvalPending'), style: ts(18, FontWeight.w900, AppColors.textPrimary), textAlign: TextAlign.center),
                           const SizedBox(height: 8),
                           Text(
                             s.liveApprovalEtaText != null
-                                ? 'Aapki live is time tak on ho jayegi:\n${s.liveApprovalEtaText}'
-                                : 'Admin aapki request review kar raha hai. Approval ka time (ETA) admin set karega — backend connect hone par yahan dikhega.',
+                                ? '${tr('live.approvalEta')}\n${s.liveApprovalEtaText}'
+                                : tr('live.approvalReviewing'),
                             style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
                             textAlign: TextAlign.center,
                           ),

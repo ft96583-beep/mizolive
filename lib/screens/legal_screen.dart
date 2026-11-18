@@ -78,10 +78,10 @@ const _terms = <(String, String)>[
 
 const _faq = <(String, String)>[
   ('What is Pak Live?', 'Pak Live is Pakistan\'s live-streaming stage: watch live shows, join audio rooms, chat with hosts, send gifts and go live yourself — video or voice-only.'),
-  ('How do I sign in?', 'Use your username, mobile number or email — any one of them — together with your password. You can also sign in with a one-time code sent to your phone or email.'),
+  ('How do I sign in?', 'Use your username or email together with your password. You can also sign in with Google.'),
   ('How do I go live without a camera?', 'Open Go Live and choose Audio — it is already selected by default. An audio room needs no camera at all: your voice, your title, your audience.'),
-  ('Why does recharge say "not available yet"?', 'Payments switch on only when the payment service is fully connected, so real money is never taken by mistake. Until then the app honestly shows the service as unavailable instead of pretending a payment happened.'),
+  ('How do I recharge coins?', 'Pick a coin pack, choose a payment method, pay with the account shown, then submit your transaction ID. Your coins are added only after the admin confirms your payment — never before.'),
   ('How do coins and diamonds work?', 'You buy coins to send gifts in live rooms. Hosts receive diamonds for the gifts they get, and diamonds can be paid out through the wallet when payouts are active.'),
   ('What is Premium?', 'Premium is a paid membership with a badge, priority entry and extra privileges. It activates only after your payment is confirmed by the provider — never before.'),
-  ('I forgot my password. What now?', 'Use the one-time code sign-in with your phone or email, then set a new password from your account settings once you are in.'),
+  ('I forgot my password. What now?', 'There is no password reset inside the app yet — it comes with the backend. If you signed up with Google, sign in with Google instead.'),
 ];
