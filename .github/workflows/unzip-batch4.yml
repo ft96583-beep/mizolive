@@ -1,0 +1,22 @@
+name: Unzip Batch4
+on:
+  push:
+    paths:
+      - 'paklive22-batch4-push.zip'
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip Batch-4 files
+        run: |
+          if [ ! -f paklive22-batch4-push.zip ]; then echo "no zip"; exit 0; fi
+          unzip -o paklive22-batch4-push.zip
+          git rm -q paklive22-batch4-push.zip || rm -f paklive22-batch4-push.zip
+          git add lib/state/app_state.dart lib/data/groups.dart lib/screens/profile_screen.dart lib/screens/register_screen.dart lib/screens/login_screen.dart lib/theme/app_theme.dart lib/screens/splash_screen.dart lib/screens/home_screen.dart lib/screens/discover_screen.dart lib/screens/messages_screen.dart lib/screens/group_chat_screen.dart lib/screens/shop_screen.dart lib/screens/rewards_screen.dart lib/screens/otp_screen.dart BACKEND-HANDOVER.md
+          git config user.name "muse-bot"
+          git config user.email "muse-bot@users.noreply.github.com"
+          git commit -m "Batch-4: video fixes (profile persistence, unique IDs, groups, confirm password, age removed, ghost transition, referral detail)" || echo "nothing to commit"
+          git push
