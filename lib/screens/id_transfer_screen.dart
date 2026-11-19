@@ -158,7 +158,7 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
                         TextField(
                           controller: _recipient,
                           textCapitalization: TextCapitalization.none,
-                          decoration: const InputDecoration(labelText: 'Recipient ID or username', hintText: '@username or PL-10000', prefixIcon: Icon(Icons.person_outline, size: 20)),
+                          decoration: const InputDecoration(labelText: 'Recipient ID or username', hintText: '@username or ML-10000', prefixIcon: Icon(Icons.person_outline, size: 20)),
                         ),
                         const SizedBox(height: 12),
                         TextField(

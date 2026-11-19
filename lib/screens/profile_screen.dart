@@ -337,7 +337,7 @@ class ProfileScreen extends StatelessWidget {
                         const Divider(height: 1),
                         _menuRow(context, Icons.card_giftcard, tr('profile.rewards'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RewardsScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Pak Live.')),
+                        _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Mizo Live.')),
                         const Divider(height: 1),
                         _menuRow(context, Icons.leaderboard_outlined, tr('profile.rankings'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
                         const Divider(height: 1),
@@ -491,7 +491,7 @@ class ProfileScreen extends StatelessWidget {
               label: 'Copy share message',
               icon: Icons.share_rounded,
               onTap: () async {
-                await Clipboard.setData(ClipboardData(text: 'Join me on Pak Live! Use my referral code $code when you create your account.'));
+                await Clipboard.setData(ClipboardData(text: 'Join me on Mizo Live! Use my referral code $code when you create your account.'));
                 if (ctx.mounted) {
                   Navigator.of(ctx).pop();
                   showAppSnack(context, 'Share message copied — paste it anywhere.');

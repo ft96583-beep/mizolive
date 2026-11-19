@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/catalog.dart';
-import 'package:paklive/screens/audio_room_screen.dart';
-import 'package:paklive/screens/chat_screen.dart';
-import 'package:paklive/screens/host_profile_screen.dart';
-import 'package:paklive/screens/live_room_screen.dart';
-import 'package:paklive/screens/login_screen.dart';
-import 'package:paklive/screens/main_shell.dart';
-import 'package:paklive/screens/onboarding_screen.dart';
-import 'package:paklive/screens/otp_screen.dart';
-import 'package:paklive/screens/rewards_screen.dart';
-import 'package:paklive/screens/search_screen.dart';
-import 'package:paklive/screens/premium_screen.dart';
-import 'package:paklive/screens/wallet_screen.dart';
-import 'package:paklive/state/app_state.dart';
-import 'package:paklive/theme/app_theme.dart';
+import 'package:mizolive/data/catalog.dart';
+import 'package:mizolive/screens/audio_room_screen.dart';
+import 'package:mizolive/screens/chat_screen.dart';
+import 'package:mizolive/screens/host_profile_screen.dart';
+import 'package:mizolive/screens/live_room_screen.dart';
+import 'package:mizolive/screens/login_screen.dart';
+import 'package:mizolive/screens/main_shell.dart';
+import 'package:mizolive/screens/onboarding_screen.dart';
+import 'package:mizolive/screens/otp_screen.dart';
+import 'package:mizolive/screens/rewards_screen.dart';
+import 'package:mizolive/screens/search_screen.dart';
+import 'package:mizolive/screens/premium_screen.dart';
+import 'package:mizolive/screens/wallet_screen.dart';
+import 'package:mizolive/state/app_state.dart';
+import 'package:mizolive/theme/app_theme.dart';
 
 /// Layout safety net: every main screen is pumped at three real
 /// phone sizes and must produce ZERO rendering exceptions (a

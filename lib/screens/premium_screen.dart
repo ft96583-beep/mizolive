@@ -146,7 +146,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(s.isPremium ? '${s.premiumPlanName} Premium' : 'Not a Premium member yet', style: ts(17.5, FontWeight.w900, Colors.white)),
-                                  Text(s.isPremium ? 'Your premium perks are active' : 'Unlock the premium Pak Live experience', style: ts(12, FontWeight.w500, AppColors.onMediaMuted)),
+                                  Text(s.isPremium ? 'Your premium perks are active' : 'Unlock the premium Mizo Live experience', style: ts(12, FontWeight.w500, AppColors.onMediaMuted)),
                                 ],
                               ),
                             ),

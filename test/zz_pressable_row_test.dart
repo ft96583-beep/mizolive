@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/app_config.dart';
-import 'package:paklive/widgets/common.dart';
+import 'package:mizolive/data/app_config.dart';
+import 'package:mizolive/widgets/common.dart';
 
 // Regression test for Fix 6A (passes 16-20 defect 1): tapping a
 // conversation row's body did nothing — only the avatar opened the

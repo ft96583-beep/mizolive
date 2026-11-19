@@ -68,7 +68,7 @@ class CheckoutResult {
 class PaymentService {
   PaymentService._();
 
-  static const MethodChannel _channel = MethodChannel('paklive/payment');
+  static const MethodChannel _channel = MethodChannel('mizolive/payment');
 
   /// Opens the gateway payment page outside the app.
   /// Returns false when the platform could not open it.

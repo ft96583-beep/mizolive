@@ -58,7 +58,7 @@ class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
 
   Future<void> _shareProfile() async {
     final s = AppState.instance;
-    await Clipboard.setData(ClipboardData(text: 'https://paklive.app/u/${s.userId}'));
+    await Clipboard.setData(ClipboardData(text: 'https://mizolive.app/u/${s.userId}'));
     if (mounted) showAppSnack(context, 'Profile link copied — share it to grow your followers.');
   }
 

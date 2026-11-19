@@ -1,4 +1,4 @@
-package com.paklive.paklive
+package com.mizolive.app
 
 import android.content.Intent
 import android.net.Uri
@@ -6,16 +6,16 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/// Pak Live host activity.
+/// Mizo Live host activity.
 ///
-/// Exposes one platform channel, `paklive/payment`, used by the
+/// Exposes one platform channel, `mizolive/payment`, used by the
 /// payment flow to hand the user over to the gateway's payment
 /// page (JazzCash / EasyPaisa) in their browser or wallet app.
 /// The app itself never collects card/wallet credentials.
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "paklive/payment")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mizolive/payment")
             .setMethodCallHandler { call, result ->
                 if (call.method == "openUrl") {
                     val url = call.argument<String>("url")

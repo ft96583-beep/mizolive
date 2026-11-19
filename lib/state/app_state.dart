@@ -97,7 +97,7 @@ class AppState extends ChangeNotifier {
   // Batch 4 — profile identity persistence (video: the profile
   // reset to "New User" after a restart because name/handle/ID
   // were never saved) + one unique ID per account (video: every
-  // account showed PL-10000) + chat groups.
+  // account showed ML-10000) + chat groups.
   static const _kUserName = 'pl_user_name';
   static const _kUserHandle = 'pl_user_handle';
   static const _kUserId = 'pl_user_id';
@@ -106,7 +106,7 @@ class AppState extends ChangeNotifier {
 
   String userName = 'New User';
   String userHandle = '@newuser';
-  String userId = 'PL-10000';
+  String userId = 'ML-10000';
   /// Next free account number for unique IDs (Batch 4).
   int _nextUserNumber = 10001;
   String bio = '';
@@ -172,7 +172,7 @@ class AppState extends ChangeNotifier {
   /// This account's own referral code (shown on Profile with a
   /// copy button). Derived from the user ID — stable, no server
   /// needed.
-  String get myReferralCode => 'PL${userId.replaceAll(RegExp(r'[^0-9]'), '')}';
+  String get myReferralCode => 'ML${userId.replaceAll(RegExp(r'[^0-9]'), '')}';
 
 
   // --- Manual top-up requests (Batch 3) ---
@@ -445,7 +445,7 @@ class AppState extends ChangeNotifier {
   // --- One-time device prompts & the welcome conversation ---
   bool galleryAsked = false;
 
-  /// True once the pinned "Pak Live Team" welcome conversation has
+  /// True once the pinned "Mizo Live Team" welcome conversation has
   /// been created for this account (registration creates it; the
   /// flag persists so it survives restarts).
   bool hasWelcomeThread = false;
@@ -857,7 +857,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// Applies the theme mode: swaps the active palette and notifies
-  /// (PakLiveApp rebuilds MaterialApp). The SYSTEM owns the choice
+  /// (MizoLiveApp rebuilds MaterialApp). The SYSTEM owns the choice
   /// (Batch 3 — Boss: system wala), so nothing is persisted here.
   void setDarkMode(bool value) {
     if (darkMode == value) return;
@@ -878,17 +878,17 @@ class AppState extends ChangeNotifier {
   void completeRegistration({String? referredByCode}) {
     isNewAccount = true;
     // Batch 4 — one unique ID per account (video: Fsusv, FAIZAN
-    // and New User all showed PL-10000, so referral/ID
+    // and New User all showed ML-10000, so referral/ID
     // transfer could not tell users apart). The counter persists,
     // so a number is never handed out twice on this device.
     // Fix 3: EVERY registration takes a fresh number. The old
-    // guard (`if userId == 'PL-10000'`) only fired once per
+    // guard (`if userId == 'ML-10000'`) only fired once per
     // device — the 5-pass user test (2026-11-18) proved it: three
-    // accounts registered on one device ALL got PL-10001.
+    // accounts registered on one device ALL got ML-10001.
     // completeRegistration runs only from the register flow (after
     // OTP), never on login or app start, so existing users keep
     // their ID — only a brand-new registration draws a new one.
-    userId = 'PL-$_nextUserNumber';
+    userId = 'ML-$_nextUserNumber';
     _nextUserNumber++;
     final assignedId = userId;
     final nextNo = _nextUserNumber;
@@ -906,7 +906,7 @@ class AppState extends ChangeNotifier {
     }
     createWelcomeThread();
     NotificationService.instance.add(
-      title: 'Welcome to Pak Live!',
+      title: 'Welcome to Mizo Live!',
       body: 'Your account is ready. Tap the round green button to go live, or explore shows on Home.',
       icon: Icons.waving_hand_outlined,
       color: AppColors.primary,
@@ -957,7 +957,7 @@ class AppState extends ChangeNotifier {
       // next free account number.
       userName = prefs.getString(_kUserName) ?? 'New User';
       userHandle = prefs.getString(_kUserHandle) ?? '@newuser';
-      userId = prefs.getString(_kUserId) ?? 'PL-10000';
+      userId = prefs.getString(_kUserId) ?? 'ML-10000';
       _nextUserNumber = prefs.getInt(_kNextUserNo) ?? 10001;
       avatarPath = prefs.getString(_kAvatarPath);
       pendingAvatarPath = prefs.getString(_kPendingAvatar);

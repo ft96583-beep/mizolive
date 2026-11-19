@@ -101,7 +101,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     }
     final age = _ageYears!;
     if (age < 15) {
-      setState(() => _error = 'You are under 15 — Pak Live needs you to be 15 or older to join.');
+      setState(() => _error = 'You are under 15 — Mizo Live needs you to be 15 or older to join.');
       return;
     }
     if (_gender == null) {
@@ -134,7 +134,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Almost done — a photo, your birthday and your gender. Your photo is optional; the rest helps keep Pak Live 15+.',
+              'Almost done — a photo, your birthday and your gender. Your photo is optional; the rest helps keep Mizo Live 15+.',
               style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
             ),
             const SizedBox(height: 20),

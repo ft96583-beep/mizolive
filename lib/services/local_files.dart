@@ -15,7 +15,7 @@ class LocalFiles {
 
   static Future<Directory> _docsDir() async {
     final dir = await getApplicationDocumentsDirectory();
-    final sub = Directory('${dir.path}/paklive');
+    final sub = Directory('${dir.path}/mizolive');
     if (!await sub.exists()) await sub.create(recursive: true);
     return sub;
   }

@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/app_config.dart';
-import 'package:paklive/screens/kyc_screen.dart';
-import 'package:paklive/screens/language_screen.dart';
-import 'package:paklive/screens/live_approval_screen.dart';
-import 'package:paklive/screens/posts_feed_screen.dart';
-import 'package:paklive/screens/verification_screen.dart';
-import 'package:paklive/screens/wallet_screen.dart';
-import 'package:paklive/services/localization.dart';
-import 'package:paklive/services/post_service.dart';
-import 'package:paklive/state/app_state.dart';
-import 'package:paklive/widgets/app_logo.dart';
+import 'package:mizolive/data/app_config.dart';
+import 'package:mizolive/screens/kyc_screen.dart';
+import 'package:mizolive/screens/language_screen.dart';
+import 'package:mizolive/screens/live_approval_screen.dart';
+import 'package:mizolive/screens/posts_feed_screen.dart';
+import 'package:mizolive/screens/verification_screen.dart';
+import 'package:mizolive/screens/wallet_screen.dart';
+import 'package:mizolive/services/localization.dart';
+import 'package:mizolive/services/post_service.dart';
+import 'package:mizolive/state/app_state.dart';
+import 'package:mizolive/widgets/app_logo.dart';
 
 /// Batch 2 smoke tests (no backend connected — demo mode):
 ///  1. Remote logo — bundled asset by default, admin URL + fallback.

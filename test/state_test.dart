@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/levels.dart';
-import 'package:paklive/state/app_state.dart';
+import 'package:mizolive/data/levels.dart';
+import 'package:mizolive/state/app_state.dart';
 
 /// Resets the singleton to a fixed TEST FIXTURE before each test.
 /// (The app itself ships with zero balances and no follows — these

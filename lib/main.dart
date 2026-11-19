@@ -15,7 +15,7 @@ import 'screens/onboarding_screen.dart';
 import 'screens/profile_setup_screen.dart';
 import 'screens/main_shell.dart';
 
-/// Pak Live — app entry.
+/// Mizo Live — app entry.
 /// Flow: Splash → Login → (Register, via the link on Login) →
 /// quick setup for new accounts → Home. Signing out returns to
 /// Login. All data flows through services/api_service.dart; the
@@ -39,7 +39,7 @@ Future<void> main() async {
   if (config.isSuccess && config.data != null) {
     AppConfig.applyFromJson(config.data!);
   }
-  runApp(const PakLiveApp());
+  runApp(const MizoLiveApp());
 }
 
 /// Recovers a profile photo that was picked when Android
@@ -70,16 +70,16 @@ Future<void> _recoverAvatar() async {
   }
 }
 
-class PakLiveApp extends StatefulWidget {
-  const PakLiveApp({super.key});
+class MizoLiveApp extends StatefulWidget {
+  const MizoLiveApp({super.key});
 
   @override
-  State<PakLiveApp> createState() => _PakLiveAppState();
+  State<MizoLiveApp> createState() => _MizoLiveAppState();
 }
 
 enum _Stage { splash, auth, profileSetup, onboarding, home }
 
-class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
+class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
 
   @override
@@ -107,7 +107,7 @@ class _PakLiveAppState extends State<PakLiveApp> with WidgetsBindingObserver {
       animation: AppState.instance,
       builder: (context, _) {
         return MaterialApp(
-          title: 'Pak Live',
+          title: 'Mizo Live',
           debugShowCheckedModeBanner: false,
           // Batch 2, system 6 — language applies immediately:
           // AppState notifies on setLanguage, this AnimatedBuilder

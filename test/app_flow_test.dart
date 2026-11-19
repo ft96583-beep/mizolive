@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/catalog.dart';
-import 'package:paklive/main.dart';
-import 'package:paklive/screens/chat_screen.dart';
-import 'package:paklive/screens/discover_screen.dart';
-import 'package:paklive/screens/go_live_screen.dart';
-import 'package:paklive/screens/host_profile_screen.dart';
-import 'package:paklive/screens/live_room_screen.dart';
-import 'package:paklive/screens/otp_screen.dart';
-import 'package:paklive/screens/register_screen.dart';
-import 'package:paklive/screens/rewards_screen.dart';
-import 'package:paklive/screens/premium_screen.dart';
-import 'package:paklive/screens/wallet_screen.dart';
-import 'package:paklive/state/app_state.dart';
-import 'package:paklive/widgets/room_card.dart';
+import 'package:mizolive/data/catalog.dart';
+import 'package:mizolive/main.dart';
+import 'package:mizolive/screens/chat_screen.dart';
+import 'package:mizolive/screens/discover_screen.dart';
+import 'package:mizolive/screens/go_live_screen.dart';
+import 'package:mizolive/screens/host_profile_screen.dart';
+import 'package:mizolive/screens/live_room_screen.dart';
+import 'package:mizolive/screens/otp_screen.dart';
+import 'package:mizolive/screens/register_screen.dart';
+import 'package:mizolive/screens/rewards_screen.dart';
+import 'package:mizolive/screens/premium_screen.dart';
+import 'package:mizolive/screens/wallet_screen.dart';
+import 'package:mizolive/state/app_state.dart';
+import 'package:mizolive/widgets/room_card.dart';
 
 /// User-journey widget tests for the redesigned app.
 ///
@@ -83,7 +83,7 @@ void main() {
   });
 
   Future<void> boot(WidgetTester tester) async {
-    await tester.pumpWidget(const PakLiveApp());
+    await tester.pumpWidget(const MizoLiveApp());
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -122,7 +122,7 @@ void main() {
 
   testWidgets('boot: splash shows the brand, then login appears', (tester) async {
     await boot(tester);
-    expect(find.text('Pak Live'), findsOneWidget);
+    expect(find.text('Mizo Live'), findsOneWidget);
     expect(find.text('Watch • Go Live • Connect'), findsOneWidget);
     await passSplash(tester);
     expect(find.text('Welcome back'), findsOneWidget);
@@ -133,7 +133,7 @@ void main() {
     await loginToHome(tester);
     expect(find.text('No one is live yet'), findsOneWidget);
     expect(find.byType(LiveRoomCard), findsNothing);
-    expect(find.text('Pak Live Premium Club'), findsOneWidget);
+    expect(find.text('Mizo Live Premium Club'), findsOneWidget);
   });
 
   testWidgets('incomplete OTP code does not verify; 4th digit auto-verifies', (tester) async {

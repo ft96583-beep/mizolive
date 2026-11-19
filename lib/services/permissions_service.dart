@@ -70,7 +70,7 @@ class PermissionsService {
               Text('Add your photo', textAlign: TextAlign.center, style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
               const SizedBox(height: 7),
               Text(
-                'Allow access to your photos so you can set a profile picture from your gallery. You can keep using Pak Live either way.',
+                'Allow access to your photos so you can set a profile picture from your gallery. You can keep using Mizo Live either way.',
                 textAlign: TextAlign.center,
                 style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
               ),

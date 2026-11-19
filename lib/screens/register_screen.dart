@@ -139,7 +139,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 children: [
                   Text('Create your account', style: ts(24, FontWeight.w900, AppColors.textPrimary)),
                   const SizedBox(height: 7),
-                  Text('Join Pak Live in under a minute — watch, chat and go live. We will send a verification code to your email to confirm it is really you.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)),
+                  Text('Join Mizo Live in under a minute — watch, chat and go live. We will send a verification code to your email to confirm it is really you.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)),
                 ],
               ),
             ),

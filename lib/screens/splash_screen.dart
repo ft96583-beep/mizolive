@@ -4,7 +4,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 
 /// Animated brand splash: expanding emerald pulse rings behind the
-/// official Pak Live logo, a gold shimmer sweeping the wordmark,
+/// official Mizo Live logo, a gold shimmer sweeping the wordmark,
 /// then a smooth hand-off to Login after ~2.2s (Fix 2: the 1.5s
 /// splash was over before the 900ms wordmark fade had been seen).
 ///
@@ -113,7 +113,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                           child: child,
                         );
                       },
-                      child: Text('Pak Live', style: ts(22, FontWeight.w900, AppColors.textPrimary, spacing: 0.4)),
+                      child: Text('Mizo Live', style: ts(22, FontWeight.w900, AppColors.textPrimary, spacing: 0.4)),
                     ),
                   ),
                   const SizedBox(height: 6),

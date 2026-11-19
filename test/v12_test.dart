@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/data/catalog.dart';
-import 'package:paklive/main.dart';
-import 'package:paklive/screens/audio_room_screen.dart';
-import 'package:paklive/screens/live_room_screen.dart';
-import 'package:paklive/screens/otp_screen.dart';
-import 'package:paklive/screens/register_screen.dart';
-import 'package:paklive/screens/system_chat_screen.dart';
-import 'package:paklive/state/app_state.dart';
-import 'package:paklive/state/room_controller.dart';
-import 'package:paklive/theme/app_theme.dart';
-import 'package:paklive/widgets/seat_widgets.dart';
+import 'package:mizolive/data/catalog.dart';
+import 'package:mizolive/main.dart';
+import 'package:mizolive/screens/audio_room_screen.dart';
+import 'package:mizolive/screens/live_room_screen.dart';
+import 'package:mizolive/screens/otp_screen.dart';
+import 'package:mizolive/screens/register_screen.dart';
+import 'package:mizolive/screens/system_chat_screen.dart';
+import 'package:mizolive/state/app_state.dart';
+import 'package:mizolive/state/room_controller.dart';
+import 'package:mizolive/theme/app_theme.dart';
+import 'package:mizolive/widgets/seat_widgets.dart';
 
 /// v1.2 upgrade coverage:
 ///  • the word "VIP" is gone from user-visible text (login + home),
 ///  • the splash fits a small 360×640 screen without overflow,
-///  • registration ends with a pinned Pak Live Team welcome
+///  • registration ends with a pinned Mizo Live Team welcome
 ///    conversation in Chats (read-only instructions view),
 ///  • the Settings dark-mode toggle flips MaterialApp.themeMode
 ///    and the active palette,
@@ -59,7 +59,7 @@ void main() {
   });
 
   Future<void> boot(WidgetTester tester) async {
-    await tester.pumpWidget(const PakLiveApp());
+    await tester.pumpWidget(const MizoLiveApp());
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -96,7 +96,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
     expect(find.text('Assalam-o-Alaikum'), findsOneWidget);
-    expect(find.text('Pak Live Premium Club'), findsOneWidget);
+    expect(find.text('Mizo Live Premium Club'), findsOneWidget);
     expect(find.textContaining('VIP'), findsNothing);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
@@ -109,9 +109,9 @@ void main() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
-    await tester.pumpWidget(const PakLiveApp());
+    await tester.pumpWidget(const MizoLiveApp());
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Pak Live'), findsOneWidget);
+    expect(find.text('Mizo Live'), findsOneWidget);
     expect(find.text('Watch • Go Live • Connect'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(milliseconds: 1600));
@@ -177,10 +177,10 @@ void main() {
     await tester.tap(find.text('Chats'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Pak Live Team'), findsOneWidget);
-    expect(find.text('Welcome to Pak Live! Here is how everything works.'), findsOneWidget);
+    expect(find.text('Mizo Live Team'), findsOneWidget);
+    expect(find.text('Welcome to Mizo Live! Here is how everything works.'), findsOneWidget);
 
-    await tester.tap(find.text('Pak Live Team'));
+    await tester.tap(find.text('Mizo Live Team'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SystemChatScreen), findsOneWidget);

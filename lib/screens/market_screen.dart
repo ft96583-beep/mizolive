@@ -67,7 +67,7 @@ class _MarketScreenState extends State<MarketScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Trade at your own risk — Pak Live does not hold payments. Check the seller, confirm the payment method first, and never pay outside the agreed method. Report suspicious listings.',
+                            'Trade at your own risk — Mizo Live does not hold payments. Check the seller, confirm the payment method first, and never pay outside the agreed method. Report suspicious listings.',
                             style: ts(12, FontWeight.w700, AppColors.goldText, height: 1.45),
                           ),
                         ),

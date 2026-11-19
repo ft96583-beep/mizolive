@@ -1,4 +1,4 @@
-# Pak Live — Flutter Frontend (v2, 2026-11-14)
+# Mizo Live — Flutter Frontend (v2, 2026-11-14)
 
 Premium live-streaming app frontend built with **Flutter** (Dart), using **zero
 third-party packages** — every animation and visual effect is hand-rolled with
@@ -109,8 +109,8 @@ hand — the same artifacts Gradle itself would produce:
 | | |
 |---|---|
 | File | `Pak-Live.apk` — 34.4 MB |
-| Package | `com.paklive.paklive` |
-| Label | `Pak Live` |
+| Package | `com.mizolive.app` |
+| Label | `Mizo Live` |
 | Version | versionName `1.0.0`, versionCode `1` |
 | ABIs | `arm64-v8a` + `armeabi-v7a` (universal) |
 | Min / Target SDK | 24 (Android 7) / 35 |
@@ -124,7 +124,7 @@ sandbox has neither. First install on a phone is the remaining check.
 - `lib/services/api_service.dart` — every call already returns the API
   contract shape `{ok: true, data: ...}` with the real endpoint written as a
   TODO comment next to it.
-- **One config point:** `ApiConfig.baseUrl` (`https://api.paklive.app/v1`,
+- **One config point:** `ApiConfig.baseUrl` (`https://api.mizolive.app/v1`,
   HTTPS) — change it there and the whole app follows.
 - **Auth token:** `AuthTokenStore` is an abstraction with an in-memory
   implementation for this phase; swap in secure storage

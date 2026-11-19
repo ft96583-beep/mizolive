@@ -204,7 +204,7 @@ class ShopItem {
       };
 
   /// Gradient colours for the item's art (hex strings parsed the
-  /// same way as gift colours; fallback = the Pak Live green).
+  /// same way as gift colours; fallback = the Mizo Live green).
   List<Color> get gradientColors {
     final cols = colors.map(AppConfig._colorFromHex).whereType<Color>().toList();
     if (cols.isEmpty) return const [Color(0xFF0B7A5C), Color(0xFF0FA47A)];

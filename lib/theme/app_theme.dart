@@ -1,7 +1,7 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
-/// Pak Live design tokens — professional light AND dark themes.
+/// Mizo Live design tokens — professional light AND dark themes.
 ///
 /// Foundation: soft surfaces with real depth (layered soft shadows,
 /// hairline borders). Colour language: deep emerald-teal is the

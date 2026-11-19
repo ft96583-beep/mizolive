@@ -186,7 +186,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: EmptyStateView(
           icon: Icons.person_search_rounded,
           title: 'Hosts will appear here',
-          subtitle: 'As hosts join Pak Live, you will be able to discover and follow them right from this step.',
+          subtitle: 'As hosts join Mizo Live, you will be able to discover and follow them right from this step.',
           iconSize: 54,
         ),
       ),

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
-/// Pak Live ke kanooni pages — Privacy Policy, Terms & Conditions
+/// Mizo Live ke kanooni pages — Privacy Policy, Terms & Conditions
 /// aur FAQ. Har page asal content ke saath app ke andar hi khulta
 /// hai; koi bahari link nahi.
 enum LegalKind { privacy, terms, faq }
@@ -63,21 +63,21 @@ const _privacy = <(String, String)>[
   ('How we use it', 'Your information is used only to run your account, show your content to the people you share it with, process payments you request, prevent abuse and improve the app. We do not sell your personal information.'),
   ('Payments', 'Payments are processed by licensed payment providers (for example JazzCash and EasyPaisa). We never see or store your card numbers, bank credentials or payment PINs.'),
   ('Your choices', 'You can edit your profile, change notification and privacy settings, or sign out at any time from Settings. To ask for your account data or its deletion, contact support from inside the app.'),
-  ('Children', 'Pak Live is not for children under 13. Accounts found to belong to under-13 users are removed.'),
+  ('Children', 'Mizo Live is not for children under 13. Accounts found to belong to under-13 users are removed.'),
   ('Changes', 'If this policy changes in an important way, we will tell you inside the app before the change takes effect.'),
 ];
 
 const _terms = <(String, String)>[
   ('Your account', 'You are responsible for your account, your password and everything done through your account. Give true information when you register and keep your password secret. One person may not run accounts on behalf of someone else without their permission.'),
-  ('Live content rules', 'You may not stream or share illegal, hateful, harassing, sexually explicit or violent content, and you may not use Pak Live for fraud, spam or gambling. Accounts that break these rules can be limited or removed without notice.'),
-  ('Coins, gifts and Premium', 'Coins and gifts are digital items inside Pak Live with no value outside the app. Purchases confirmed by the payment provider are final except where the law requires a refund. Premium benefits last for the plan period shown at purchase.'),
-  ('Service availability', 'We work hard to keep Pak Live running, but the service is provided "as is" and may be interrupted, changed or discontinued. Streams and recordings are not guaranteed to be stored.'),
-  ('Liability', 'To the maximum extent allowed by law, Pak Live, its operators and its developers are not responsible for any loss — including loss of data, money, earnings or business — arising from the use of, or the inability to use, this app, or from the actions of other users. Whatever happens — a data leak or any other damage — the developer is not liable for it.'),
-  ('Ending your use', 'You may stop using Pak Live at any time. We may suspend accounts that violate these terms. The rules that by their nature should survive (payments due, liability) stay in force after an account ends.'),
+  ('Live content rules', 'You may not stream or share illegal, hateful, harassing, sexually explicit or violent content, and you may not use Mizo Live for fraud, spam or gambling. Accounts that break these rules can be limited or removed without notice.'),
+  ('Coins, gifts and Premium', 'Coins and gifts are digital items inside Mizo Live with no value outside the app. Purchases confirmed by the payment provider are final except where the law requires a refund. Premium benefits last for the plan period shown at purchase.'),
+  ('Service availability', 'We work hard to keep Mizo Live running, but the service is provided "as is" and may be interrupted, changed or discontinued. Streams and recordings are not guaranteed to be stored.'),
+  ('Liability', 'To the maximum extent allowed by law, Mizo Live, its operators and its developers are not responsible for any loss — including loss of data, money, earnings or business — arising from the use of, or the inability to use, this app, or from the actions of other users. Whatever happens — a data leak or any other damage — the developer is not liable for it.'),
+  ('Ending your use', 'You may stop using Mizo Live at any time. We may suspend accounts that violate these terms. The rules that by their nature should survive (payments due, liability) stay in force after an account ends.'),
 ];
 
 const _faq = <(String, String)>[
-  ('What is Pak Live?', 'Pak Live is Pakistan\'s live-streaming stage: watch live shows, join audio rooms, chat with hosts, send gifts and go live yourself — video or voice-only.'),
+  ('What is Mizo Live?', 'Mizo Live is Pakistan\'s live-streaming stage: watch live shows, join audio rooms, chat with hosts, send gifts and go live yourself — video or voice-only.'),
   ('How do I sign in?', 'Use your username or email together with your password. You can also sign in with Google.'),
   ('How do I go live without a camera?', 'Open Go Live and choose Audio — it is already selected by default. An audio room needs no camera at all: your voice, your title, your audience.'),
   ('How do I recharge coins?', 'Pick a coin pack, choose a payment method, pay with the account shown, then submit your transaction ID. Your coins are added only after the admin confirms your payment — never before.'),

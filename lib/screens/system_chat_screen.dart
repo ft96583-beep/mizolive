@@ -3,7 +3,7 @@ import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../widgets/common.dart';
 
-/// The pinned Pak Live Team conversation: the welcome message and
+/// The pinned Mizo Live Team conversation: the welcome message and
 /// the how-to-use instructions every new account receives. It is
 /// an official one-way channel — read-only by design.
 class SystemChatScreen extends StatelessWidget {
@@ -81,7 +81,7 @@ class SystemChatScreen extends StatelessWidget {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Official Pak Live channel — announcements only, replies are off.',
+                      'Official Mizo Live channel — announcements only, replies are off.',
                       style: ts(11.5, FontWeight.w600, AppColors.textMuted),
                       maxLines: 2,
                       textAlign: TextAlign.center,

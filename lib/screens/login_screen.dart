@@ -74,7 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
     HapticFeedback.mediumImpact();
     NotificationService.instance.add(
       title: 'Signed in',
-      body: 'Welcome back to Pak Live.',
+      body: 'Welcome back to Mizo Live.',
       icon: Icons.login_rounded,
       color: AppColors.primary,
     );
@@ -111,7 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: const AppLogo(width: 46, height: 46, borderRadius: 15),
                             ),
                             const SizedBox(width: 12),
-                            Text('Pak Live', style: ts(22, FontWeight.w900, Colors.white)),
+                            Text('Mizo Live', style: ts(22, FontWeight.w900, Colors.white)),
                           ],
                         ),
                         const SizedBox(height: 22),
@@ -202,7 +202,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 26),
                 child: Column(
                   children: [
-                    Text('New to Pak Live?', style: ts(13, FontWeight.w600, AppColors.textMuted)),
+                    Text('New to Mizo Live?', style: ts(13, FontWeight.w600, AppColors.textMuted)),
                     const SizedBox(height: 10),
                     Pressable(
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(onRegistered: widget.onRegistered))),

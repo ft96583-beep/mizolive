@@ -1,4 +1,4 @@
-/// Level math for Pak Live's two level tracks:
+/// Level math for Mizo Live's two level tracks:
 ///  • Wealth Level — grows as a user recharges and sends gifts.
 ///  • Charm Level  — grows as a host receives gifts and diamonds.
 ///

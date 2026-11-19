@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paklive/main.dart';
-import 'package:paklive/state/app_state.dart';
+import 'package:mizolive/main.dart';
+import 'package:mizolive/state/app_state.dart';
 
 Future<void> _loadFonts() async {
   const base = '/home/hatch/workspace/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
@@ -93,7 +93,7 @@ class Tour {
   Future<void> boot() async {
     tester.view.physicalSize = const Size(810, 1800);
     tester.view.devicePixelRatio = 2.0;
-    await tester.pumpWidget(const PakLiveApp());
+    await tester.pumpWidget(const MizoLiveApp());
     await tester.pump();
     await shot();
   }
@@ -101,7 +101,7 @@ class Tour {
   Future<void> loginFast() async {
     await hold(1900); // splash
     await type(find.byType(TextField).at(0), 'rohan_live', after: 200);
-    await type(find.byType(TextField).at(1), 'paklive123', after: 200);
+    await type(find.byType(TextField).at(1), 'mizolive123', after: 200);
     await tap(find.text('Login'), after: 900);
     await tap(find.text('Music'), after: 200);
     await tap(find.text('Continue'), after: 500);
@@ -122,11 +122,11 @@ void main() {
     // Login screen: password tab default
     await t.hold(400);
     await t.type(find.byType(TextField).at(0), 'rohan_live', after: 400);
-    await t.type(find.byType(TextField).at(1), 'paklive123', after: 400);
+    await t.type(find.byType(TextField).at(1), 'mizolive123', after: 400);
     // Password-only login now (video issue #1) — the OTP tab is
     // gone, so the tour logs in straight away.
     await t.type(find.byType(TextField).at(0), 'rohan_live', after: 200);
-    await t.type(find.byType(TextField).at(1), 'paklive123', after: 300);
+    await t.type(find.byType(TextField).at(1), 'mizolive123', after: 300);
     await t.tap(find.text('Login'), after: 1100);
     // Onboarding
     await t.tap(find.text('Music'), after: 300);

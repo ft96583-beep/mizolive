@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Data layer for the Pak Live frontend.
+/// Data layer for the Mizo Live frontend.
 ///
 /// Content collections (hosts, live rooms, chats, notifications,
 /// transactions) start EMPTY — they are populated from the backend
@@ -257,17 +257,17 @@ class ChatThread {
       );
 }
 
-/// The official Pak Live Team identity — sender of the pinned
+/// The official Mizo Live Team identity — sender of the pinned
 /// welcome conversation every new account receives.
 const Host teamHost = Host(
-  id: 'paklive-team',
-  name: 'Pak Live Team',
-  username: '@paklive',
+  id: 'mizolive-team',
+  name: 'Mizo Live Team',
+  username: '@mizolive',
   level: 50,
   followers: 0,
   seed: 4,
   country: 'PK',
-  tagline: 'Official Pak Live announcements',
+  tagline: 'Official Mizo Live announcements',
   verified: true,
 );
 
@@ -275,7 +275,7 @@ const Host teamHost = Host(
 /// an account's welcome thread has been created.
 const ChatThread welcomeThread = ChatThread(
   peer: teamHost,
-  lastMessage: 'Welcome to Pak Live! Here is how everything works.',
+  lastMessage: 'Welcome to Mizo Live! Here is how everything works.',
   when: 'Welcome',
   online: true,
 );
@@ -283,12 +283,12 @@ const ChatThread welcomeThread = ChatThread(
 /// The welcome conversation itself: a greeting plus plain-language
 /// instructions for the main things a new user can do. Read-only.
 const List<String> welcomeMessages = [
-  'Assalam-o-Alaikum, and welcome to Pak Live! We are happy to have you here. This message explains, in a few short steps, how everything in the app works.',
+  'Assalam-o-Alaikum, and welcome to Mizo Live! We are happy to have you here. This message explains, in a few short steps, how everything in the app works.',
   'WATCHING: On the Home tab you will find shows that are live right now. Tap any show to join it, chat with everyone, tap the heart to show love, and send gifts to support your favourite hosts. The Discover tab helps you find new hosts and categories.',
   'GOING LIVE: Tap the round green button in the middle of the bottom bar. Audio is selected by default, so you can start a voice-only room without any camera. Choose Video when you want to appear on camera — the app will ask for camera and microphone permission first.',
   'YOUR WALLET: Coins are used to send gifts. Recharge works with JazzCash and EasyPaisa, and coins are added only after your payment is confirmed — the app will always tell you honestly when a service is not connected yet. Hosts earn diamonds from gifts, which can be cashed out from the Wallet tab.',
   'PREMIUM CLUB: Premium members get golden frames, a profile badge, priority entry and priority support. You can see the plans any time from the Premium Club card on Home or your Profile.',
-  'YOUR PROFILE: Make Pak Live yours — open Profile, tap Edit, add your photo from your gallery, your name and a short bio. Stay kind, follow the community rules, and enjoy the shows!',
+  'YOUR PROFILE: Make Mizo Live yours — open Profile, tap Edit, add your photo from your gallery, your name and a short bio. Stay kind, follow the community rules, and enjoy the shows!',
 ];
 
 class AppData {

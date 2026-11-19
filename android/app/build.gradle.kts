@@ -22,7 +22,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.paklive.paklive"
+    namespace = "com.mizolive.app"
     // This build machine has Android SDK 35 installed; the app has no
     // native plugins, so compiling against 35 (and no NDK) is safe.
     compileSdk = 36
@@ -34,7 +34,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.paklive.paklive"
+        applicationId = "com.mizolive.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

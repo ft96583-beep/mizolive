@@ -1,9 +1,9 @@
-# Pak Live — Frontend Handover for Backend Developer
+# Mizo Live — Frontend Handover for Backend Developer
 Build: 2026-11-14 (VIP redesign). Flutter app, zero third-party packages.
 
 ## Connect the backend — ONE place
 `lib/services/api_service.dart` → `ApiConfig.baseUrl` mein backend ka address
-(masalan 'https://api.paklive.app/v1'). Optional `ApiConfig.apiKey` (X-Api-Key header).
+(masalan 'https://api.mizolive.app/v1'). Optional `ApiConfig.apiKey` (X-Api-Key header).
 Is ke ilawa app mein koi tabdeeli nahi — tamam screens isi ek layer se baat karti hain.
 
 ## Wire format
@@ -47,7 +47,7 @@ a payment or a payout.
 ## GET /config — new keys
 ```json
 {
-  "logo_url": "https://cdn.paklive.app/logo.png",
+  "logo_url": "https://cdn.mizolive.app/logo.png",
   "supported_locales": ["en","ur","hi","ar","bn","zh","es","fr","de","tr","id","pt","ru","fa"],
   "default_locale": "en",
   "verification_plans": [
@@ -115,11 +115,11 @@ Post JSON:
 ```json
 {
   "id": "p_01J...",
-  "user_id": "PL-10000",
+  "user_id": "ML-10000",
   "author_name": "Ayesha Khan",
   "author_handle": "@ayesha",
   "type": "photo",
-  "media_url": "https://cdn.paklive.app/uploads/users/PL-10000/posts/p_01J....jpg",
+  "media_url": "https://cdn.mizolive.app/uploads/users/ML-10000/posts/p_01J....jpg",
   "caption": "Evening vibes!",
   "likes_count": 128, "comments_count": 12, "shares_count": 9,
   "liked": false, "saved": false, "following_author": false,
@@ -219,8 +219,8 @@ CREATE TABLE post_saves (
 ## Batch 4 (2026-11-18, video fixes)
 
 - **Unique account IDs:** the app now assigns a device-local unique
-  ID at registration (`PL-10001`, `PL-10002`, ... from a persisted
-  counter; the pre-registration default PL-10000 is never assigned).
+  ID at registration (`ML-10001`, `ML-10002`, ... from a persisted
+  counter; the pre-registration default ML-10000 is never assigned).
   The referral code derives from the ID, so it is unique too. Once
   the backend exists it MUST own canonical IDs — the device counter
   cannot guarantee uniqueness across devices. On first login the
@@ -274,7 +274,7 @@ CREATE TABLE post_saves (
   link Boss will give is a REFERRAL link (code auto-appended,
   count on successful account creation); until then a demo URL.
   The RAFFLE system is deleted: no `raffle_code` payload, no
-  `raffle_landing_url`, no `paklive.app/r/*` deep link.
+  `raffle_landing_url`, no `mizolive.app/r/*` deep link.
 
 
 ---
@@ -284,7 +284,7 @@ CREATE TABLE post_saves (
 - **Raffle — REMOVED ENTIRELY (Boss's correction 2026-11-18
   ~18:23 PKT: referral was NOT to be removed — raffle was).**
   No raffle field, screen, menu row, `raffle_code` payload,
-  `raffleLandingUrl`, or `paklive.app/r/*` deep link anywhere.
+  `raffleLandingUrl`, or `mizolive.app/r/*` deep link anywhere.
   The REFERRAL system is restored exactly as it was before
   Batch 5 (register sends `referral_code`; profile card + sheet
   + admin-set reward from /config `referral_reward_coins`).

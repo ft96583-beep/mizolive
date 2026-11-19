@@ -3,7 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../data/app_config.dart';
 
-/// The Pak Live app logo, everywhere (Batch 2, system 1).
+/// The Mizo Live app logo, everywhere (Batch 2, system 1).
 ///
 /// The logo comes from the admin panel: [AppConfig.logoUrl]
 /// (GET /config -> `logo_url`). When the admin changes the logo,

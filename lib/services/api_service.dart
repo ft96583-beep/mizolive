@@ -19,7 +19,7 @@ import '../state/app_state.dart';
 class ApiConfig {
   ApiConfig._();
 
-  /// Backend base URL, e.g. 'https://api.paklive.app/v1'.
+  /// Backend base URL, e.g. 'https://api.mizolive.app/v1'.
   /// EMPTY = backend abhi connect nahi hua. Is surat mein:
   ///  • content endpoints khali data dete hain (screens honest
   ///    empty states dikhati hain),
@@ -141,7 +141,7 @@ class ApiService {
     Map<String, String> files,
   ) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
-    final boundary = '----paklive${DateTime.now().microsecondsSinceEpoch}';
+    final boundary = '----mizolive${DateTime.now().microsecondsSinceEpoch}';
     final client = HttpClient()..connectionTimeout = ApiConfig.timeout;
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');

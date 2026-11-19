@@ -29,7 +29,7 @@ class PostComment {
 
   factory PostComment.fromJson(Map<String, dynamic> j) => PostComment(
         id: '${j['id'] ?? ''}',
-        author: '${j['author'] ?? j['author_name'] ?? 'Pak Live user'}',
+        author: '${j['author'] ?? j['author_name'] ?? 'Mizo Live user'}',
         text: '${j['text'] ?? ''}',
         createdAt: _parseTime(j['createdAt'] ?? j['created_at']),
       );
@@ -129,7 +129,7 @@ class LocalPost {
     return LocalPost(
       id: '${j['id'] ?? ''}',
       authorId: '${j['authorId'] ?? j['user_id'] ?? 'me'}',
-      authorName: '${j['authorName'] ?? j['author_name'] ?? 'Pak Live user'}',
+      authorName: '${j['authorName'] ?? j['author_name'] ?? 'Mizo Live user'}',
       authorHandle: '${j['authorHandle'] ?? j['author_handle'] ?? '@user'}',
       path: '${j['path'] ?? j['media_url'] ?? ''}',
       isVideo: j['isVideo'] == true || type == 'video',
@@ -240,7 +240,7 @@ class PostService extends ChangeNotifier {
         authorHandle: '@bilal',
         path: '',
         isVideo: true,
-        caption: 'My first week on Pak Live — thank you for 500 followers!',
+        caption: 'My first week on Mizo Live — thank you for 500 followers!',
         createdAt: now.subtract(const Duration(hours: 7)),
         isSeed: true,
         likesCount: 342,
@@ -391,7 +391,7 @@ class PostService extends ChangeNotifier {
     }
     notifyListeners();
     await _persist();
-    return 'https://paklive.app/p/${post.id}';
+    return 'https://mizolive.app/p/${post.id}';
   }
 
   /// Follow / unfollow the post's author. Uses the same follow

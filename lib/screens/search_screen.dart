@@ -136,7 +136,7 @@ class _SearchScreenState extends State<SearchScreen> {
             const SizedBox(height: 30),
             const EmptyStateView(
               icon: Icons.search_rounded,
-              title: 'Search Pak Live',
+              title: 'Search Mizo Live',
               subtitle: 'Find hosts by name and live shows by title. Results appear as soon as content is live.',
               iconSize: 54,
             ),
