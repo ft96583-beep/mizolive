@@ -63,5 +63,5 @@ jobs:
         run: flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
         with:
-          name: paklive22-app-release
+          name: mizolive-app-release
           path: build/app/outputs/flutter-apk/*.apk
