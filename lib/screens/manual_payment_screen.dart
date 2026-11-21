@@ -228,7 +228,27 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                         child: Icon(Icons.account_balance_wallet_outlined, size: 22, color: AppColors.primary),
                       ),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(methods[i].name, style: ts(14.5, FontWeight.w800, AppColors.textPrimary))),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(methods[i].name, style: ts(14.5, FontWeight.w800, AppColors.textPrimary)),
+                            if (methods[i].accountNumber.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                methods[i].accountHolder.isNotEmpty ? '${methods[i].accountNumber} • ${methods[i].accountHolder}' : methods[i].accountNumber,
+                                style: ts(11.5, FontWeight.w600, AppColors.textSecondary),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            if (methods[i].limitsLine.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(methods[i].limitsLine, style: ts(11, FontWeight.w700, AppColors.textMuted)),
+                            ],
+                          ],
+                        ),
+                      ),
                       Icon(Icons.arrow_forward_ios_rounded, size: 15, color: AppColors.textMuted),
                     ],
                   ),
@@ -274,6 +294,16 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                             Text(m.accountLabel, style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
                             const SizedBox(height: 2),
                             Text(m.accountNumber.isEmpty ? '—' : m.accountNumber, style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                            // Batch 6 (V4-F1): account holder name
+                            // + min/max limits, right under the number.
+                            if (m.accountHolder.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text('Account holder: ${m.accountHolder}', style: ts(12, FontWeight.w700, AppColors.textPrimary)),
+                            ],
+                            if (m.limitsLine.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(m.limitsLine, style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
+                            ],
                           ],
                         ),
                       ),
@@ -303,6 +333,47 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        // Batch 6 (V4-F2): the selected amount, echoed below —
+        // send EXACTLY this amount or the payment is not accepted.
+        FadeSlideIn(
+          index: 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 19, color: AppColors.goldText),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Send exactly ${AppConfig.money(widget.amountRs)} — a different amount will not be accepted.',
+                    style: ts(12.5, FontWeight.w700, AppColors.textPrimary, height: 1.4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Batch 6 (V4-F3): How to pay, step by step.
+        FadeSlideIn(
+          index: 1,
+          child: SurfaceCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('How to pay', style: ts(14, FontWeight.w900, AppColors.textPrimary)),
+                const SizedBox(height: 8),
+                _howToStep('1', 'Open your ${m.name} app and send exactly ${AppConfig.money(widget.amountRs)} to the account above.'),
+                _howToStep('2', 'Copy the Transaction ID from your payment receipt — it is the reference number your app shows after you pay.'),
+                _howToStep('3', 'Come back here, tap "I have paid", and paste the Transaction ID (a screenshot is optional).'),
+                _howToStep('4', 'The admin checks your payment, usually within 1–4 hours.'),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         FadeSlideIn(
           index: 1,
           child: Text(
@@ -331,6 +402,26 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _howToStep(String n, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
+            child: Text(n, style: ts(11.5, FontWeight.w900, AppColors.primaryText)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45))),
+        ],
+      ),
     );
   }
 
@@ -371,6 +462,11 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                     hintText: 'e.g. 20261117123456789',
                     prefixIcon: const Icon(Icons.receipt_long_outlined, size: 20),
                   ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  'Your Transaction ID is the reference number shown on your payment receipt after you pay — paste it here.',
+                  style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4),
                 ),
                 const SizedBox(height: 14),
                 Pressable(
@@ -437,6 +533,8 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                 Text(tr('pay.requestSent'), textAlign: TextAlign.center, style: ts(18, FontWeight.w900, AppColors.textPrimary)),
                 const SizedBox(height: 7),
                 Text(tr('pay.requestSentText'), textAlign: TextAlign.center, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                const SizedBox(height: 6),
+                Text('The admin usually checks payments within 1–4 hours — your request history shows the status.', textAlign: TextAlign.center, style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.45)),
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

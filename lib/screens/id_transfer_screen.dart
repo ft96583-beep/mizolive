@@ -15,7 +15,10 @@ import '../widgets/common.dart';
 /// the history; demo transfers are local until the backend
 /// confirms real ones.
 class IdTransferScreen extends StatefulWidget {
-  const IdTransferScreen({super.key});
+  /// Shown in the AppBar. Batch 6: coin sellers open the same
+  /// flow as "Coin transfer".
+  final String title;
+  const IdTransferScreen({super.key, this.title = 'ID Transfer'});
 
   @override
   State<IdTransferScreen> createState() => _IdTransferScreenState();
@@ -85,12 +88,40 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
-        title: Text('ID Transfer', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+        title: Text(widget.title, style: ts(18, FontWeight.w900, AppColors.textPrimary)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
       ),
       body: AnimatedBuilder(
         animation: s,
         builder: (context, _) {
+          // ---- Batch 6 (V1-F12): ID Transfer is only for
+          // agency holders / official sellers — everyone else
+          // gets an honest explanation, not the form.
+          if (!s.canUseIdTransfer) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 24, 18, 28),
+              child: SurfaceCard(
+                child: Column(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(16)),
+                      child: Icon(Icons.swap_horiz_rounded, size: 26, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 13),
+                    Text('ID transfer is for agencies & sellers', style: ts(15.5, FontWeight.w900, AppColors.textPrimary), textAlign: TextAlign.center),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Only agency holders and official coin sellers can transfer coins by ID. If you run an agency or sell coins, ask the admin to enable it for your account.',
+                      style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
           // ---- Admin switched it OFF ----
           if (!AppConfig.idTransferEnabled) {
             return SingleChildScrollView(

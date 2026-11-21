@@ -6,6 +6,7 @@ import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../data/app_config.dart';
 import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
 import '../widgets/gift_animation.dart';
@@ -13,6 +14,7 @@ import '../widgets/hearts.dart';
 import '../widgets/local_camera.dart';
 import '../widgets/payment_flow.dart';
 import '../widgets/seat_widgets.dart';
+import '../widgets/share_sheet.dart';
 import '../state/room_controller.dart';
 import 'wallet_screen.dart';
 
@@ -68,6 +70,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   int _pkRight = 0;
   ChatMsg? _pinnedMsg;
   int _filterIndex = 0;
+  // Batch 6 (V1-F5/F6/F7): host camera flip + mic mute + PK
+  // challenge + Fans Club.
+  final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
+  bool _micMuted = false;
+  String? _pkOpponentName;
   GiftItem? _animGift;
   String? _animSender;
   GiftItem? _comboGift;
@@ -108,6 +115,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _input.dispose();
     _scroll.dispose();
     _heartsBurst.dispose();
+    _useFront.dispose();
     super.dispose();
   }
 
@@ -419,7 +427,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: _like,
               child: _iAmHost
-                  ? LocalCameraView(fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
+                  ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
                   : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
             ),
           ),
@@ -447,7 +455,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Column(
               children: [
                 _topBar(state),
-                if (widget.room.isPk) _pkBar(),
+                if (widget.room.isPk || _pkOpponentName != null) _pkBar(),
+                if (!_iAmHost) _fansClubPill(),
+                if (_micMuted) _mutedPill(),
                 if (_iAmHost && _guests.pendingRequests.isNotEmpty)
                   SeatRequestBanner(
                     request: _guests.pendingRequests.first,
@@ -466,6 +476,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           // Multi-guest side rail (video issue #13): seats live on
           // the right edge now, with the live like count.
           _guestRail(),
+          // Batch 6 (V1-F5): host controls on the LEFT edge —
+          // camera flip + mic mute.
+          if (_iAmHost) _hostControlRail(),
           if (_animGift != null)
             Positioned.fill(
               child: GiftAnimationOverlay(
@@ -476,6 +489,177 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Fans Club pill (Batch 6, V1-F7 — TikTok-style): guests join
+  /// the host's Fans Club for 10 coins.
+  Widget _fansClubPill() {
+    final state = AppState.instance;
+    final joined = state.isFansClubMember(_host.id);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Pressable(
+          onTap: () {
+            if (joined) {
+              showAppSnack(context, 'You are a Fans Club member of ${_host.name}.');
+              return;
+            }
+            final ok = state.joinFansClub(_host.id);
+            if (!mounted) return;
+            if (ok) {
+              NotificationService.instance.add(
+                title: 'Fans Club joined',
+                body: 'You joined ${_host.name}\'s Fans Club for 10 coins.',
+                icon: Icons.emoji_events_outlined,
+                color: AppColors.goldText,
+              );
+              setState(() {});
+              showAppSnack(context, 'Welcome to ${_host.name}\'s Fans Club!');
+            } else {
+              showAppSnack(context, 'Not enough coins — recharge first to join the Fans Club (10 coins).');
+            }
+          },
+          child: GlassPill(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(joined ? Icons.verified_rounded : Icons.emoji_events_outlined, size: 15, color: AppColors.goldSoft),
+                const SizedBox(width: 6),
+                Text(joined ? 'Fans Club member' : 'Join Fans Club • 10 coins', style: ts(12, FontWeight.w800, Colors.white)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "Mic muted" indicator (Batch 6, V1-F5). Demo: the preview
+  /// is local-only, so this mutes the host's mic indicator — the
+  /// real mute rides with the Agora stream once connected.
+  Widget _mutedPill() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: GlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.mic_off_rounded, size: 14, color: AppColors.coral),
+              const SizedBox(width: 6),
+              Text('Mic muted', style: ts(11.5, FontWeight.w800, Colors.white)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Host control rail (Batch 6, V1-F5): camera flip + mic mute.
+  Widget _hostControlRail() {
+    return Positioned(
+      left: 12,
+      top: 132,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _roundBtn(Icons.flip_camera_ios_rounded, () {
+            _useFront.value = !_useFront.value;
+            showAppSnack(context, _useFront.value ? 'Front camera' : 'Back camera');
+          }),
+          const SizedBox(height: 10),
+          _roundBtn(_micMuted ? Icons.mic_off_rounded : Icons.mic_rounded, () => setState(() => _micMuted = !_micMuted)),
+        ],
+      ),
+    );
+  }
+
+  /// Edit the pinned welcome message (Batch 6, V1-F6).
+  void _editPinnedMessage() {
+    final msg = _pinnedMsg;
+    if (msg == null) return;
+    final controller = TextEditingController(text: msg.text);
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('Edit pinned message', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          minLines: 1,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Pinned welcome message…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isEmpty) return;
+              final updated = ChatMsg(user: msg.user, text: text, seed: msg.seed, level: msg.level);
+              setState(() {
+                final idx = _chat.indexWhere((m) => identical(m, msg));
+                if (idx >= 0) _chat[idx] = updated;
+                _pinnedMsg = updated;
+              });
+              Navigator.of(dctx).pop();
+            },
+            child: Text('Save', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Send a PK challenge (Batch 6, V1-F5): pick another host to
+  /// battle. Demo: the opponents are the demo hosts (seed authors
+  /// + the welcome team) — real PK challenges go through the
+  /// server once live streaming is connected.
+  void _showPkSheet() {
+    final opponents = <Host>[
+      const Host(id: 'seed-ayesha', name: 'Ayesha Khan', username: '@ayesha', level: 12, followers: 1200, seed: 3, country: 'PK', tagline: '', verified: false),
+      const Host(id: 'seed-bilal', name: 'Bilal Ahmed', username: '@bilal', level: 9, followers: 640, seed: 7, country: 'PK', tagline: '', verified: false),
+      const Host(id: 'seed-sara', name: 'Sara Malik', username: '@sara', level: 15, followers: 2100, seed: 5, country: 'PK', tagline: '', verified: true),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              Text('Send a PK challenge', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+              const SizedBox(height: 4),
+              Text('Demo hosts — real PK challenges go through the server once live streaming is connected.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+              const SizedBox(height: 12),
+              for (final h in opponents)
+                _sheetRow(Icons.person_outline_rounded, h.name, () {
+                  Navigator.of(sctx).pop();
+                  setState(() {
+                    _pkOpponentName = h.name;
+                    _pkLeft = 0;
+                    _pkRight = 0;
+                  });
+                  showAppSnack(context, 'PK challenge sent to ${h.name} (DEMO).');
+                }),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -628,7 +812,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 child: Center(child: Text('VS', style: ts(11, FontWeight.w900, AppColors.premiumInk))),
               ),
               const SizedBox(width: 8),
-              _pkScore('Opponent', _pkRight, AppColors.rose, alignRight: true),
+              _pkScore(_pkOpponentName ?? 'Opponent', _pkRight, AppColors.rose, alignRight: true),
             ],
           ),
           const SizedBox(height: 8),
@@ -733,6 +917,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 ),
               ),
               const SizedBox(width: 4),
+              if (_iAmHost)
+                Pressable(
+                  onTap: _editPinnedMessage,
+                  child: const Icon(Icons.edit_outlined, size: 14, color: Colors.white),
+                ),
+              if (_iAmHost) const SizedBox(width: 4),
               Pressable(
                 onTap: () => setState(() => _pinnedMsg = null),
                 child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
@@ -938,9 +1128,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 Navigator.of(sctx).pop();
                 _showFansSheet();
               }),
+              if (_iAmHost)
+                _sheetRow(Icons.sports_kabaddi_rounded, _pkOpponentName != null ? 'End PK challenge' : 'Send PK challenge', () {
+                  Navigator.of(sctx).pop();
+                  if (_pkOpponentName != null) {
+                    setState(() => _pkOpponentName = null);
+                  } else {
+                    _showPkSheet();
+                  }
+                }),
               _sheetRow(Icons.share_outlined, 'Share this live', () {
                 Navigator.of(sctx).pop();
-                showAppSnack(context, 'Share link will be available when the service is connected.');
+                ShareSheet.show(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
               }),
               if (!_iAmHost)
                 _sheetRow(Icons.flag_outlined, 'Report', () {

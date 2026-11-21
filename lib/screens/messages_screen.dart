@@ -288,40 +288,46 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
             ),
           ),
-          // Batch 4B (Boss): filter tabs on top — All / Unread /
-          // Groups / Friends — with Create group beside them.
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+          // Batch 6 (V1-F8 / V2-F6): the "New Group" button is
+          // REMOVED from the tabs row, and the 4 tabs are FIXED in
+          // place (a Row, not a scrollable list — they must not be
+          // movable). Group creation lives inside the Groups view
+          // (the Groups empty state + the button below).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+            child: Row(
               children: [
-                _tabChip('All', _filter == 0, () => setState(() => _filter = 0)),
+                Expanded(child: _tabChip('All', _filter == 0, () => setState(() => _filter = 0))),
                 const SizedBox(width: 8),
-                _tabChip('Unread', _filter == 1, () => setState(() => _filter = 1)),
+                Expanded(child: _tabChip('Unread', _filter == 1, () => setState(() => _filter = 1))),
                 const SizedBox(width: 8),
-                _tabChip('Groups', _filter == 2, () => setState(() => _filter = 2)),
+                Expanded(child: _tabChip('Groups', _filter == 2, () => setState(() => _filter = 2))),
                 const SizedBox(width: 8),
-                _tabChip('Friends', _filter == 3, () => setState(() => _filter = 3)),
-                const SizedBox(width: 8),
-                Pressable(
-                  onTap: _showCreateGroupSheet,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                    decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(999)),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.group_add_rounded, size: 16, color: Colors.white),
-                        const SizedBox(width: 5),
-                        Text('New group', style: ts(12.5, FontWeight.w800, Colors.white)),
-                      ],
-                    ),
-                  ),
-                ),
+                Expanded(child: _tabChip('Friends', _filter == 3, () => setState(() => _filter = 3))),
               ],
             ),
           ),
+          // Group creation lives HERE — inside Groups, not on the
+          // tabs row (Batch 6).
+          if (_filter == 2)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+              child: Pressable(
+                onTap: _showCreateGroupSheet,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.group_add_rounded, size: 18, color: AppColors.primaryText),
+                      const SizedBox(width: 7),
+                      Text('Create group', style: ts(13, FontWeight.w800, AppColors.primaryText)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // Batch 5: incoming message requests — Accept / Reject
           // before any chat starts (Boss: a stranger's message is
           // a request; until accepted they can send only one).

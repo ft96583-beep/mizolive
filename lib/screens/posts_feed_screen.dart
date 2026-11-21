@@ -10,7 +10,12 @@ import '../services/localization.dart';
 import '../services/post_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/comments_sheet.dart';
 import '../widgets/common.dart';
+import '../widgets/post_video_thumb.dart';
+import '../widgets/share_sheet.dart';
+import 'camera_screen.dart';
+import 'new_reel_screen.dart';
 
 /// Posts feed (Batch 2, system 4).
 ///
@@ -133,6 +138,55 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
                     Expanded(child: _composerOption(sctx, Icons.videocam_outlined, 'Record video', () => _pickPost(source: ImageSource.camera, isVideo: true))),
                   ],
                 ),
+                // Batch 6 (V3-F5/F6): the in-app camera + the New
+                // Reel flow (describe → hashtags → audience → Post).
+                const SizedBox(height: 9),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _composerOption(sctx, Icons.movie_creation_outlined, 'New Reel', () {
+                        Navigator.of(sctx).pop();
+                        NewReelScreen.open(context);
+                      }),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: _composerOption(sctx, Icons.camera_alt_outlined, 'Camera', () async {
+                        Navigator.of(sctx).pop();
+                        final m = await CameraScreen.open(context);
+                        if (m == null || !mounted) return;
+                        await NewReelScreen.openForMedia(context, m.path, m.isVideo);
+                      }),
+                    ),
+                  ],
+                ),
+                FutureBuilder<bool>(
+                  future: NewReelScreen.hasDraft(),
+                  builder: (context, snap) {
+                    if (snap.data != true) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 9),
+                      child: Pressable(
+                        onTap: () {
+                          Navigator.of(sctx).pop();
+                          NewReelScreen.open(context, resumeDraft: true);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+                          child: Row(
+                            children: [
+                              Icon(Icons.drafts_outlined, size: 18, color: AppColors.primaryText),
+                              const SizedBox(width: 9),
+                              Expanded(child: Text('Resume saved draft', style: ts(12.5, FontWeight.w800, AppColors.primaryText))),
+                              Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppColors.primaryText),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
@@ -159,19 +213,16 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
   }
 
   void _openComments(LocalPost post) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sctx) => _CommentsSheet(postId: post.id),
-    );
+    CommentsSheet.show(context, post.id);
   }
 
+  /// Batch 6 (V2-I2 / V3-I1): the share button opens the share
+  /// sheet — it no longer auto-copies the link or grows the count
+  /// per tap. The count moves only when a real share goes out.
   Future<void> _sharePost(LocalPost post) async {
-    final link = await PostService.instance.recordShare(post.id);
+    final link = PostService.instance.linkFor(post.id);
     if (link == null || !mounted) return;
-    await Clipboard.setData(ClipboardData(text: link));
-    if (mounted) showAppSnack(context, 'Post link copied.');
+    await ShareSheet.show(context, title: 'Share this post', link: link, postId: post.id);
   }
 
   void _confirmDelete(LocalPost post) {
@@ -324,6 +375,21 @@ class _PostCard extends StatelessWidget {
                                 child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.goldText, spacing: 0.6)),
                               ),
                             ],
+                            if (post.isPrivate) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(6)),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.lock_outline_rounded, size: 9, color: AppColors.textMuted),
+                                    const SizedBox(width: 2),
+                                    Text('Private', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         Text('${post.authorHandle} • $timeAgo', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
@@ -450,14 +516,9 @@ class _PostMedia extends StatelessWidget {
     }
     if (post.isVideo) {
       if (playing) return _PostVideoPlayer(post: post);
-      return Pressable(
-        onTap: onTogglePlay,
-        child: Container(
-          height: 220,
-          color: AppColors.bgDeep,
-          child: const Center(child: Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white)),
-        ),
-      );
+      // Batch 6 (V3-I2): the thumbnail shows the video's own
+      // first frame — not a black box with a play icon.
+      return PostVideoThumb(post: post, onTogglePlay: onTogglePlay);
     }
     final Widget image = post.isRemoteMedia
         ? Image.network(post.path, height: 260, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(height: 260, color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted)))
@@ -546,127 +607,6 @@ class _PostVideoPlayerState extends State<_PostVideoPlayer> {
             VideoPlayer(controller),
             if (!controller.value.isPlaying) const Center(child: Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white)),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CommentsSheet extends StatefulWidget {
-  final String postId;
-  const _CommentsSheet({required this.postId});
-
-  @override
-  State<_CommentsSheet> createState() => _CommentsSheetState();
-}
-
-class _CommentsSheetState extends State<_CommentsSheet> {
-  final _commentInput = TextEditingController();
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _commentInput.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final text = _commentInput.text.trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    final ok = await PostService.instance.addComment(widget.postId, text);
-    if (!mounted) return;
-    setState(() => _sending = false);
-    if (ok) {
-      _commentInput.clear();
-    } else {
-      showAppSnack(context, 'Could not post the comment. Please try again.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Container(
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.75),
-        child: SafeArea(
-          top: false,
-          child: AnimatedBuilder(
-            animation: PostService.instance,
-            builder: (context, _) {
-              final post = PostService.instance.postById(widget.postId);
-              final comments = post?.comments ?? const <PostComment>[];
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-                  const SizedBox(height: 12),
-                  Text(tr('common.comments'), style: ts(17, FontWeight.w900, AppColors.textPrimary)),
-                  const SizedBox(height: 10),
-                  Flexible(
-                    child: comments.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 22),
-                            child: Text('No comments yet — be the first to say something.', style: ts(13, FontWeight.w500, AppColors.textMuted), textAlign: TextAlign.center),
-                          )
-                        : ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: comments.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
-                            itemBuilder: (context, i) {
-                              final c = comments[i];
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _AuthorAvatar(name: c.author, size: 34),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(c.author, style: ts(12.5, FontWeight.w800, AppColors.textPrimary)),
-                                        Text(c.text, style: ts(13, FontWeight.w500, AppColors.textPrimary, height: 1.4)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _commentInput,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: InputDecoration(hintText: tr('common.comment'), prefixIcon: const Icon(Icons.mode_comment_outlined, size: 19)),
-                          onSubmitted: (_) => _send(),
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      Pressable(
-                        onTap: _sending ? null : _send,
-                        child: Container(
-                          width: 46,
-                          height: 46,
-                          decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
-                          child: _sending
-                              ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                              : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
         ),
       ),
     );

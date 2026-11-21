@@ -73,6 +73,9 @@ class AppState extends ChangeNotifier {
   // Batch 4B — coin-seller application + trade history + a photo
   // picked before Android killed the app (see setPendingAvatar).
   static const _kSellerApplication = 'pl_seller_application';
+  // Batch 6 — agency-holder flag + Fans Club memberships.
+  static const _kAgencyHolder = 'pl_agency_holder';
+  static const _kFansClub = 'pl_fans_club_joined';
   static const _kTradeHistory = 'pl_trade_history';
   static const _kPendingAvatar = 'pl_pending_avatar';
   static const _kTransfers = 'pl_id_transfers';
@@ -675,6 +678,44 @@ class AppState extends ChangeNotifier {
   /// 'approved'. The admin approves once the backend connects.
   String sellerApplicationStatus = 'none';
 
+  /// True when the admin approved this account as an official
+  /// coin seller (Batch 6: ID Transfer + Coin transfer gates).
+  bool get isApprovedCoinSeller => sellerApplicationStatus == 'approved';
+
+  /// True when this account HOLDS an agency (Batch 6, V1-F12:
+  /// ID Transfer is only for agency holders / official sellers).
+  /// Set by the backend (GET /users/me -> is_agency_holder) once
+  /// connected; demo default false — nobody can claim it locally.
+  bool isAgencyHolder = false;
+
+  void setAgencyHolder(bool value) {
+    if (isAgencyHolder == value) return;
+    isAgencyHolder = value;
+    _persist((p) => p.setBool(_kAgencyHolder, value));
+    notifyListeners();
+  }
+
+  /// ID Transfer is available only to agency holders and official
+  /// coin sellers — never to every user (Batch 6, V1-F12).
+  bool get canUseIdTransfer => isAgencyHolder || isApprovedCoinSeller;
+
+  /// Fans Club memberships (Batch 6, V1-F7): host ids this user
+  /// joined (10 coins each, paid through spendCoins). Persisted.
+  final Set<String> fansClubJoined = {};
+
+  bool isFansClubMember(String hostId) => fansClubJoined.contains(hostId);
+
+  /// Joins a host's Fans Club for 10 coins. Returns false when
+  /// the balance is too low — nothing is charged then.
+  bool joinFansClub(String hostId) {
+    if (fansClubJoined.contains(hostId)) return true;
+    if (!spendCoins(10)) return false;
+    fansClubJoined.add(hostId);
+    _persist((p) => p.setStringList(_kFansClub, fansClubJoined.toList()));
+    notifyListeners();
+    return true;
+  }
+
   bool get canApplyForSeller => userLevel >= 10;
 
   void applyForSeller() {
@@ -1053,6 +1094,11 @@ class AppState extends ChangeNotifier {
       }
       // Batch 4B: seller application + trade history.
       sellerApplicationStatus = prefs.getString(_kSellerApplication) ?? 'none';
+      // Batch 6: agency-holder flag + Fans Club memberships.
+      isAgencyHolder = prefs.getBool(_kAgencyHolder) ?? false;
+      fansClubJoined
+        ..clear()
+        ..addAll(prefs.getStringList(_kFansClub) ?? const <String>[]);
       final tradesRaw = prefs.getString(_kTradeHistory);
       if (tradesRaw != null && tradesRaw.isNotEmpty) {
         try {

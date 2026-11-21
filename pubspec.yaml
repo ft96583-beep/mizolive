@@ -31,6 +31,10 @@ dependencies:
   # project's sdk ^3.14.0.
   video_player: ^2.14.1
   crop_your_image: ^2.0.1
+  # Batch 6: share sheet — WhatsApp/SMS deep links (url_launcher)
+  # and the system share sheet (share_plus), both first-party.
+  url_launcher: ^6.3.1
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:

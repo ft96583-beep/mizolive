@@ -377,6 +377,8 @@ class _WalletScreenState extends State<WalletScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SectionHeader(title: tr('pay.myRequests')),
+                        const SizedBox(height: 4),
+                        Text('The admin usually checks payments within 1–4 hours.', style: ts(12, FontWeight.w600, AppColors.textMuted)),
                         const SizedBox(height: 10),
                         SurfaceCard(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),

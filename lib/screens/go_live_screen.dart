@@ -55,10 +55,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   bool _starting = false;
   bool _cameraOn = false; // mounts the real camera preview (video mode)
   String? _permError;
+  // Batch 6 (V1-F5): front/back flip for the setup preview.
+  final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
 
   /// Guest seats for the audio room (video issue #12). The host
-  /// picks 2 / 4 / 6 / 8 — capped by host level (seats grow with
-  /// level; the bands are admin-managed in AppConfig).
+  /// picks 2 / 4 / 6 / 8 / 16 / 32 (Batch 6, V1-F20) — capped by
+  /// host level (seats grow with level; the bands are
+  /// admin-managed in AppConfig).
   int _seatCount = AppConfig.defaultAudioSeats;
 
   int get _maxSeats => AppConfig.seatsForLevel(AppState.instance.userLevel);
@@ -74,6 +77,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   @override
   void dispose() {
     _title.dispose();
+    _useFront.dispose();
     super.dispose();
   }
 
@@ -169,7 +173,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                   fit: StackFit.expand,
                   children: [
                     if (!_audioOnly && _cameraOn)
-                      LocalCameraView(fallback: AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'))
+                      LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'))
                     else
                       AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'),
                     AnimatedContainer(duration: AppMotion.med, color: _filters[_filter].tint),
@@ -196,6 +200,21 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                         child: Text('$_category • $_audience', style: ts(11.5, FontWeight.w800, Colors.white)),
                       ),
                     ),
+                    // Batch 6 (V1-F5): flip the setup preview.
+                    if (!_audioOnly && _cameraOn)
+                      Positioned(
+                        right: 12,
+                        bottom: 12,
+                        child: Pressable(
+                          onTap: () => _useFront.value = !_useFront.value,
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                            child: const Icon(Icons.flip_camera_ios_rounded, size: 20, color: Colors.white),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       left: 14,
                       bottom: 12,

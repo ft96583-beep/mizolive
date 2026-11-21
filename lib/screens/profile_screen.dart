@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -7,10 +9,11 @@ import '../widgets/common.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
 import '../services/local_files.dart';
+import '../services/post_service.dart';
 import '../data/app_config.dart';
+import '../widgets/share_sheet.dart';
 import 'agency_screen.dart';
 import 'crop_photo_screen.dart';
-import 'kyc_screen.dart';
 import 'posts_feed_screen.dart';
 import 'verification_screen.dart';
 import 'host_center_screen.dart';
@@ -49,6 +52,26 @@ class ProfileScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // ---- Top row (Batch 6, V1-F1/F3/F15): "Profile"
+                // title + Share icon + Ranking (trophy) + Settings.
+                // Their menu rows below are gone — this is where
+                // they live now.
+                FadeSlideIn(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      children: [
+                        Text('Profile', style: ts(22, FontWeight.w900, AppColors.textPrimary)),
+                        const Spacer(),
+                        _topIconButton(context, Icons.share_rounded, () => ShareSheet.show(context, title: 'Share your profile', link: AppConfig.profileLink(s.userId))),
+                        const SizedBox(width: 9),
+                        _topIconButton(context, Icons.emoji_events_outlined, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
+                        const SizedBox(width: 9),
+                        _topIconButton(context, Icons.settings_outlined, onOpenSettings),
+                      ],
+                    ),
+                  ),
+                ),
                 // ---- Identity card ----
                 FadeSlideIn(
                   child: SurfaceCard(
@@ -94,7 +117,7 @@ class ProfileScreen extends StatelessWidget {
                                   Text('${s.userHandle} • ID ${s.userId}', style: ts(12, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                                   if (s.bio.isNotEmpty) ...[
                                     const SizedBox(height: 3),
-                                    Text(s.bio, style: ts(12, FontWeight.w500, AppColors.textSecondary, height: 1.35), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    _ExpandableBio(bio: s.bio),
                                   ],
                                   const SizedBox(height: 7),
                                   Wrap(
@@ -145,6 +168,52 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                // ---- Shop + Market (Batch 6, V1-F11/F15): small
+                // logos at the TOP of Profile. Their menu rows
+                // below are gone.
+                FadeSlideIn(
+                  index: 1,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Pressable(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShopScreen())),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+                            child: Row(
+                              children: [
+                                Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(11)), child: Icon(Icons.storefront_outlined, size: 19, color: AppColors.primaryText)),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(tr('profile.shop'), style: ts(13.5, FontWeight.w800, AppColors.textPrimary))),
+                                Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppColors.textMuted),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Pressable(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MarketScreen())),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+                            child: Row(
+                              children: [
+                                Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(11)), child: Icon(Icons.store_outlined, size: 19, color: AppColors.goldText)),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(tr('profile.market'), style: ts(13.5, FontWeight.w800, AppColors.textPrimary))),
+                                Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppColors.textMuted),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -339,37 +408,49 @@ class ProfileScreen extends StatelessWidget {
                         const Divider(height: 1),
                         _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Mizo Live.')),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.leaderboard_outlined, tr('profile.rankings'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
-                        const Divider(height: 1),
+                        // Batch 6 (V1-F15): Rankings is OUT of the menu
+                        // — it lives in the top row (trophy icon).
                         _menuRow(context, Icons.groups_outlined, tr('profile.agency'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.notifications_none_rounded, tr('profile.notifications'), onOpenNotifications),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.badge_outlined, tr('profile.kyc'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen()))),
-                        const Divider(height: 1),
+                        // Batch 6 (V1-F17): KYC is OUT of the menu
+                        // — it now lives in the withdrawal flow
+                        // (Wallet → Cash out asks for KYC first).
                         _menuRow(context, Icons.verified_outlined, tr('profile.blueTick'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VerificationScreen()))),
                         const Divider(height: 1),
-                        // Batch 3 — VidLive: visitors, shop, market,
-                        // ID transfer.
+                        // Batch 3 — VidLive: visitors.
                         _menuRow(context, Icons.visibility_outlined, s.canViewVisitors ? '${tr('profile.visitors')} • ${s.visitorCount}' : '${tr('profile.visitors')} • Premium', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VisitorsScreen()))),
-                        const Divider(height: 1),
-                        _menuRow(context, Icons.storefront_outlined, tr('profile.shop'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShopScreen()))),
-                        const Divider(height: 1),
-                        _menuRow(context, Icons.store_outlined, tr('profile.market'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MarketScreen()))),
-                        const Divider(height: 1),
-                        // Batch 5 (Boss): ID Transfer is admin
-                        // ON/OFF — the row hides when the admin
-                        // disables it.
-                        if (AppConfig.idTransferEnabled) ...[
-                          _menuRow(context, Icons.swap_horiz_rounded, tr('profile.idTransfer'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen()))),
+                        // Batch 6 (V1-F11/F16): Shop, Market,
+                        // Settings and My Posts rows are GONE from
+                        // the menu — Shop/Market live at the top
+                        // of this page, Settings in the top row,
+                        // and My Posts as a feed below.
+                        // Batch 6 (V1-F12): ID Transfer shows ONLY
+                        // for agency holders / official sellers —
+                        // and only while the admin keeps it ON.
+                        if (AppConfig.idTransferEnabled && s.canUseIdTransfer) ...[
                           const Divider(height: 1),
+                          _menuRow(context, Icons.swap_horiz_rounded, tr('profile.idTransfer'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen()))),
                         ],
-                        _menuRow(context, Icons.photo_library_outlined, tr('profile.myPosts'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
-                        const Divider(height: 1),
-                        _menuRow(context, Icons.settings_outlined, tr('profile.settings'), onOpenSettings),
+                        // Batch 6 (V1-F13): coin sellers get a
+                        // Coin transfer option (same flow, their
+                        // own label).
+                        if (s.isApprovedCoinSeller) ...[
+                          const Divider(height: 1),
+                          _menuRow(context, Icons.monetization_on_outlined, 'Coin transfer', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IdTransferScreen(title: 'Coin transfer')))),
+                        ],
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 14),
+                // ---- My Posts ON the Profile page (Batch 6,
+                // V1-F16): the menu row is gone — the user's own
+                // posts show here, under the menu.
+                FadeSlideIn(
+                  index: 6,
+                  child: _MyPostsSection(onOpenFeed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
                 ),
                 const SizedBox(height: 14),
                 // ---- My recent lives ----
@@ -457,7 +538,7 @@ class ProfileScreen extends StatelessWidget {
             Text('Your referral code', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
             const SizedBox(height: 6),
             Text(
-              'Share this code with friends. When they create an account with it, they join through your invite${reward > 0 ? ' and you earn $reward coins' : ''}.',
+              'Share this code with friends. When they create an account with it, they join through your invite${reward > 0 ? ' and you earn $reward coins' : ''}. Your link: ${AppConfig.referralLink(code)}',
               style: ts(13, FontWeight.w500, AppColors.textSecondary, height: 1.45),
             ),
             const SizedBox(height: 14),
@@ -491,7 +572,8 @@ class ProfileScreen extends StatelessWidget {
               label: 'Copy share message',
               icon: Icons.share_rounded,
               onTap: () async {
-                await Clipboard.setData(ClipboardData(text: 'Join me on Mizo Live! Use my referral code $code when you create your account.'));
+                final link = AppConfig.referralLink(code);
+                await Clipboard.setData(ClipboardData(text: 'Join me on Mizo Live! Sign up here: $link — use my referral code $code when you create your account.'));
                 if (ctx.mounted) {
                   Navigator.of(ctx).pop();
                   showAppSnack(context, 'Share message copied — paste it anywhere.');
@@ -548,6 +630,19 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  /// Small round icon button for the Profile top row (Batch 6).
+  Widget _topIconButton(BuildContext context, IconData icon, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle, border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
+        child: Icon(icon, size: 19, color: AppColors.textPrimary),
+      ),
+    );
+  }
+
   Widget _menuRow(BuildContext context, IconData icon, String label, VoidCallback onTap) {
     return Pressable(
       onTap: onTap,
@@ -563,6 +658,124 @@ class ProfileScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Bio that expands to the full 120 characters on tap (Batch 6,
+/// V2-F7) — long bios are cut at 2 lines until tapped.
+class _ExpandableBio extends StatefulWidget {
+  final String bio;
+  const _ExpandableBio({required this.bio});
+
+  @override
+  State<_ExpandableBio> createState() => _ExpandableBioState();
+}
+
+class _ExpandableBioState extends State<_ExpandableBio> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: Text(
+        widget.bio,
+        style: ts(12, FontWeight.w500, AppColors.textSecondary, height: 1.35),
+        maxLines: _expanded ? null : 2,
+        overflow: _expanded ? null : TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// The user's own posts, shown ON the Profile page (Batch 6,
+/// V1-F16). Tapping a post opens the full feed.
+class _MyPostsSection extends StatefulWidget {
+  final VoidCallback onOpenFeed;
+  const _MyPostsSection({required this.onOpenFeed});
+
+  @override
+  State<_MyPostsSection> createState() => _MyPostsSectionState();
+}
+
+class _MyPostsSectionState extends State<_MyPostsSection> {
+  @override
+  void initState() {
+    super.initState();
+    PostService.instance.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.instance;
+    return AnimatedBuilder(
+      animation: PostService.instance,
+      builder: (context, _) {
+        final mine = PostService.instance.posts.where((p) => p.authorId == s.userId).toList();
+        return SurfaceCard(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(tr('profile.myPosts'), style: ts(15, FontWeight.w900, AppColors.textPrimary))),
+                  Pressable(
+                    onTap: widget.onOpenFeed,
+                    child: Text('See all', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (mine.isEmpty)
+                Text('You have not posted anything yet — your posts will show here.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45))
+              else
+                for (final post in mine.take(5)) ...[
+                  Pressable(
+                    onTap: widget.onOpenFeed,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: SizedBox(
+                              width: 52,
+                              height: 52,
+                              child: post.path.isEmpty
+                                  ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: post.isVideo ? '▶' : 'P')
+                                  : Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        post.isRemoteMedia
+                                            ? Image.network(post.path, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt))
+                                            : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt)),
+                                        if (post.isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, size: 24, color: Colors.white)),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(post.caption.isEmpty ? (post.isVideo ? 'My video' : 'My photo') : post.caption, style: ts(12.5, FontWeight.w700, AppColors.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                const SizedBox(height: 3),
+                                Text('${post.likesCount} likes • ${post.commentsCount} comments • ${post.sharesCount} shares', style: ts(11, FontWeight.w600, AppColors.textMuted)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

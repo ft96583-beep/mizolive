@@ -76,6 +76,23 @@ class NotificationService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Marks ONE notification read (Batch 6: the Home popup marks
+  /// the notification it showed as read, so it never pops up
+  /// again in this session).
+  void markRead(AppNotification n) {
+    final i = _local.indexWhere((e) => identical(e, n));
+    if (i < 0) return;
+    _local[i] = AppNotification(
+      title: n.title,
+      body: n.body,
+      when: n.when,
+      icon: n.icon,
+      color: n.color,
+    );
+    _persist();
+    notifyListeners();
+  }
+
   void markAllRead() {
     if (_local.isEmpty) return;
     for (var i = 0; i < _local.length; i++) {

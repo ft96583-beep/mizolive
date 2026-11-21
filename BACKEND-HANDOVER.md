@@ -373,3 +373,80 @@ CREATE TABLE post_saves (
 - AppConfig.money() groups thousands: Rs 2,499 / Rs 4,999
   (was Rs 2499 / Rs 4999). Applies everywhere money() renders
   (plans, wallet packs, VIP prices). No API change.
+
+## Batch 6 (2026-11-21, Boss's 4-video review — V1–V4)
+
+### 1. Links — ONE admin-changeable base (the links system)
+- New /config key `share_base_url` (also accepted as
+  `links_base_url`), default `https://mizolive.store`. The app
+  builds every share link from this base; the admin changes it
+  in /config and the whole app follows automatically.
+- Patterns (all under the base):
+  - referral: `/r/<referralCode>` — e.g. `mizolive.store/r/ML10001`
+  - video/post: `/p/<postId>`
+  - profile: `/u/<userId>`
+- Referral counting (server rule, Boss-confirmed): a referral
+  counts ONLY when the new user creates an account AND verifies
+  it (email OTP verify). A download alone NEVER counts.
+- `/r/<code>` must serve a browser page offering the APK
+  download. `/p/<postId>` must serve a browser page that PLAYS
+  the video online (no app install needed to watch).
+- The app never hard-codes a domain any more. Old links on
+  `paklive.app` / `mizolive.app` must redirect to the new base.
+
+### 2. Home banners (admin-set, replaces Premium Club card)
+- New /config key `home_banners`: list of
+  `{image_url, title, target}` where target is one of
+  `premium | notifications | posts | discover | shop | market`.
+  Tapping a banner opens that target. Default (no backend):
+  one DEMO banner "Welcome to Mizo Live" → notifications.
+- The "Join Mizo Live Premium Club" card is REMOVED from Home.
+  "Explore Categories" / "Browse Categories" / "Want to go
+  live" are REMOVED; the empty state shows only an
+  "Explore Posts" button opening the posts feed.
+
+### 3. Audio-room seats
+- New /config key `audio_seat_options`, default
+  `[2, 4, 6, 8, 16, 32]`. Seats by host level: >=40 → 32,
+  >=30 → 16, >=20 → 8, >=10 → 4, else 2.
+
+### 4. Payment methods — holder name + limits
+- PaymentMethod JSON gains `account_holder` (string),
+  `min_rs` and `max_rs` (ints, default 100 / 100000). The app
+  shows holder + limits on the method row and on the pay view.
+- The app echoes the selected amount on the pay view and tells
+  the user to send EXACTLY that amount — a different amount is
+  not accepted. The admin checks payments, usually within
+  1–4 hours; the app shows request history + status.
+- Screenshot proof stays OPTIONAL in the app (Boss confirmation
+  pending — do not make it mandatory server-side without it).
+
+### 5. Agency / seller gating (ID Transfer + coin transfer)
+- GET /users/me gains `is_agency_holder` (bool). The app
+  already knows `isApprovedCoinSeller` from the seller
+  application status. ID Transfer is shown ONLY when
+  `id_transfer_enabled` AND (agency holder OR approved coin
+  seller). Coin transfer is shown to approved sellers only.
+
+### 6. Fans Club (10 coins)
+- Joining a host's Fans Club costs exactly 10 coins (app-side
+  wallet charge; server should expose POST /fans-club/join
+  {host_id} charging 10 coins, idempotent — a second join is a
+  no-op, never a second charge).
+
+### 7. Comments + posts
+- POST /posts/:id/comments gains optional `image_path`
+  (comment with an attached image; image-only comments allowed).
+- POST /posts gains `allow_comments` (bool, default true) and
+  `is_private` (bool, default false). When allow_comments is
+  false the server must reject new comments on that post.
+- Share counting (server rule): count a share ONLY when the app
+  calls POST /posts/:id/share — i.e. after a REAL share action
+  from the share sheet. Opening the sheet, copying the link, or
+  opening a shared link counts NOTHING.
+
+### 8. Home popup (server note)
+- The home notification popup is now once per app session
+  (client-side). No API change — but the server must not re-send
+  the same popup notification on every poll; one unread
+  notification is enough.

@@ -175,6 +175,72 @@ class _PremiumScreenState extends State<PremiumScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
+                // ---- Preview on your profile (Batch 6, V1-F4):
+                // the selected plan, shown the way it will look on
+                // the user's own profile — frame, badge + entry
+                // banner sample — before they pay.
+                const SectionHeader(title: 'Preview on your profile'),
+                const SizedBox(height: 12),
+                FadeSlideIn(
+                  index: 1,
+                  child: SurfaceCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: _plans[_selected].colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                              child: Container(
+                                decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                                padding: const EdgeInsets.all(1.5),
+                                child: const UserAvatar(size: 52),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(child: Text(s.userName, style: ts(15.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      const SizedBox(width: 5),
+                                      const VerifiedTick(size: 15),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(gradient: LinearGradient(colors: _plans[_selected].colors), borderRadius: BorderRadius.circular(7)),
+                                    child: Text('${_plans[_selected].name} Premium', style: ts(10.5, FontWeight.w900, Colors.white)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                          decoration: BoxDecoration(gradient: LinearGradient(colors: _plans[_selected].colors, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(12)),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.workspace_premium, size: 17, color: Colors.white),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text('${s.userName} entered with ${_plans[_selected].name} Premium', style: ts(12, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        Text('This is how ${_plans[_selected].name} will look on your profile and when you enter a room.', style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
                 const SectionHeader(title: 'Choose your plan'),
                 const SizedBox(height: 12),
                 for (var i = 0; i < _plans.length; i++) ...[

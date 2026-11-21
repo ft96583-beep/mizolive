@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/share_sheet.dart';
 import 'search_screen.dart';
 
 /// First-time live approval (Batch 2, system 2).
@@ -56,10 +57,12 @@ class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
     ));
   }
 
+  /// Batch 6: the profile link comes from the admin-set base
+  /// (mizolive.store/u/<id>) and opens the share sheet — no more
+  /// hard-coded mizolive.app link, no auto-copy.
   Future<void> _shareProfile() async {
     final s = AppState.instance;
-    await Clipboard.setData(ClipboardData(text: 'https://mizolive.app/u/${s.userId}'));
-    if (mounted) showAppSnack(context, 'Profile link copied — share it to grow your followers.');
+    await ShareSheet.show(context, title: 'Share your profile', link: AppConfig.profileLink(s.userId));
   }
 
   @override

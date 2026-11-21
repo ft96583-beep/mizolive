@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import '../data/app_config.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../widgets/common.dart';
+import '../widgets/share_sheet.dart';
 import '../widgets/room_card.dart';
 
 /// Public host profile: cover band, identity, real follower count
@@ -47,7 +49,10 @@ class HostProfileScreen extends StatelessWidget {
                             children: [
                               IconButton(icon: Icon(Icons.arrow_back_rounded, color: Colors.white), onPressed: () => Navigator.of(context).pop()),
                               const Spacer(),
-                              IconButton(icon: const Icon(Icons.share_outlined, color: Colors.white), onPressed: () => showAppSnack(context, 'Share link will be available when the service is connected.')),
+                              IconButton(
+                                icon: const Icon(Icons.share_outlined, color: Colors.white),
+                                onPressed: () => ShareSheet.show(context, title: 'Share ${host.name}\'s profile', link: AppConfig.profileLink(host.id)),
+                              ),
                             ],
                           ),
                         ),

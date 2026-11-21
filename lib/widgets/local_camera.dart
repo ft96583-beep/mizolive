@@ -13,7 +13,12 @@ import '../theme/app_theme.dart';
 /// never a black box and never a crash.
 class LocalCameraView extends StatefulWidget {
   final Widget fallback;
-  const LocalCameraView({super.key, required this.fallback});
+
+  /// Batch 6 (V1-F5): when provided, flipping the value switches
+  /// the camera front <-> back (the host's flip button owns it).
+  /// Null = front camera, as before.
+  final ValueNotifier<bool>? useFront;
+  const LocalCameraView({super.key, required this.fallback, this.useFront});
 
   @override
   State<LocalCameraView> createState() => _LocalCameraViewState();
@@ -22,6 +27,7 @@ class LocalCameraView extends StatefulWidget {
 class _LocalCameraViewState extends State<LocalCameraView> {
   CameraController? _controller;
   bool _failed = false;
+  bool _front = true;
 
   /// Owned fallback timer: if the platform never answers, the
   /// graceful fallback replaces the "starting" veil. Owned (and
@@ -31,11 +37,26 @@ class _LocalCameraViewState extends State<LocalCameraView> {
   @override
   void initState() {
     super.initState();
+    _front = widget.useFront?.value ?? true;
+    widget.useFront?.addListener(_onFlip);
     _fallbackTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && _controller == null && !_failed) {
         setState(() => _failed = true);
       }
     });
+    _init();
+  }
+
+  /// A flip request: drop the current controller and re-open the
+  /// camera on the other lens.
+  void _onFlip() {
+    final wantFront = widget.useFront?.value ?? true;
+    if (wantFront == _front) return;
+    _front = wantFront;
+    _controller?.dispose();
+    _controller = null;
+    _failed = false;
+    setState(() {});
     _init();
   }
 
@@ -52,11 +73,15 @@ class _LocalCameraViewState extends State<LocalCameraView> {
         _markFailed();
         return;
       }
-      final front = cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
-        orElse: () => cameras.first,
+      final want = _front ? CameraLensDirection.front : CameraLensDirection.back;
+      final picked = cameras.firstWhere(
+        (c) => c.lensDirection == want,
+        orElse: () => cameras.firstWhere(
+          (c) => c.lensDirection == CameraLensDirection.front,
+          orElse: () => cameras.first,
+        ),
       );
-      final controller = CameraController(front, ResolutionPreset.medium, enableAudio: false);
+      final controller = CameraController(picked, ResolutionPreset.medium, enableAudio: false);
       await controller.initialize();
       if (!mounted || _failed) {
         await controller.dispose();
@@ -71,6 +96,7 @@ class _LocalCameraViewState extends State<LocalCameraView> {
 
   @override
   void dispose() {
+    widget.useFront?.removeListener(_onFlip);
     _fallbackTimer?.cancel();
     _controller?.dispose();
     super.dispose();

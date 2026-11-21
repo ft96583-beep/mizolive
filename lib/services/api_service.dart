@@ -778,9 +778,12 @@ class ApiService {
   }
 
   /// POST /posts/:id/comments { text } -> { comment, comments_count }.
-  static Future<ApiResult<Map<String, dynamic>>> commentPost(String postId, String text) async {
+  static Future<ApiResult<Map<String, dynamic>>> commentPost(String postId, String text, {String? imagePath}) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(const {});
-    final r = await _request('POST', '/posts/$postId/comments', body: {'text': text});
+    final r = await _request('POST', '/posts/$postId/comments', body: {
+      'text': text,
+      if (imagePath != null && imagePath.isNotEmpty) 'image_path': imagePath,
+    });
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
   }

@@ -3,20 +3,24 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/app_config.dart';
 import '../state/app_state.dart';
 import 'api_service.dart';
 
-/// One comment on a post.
+/// One comment on a post. `imagePath` is a device file path (or
+/// a remote URL) when the comment carries a photo (Batch 6).
 class PostComment {
   final String id;
   final String author;
   final String text;
+  final String? imagePath;
   final DateTime createdAt;
 
   const PostComment({
     required this.id,
     required this.author,
     required this.text,
+    this.imagePath,
     required this.createdAt,
   });
 
@@ -24,6 +28,7 @@ class PostComment {
         'id': id,
         'author': author,
         'text': text,
+        if (imagePath != null) 'imagePath': imagePath,
         'createdAt': createdAt.millisecondsSinceEpoch,
       };
 
@@ -31,6 +36,7 @@ class PostComment {
         id: '${j['id'] ?? ''}',
         author: '${j['author'] ?? j['author_name'] ?? 'Mizo Live user'}',
         text: '${j['text'] ?? ''}',
+        imagePath: (j['imagePath'] ?? j['image_path']) is String && (j['imagePath'] ?? j['image_path'] as String).trim().isNotEmpty ? (j['imagePath'] ?? j['image_path'] as String) : null,
         createdAt: _parseTime(j['createdAt'] ?? j['created_at']),
       );
 
@@ -68,6 +74,16 @@ class LocalPost {
   bool liked;
   bool saved;
   bool followingAuthor;
+
+  /// New Reel flow (Batch 6): the author can turn comments off
+  /// for this post. Default true.
+  bool allowComments;
+
+  /// New Reel flow (Batch 6): Private audience — the post shows a
+  /// "Private" badge in the feed. In demo mode the feed lives on
+  /// this device, so the badge marks it; the server enforces the
+  /// audience once connected.
+  bool isPrivate;
   final List<PostComment> comments;
 
   LocalPost({
@@ -86,6 +102,8 @@ class LocalPost {
     this.liked = false,
     this.saved = false,
     this.followingAuthor = false,
+    this.allowComments = true,
+    this.isPrivate = false,
     List<PostComment>? comments,
   }) : comments = comments ?? [];
 
@@ -110,6 +128,8 @@ class LocalPost {
         'liked': liked,
         'saved': saved,
         'followingAuthor': followingAuthor,
+        'allowComments': allowComments,
+        'isPrivate': isPrivate,
         'comments': comments.map((c) => c.toJson()).toList(),
       };
 
@@ -142,6 +162,8 @@ class LocalPost {
       liked: j['liked'] == true,
       saved: j['saved'] == true,
       followingAuthor: j['followingAuthor'] == true || j['following_author'] == true,
+      allowComments: j['allowComments'] == false || j['allow_comments'] == false ? false : true,
+      isPrivate: j['isPrivate'] == true || j['is_private'] == true,
       comments: parsedComments,
     );
   }
@@ -268,6 +290,8 @@ class PostService extends ChangeNotifier {
     required String path,
     required bool isVideo,
     String caption = '',
+    bool allowComments = true,
+    bool isPrivate = false,
   }) async {
     final s = AppState.instance;
     final post = LocalPost(
@@ -279,6 +303,8 @@ class PostService extends ChangeNotifier {
       isVideo: isVideo,
       caption: caption.trim(),
       createdAt: DateTime.now(),
+      allowComments: allowComments,
+      isPrivate: isPrivate,
     );
     _posts.insert(0, post);
     notifyListeners();
@@ -325,15 +351,17 @@ class PostService extends ChangeNotifier {
     await _persist();
   }
 
-  /// Adds a comment (author = current user). Server-connected:
-  /// the comment is confirmed by the server first.
-  Future<bool> addComment(String id, String text) async {
+  /// Adds a comment (author = current user). Batch 6: a photo
+  /// can be attached — a comment may be image-only (empty text
+  /// + image). Server-connected: the comment is confirmed by the
+  /// server first (image upload rides with the comment payload).
+  Future<bool> addComment(String id, String text, {String? imagePath}) async {
     final clean = text.trim();
-    if (clean.isEmpty) return false;
+    if (clean.isEmpty && (imagePath == null || imagePath.isEmpty)) return false;
     final post = postById(id);
     if (post == null) return false;
     if (ApiConfig.isConfigured) {
-      final r = await ApiService.commentPost(id, clean);
+      final r = await ApiService.commentPost(id, clean, imagePath: imagePath);
       if (!r.isSuccess) return false;
       final d = r.data ?? const {};
       final count = (d['comments_count'] as num?)?.toInt();
@@ -345,6 +373,7 @@ class PostService extends ChangeNotifier {
           id: DateTime.now().microsecondsSinceEpoch.toString(),
           author: AppState.instance.userName,
           text: clean,
+          imagePath: imagePath,
           createdAt: DateTime.now(),
         ));
       }
@@ -357,6 +386,7 @@ class PostService extends ChangeNotifier {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       author: AppState.instance.userName,
       text: clean,
+      imagePath: imagePath,
       createdAt: DateTime.now(),
     ));
     post.commentsCount = post.comments.length;
@@ -378,8 +408,20 @@ class PostService extends ChangeNotifier {
     await _persist();
   }
 
-  /// Share: copies the post link (real action) and records one
-  /// share. Server-connected: the server count wins.
+  /// The share link for a post — built from the admin-set base
+  /// (Batch 6: mizolive.store/p/<id>). Reading the link counts
+  /// NOTHING; only [recordShare] counts, and only when the user
+  /// actually shares (share sheet action), never on tap.
+  String? linkFor(String id) {
+    final post = postById(id);
+    if (post == null) return null;
+    return AppConfig.postLink(post.id);
+  }
+
+  /// Records ONE real share (the user picked a destination in the
+  /// share sheet and the share went out). Server-connected: the
+  /// server count wins. Batch 6 fix: the old code counted every
+  /// tap on the share button — the count grew per tap.
   Future<String?> recordShare(String id) async {
     final post = postById(id);
     if (post == null) return null;
@@ -391,7 +433,7 @@ class PostService extends ChangeNotifier {
     }
     notifyListeners();
     await _persist();
-    return 'https://mizolive.app/p/${post.id}';
+    return AppConfig.postLink(post.id);
   }
 
   /// Follow / unfollow the post's author. Uses the same follow

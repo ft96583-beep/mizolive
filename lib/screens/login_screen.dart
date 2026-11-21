@@ -194,27 +194,28 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            // Batch 4 (video): "Create account" is a real button
-            // now, not a small text link.
+            // Batch 6 (V1-F2): "New to Mizo Live?" text with a
+            // SMALL "Create Account" button beside it — one row.
             FadeSlideIn(
               index: 2,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 26),
-                child: Column(
+                child: Row(
                   children: [
-                    Text('New to Mizo Live?', style: ts(13, FontWeight.w600, AppColors.textMuted)),
-                    const SizedBox(height: 10),
+                    Expanded(child: Text('New to Mizo Live?', style: ts(13.5, FontWeight.w700, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    const SizedBox(width: 12),
                     Pressable(
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(onRegistered: widget.onRegistered))),
                       child: Container(
-                        height: 50,
-                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.primary, width: 1.4)),
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.primary, width: 1.4)),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.person_add_alt_1_rounded, size: 19, color: AppColors.primaryText),
-                            const SizedBox(width: 8),
-                            Text(tr('auth.createAccount'), style: ts(14.5, FontWeight.w900, AppColors.primary)),
+                            Icon(Icons.person_add_alt_1_rounded, size: 17, color: AppColors.primaryText),
+                            const SizedBox(width: 6),
+                            Text(tr('auth.createAccount'), style: ts(13.5, FontWeight.w900, AppColors.primary)),
                           ],
                         ),
                       ),

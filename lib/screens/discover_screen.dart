@@ -8,7 +8,12 @@ import '../data/catalog.dart';
 import '../services/local_files.dart';
 import '../services/localization.dart';
 import '../services/post_service.dart';
+import '../widgets/comments_sheet.dart';
 import '../widgets/common.dart';
+import '../widgets/post_video_thumb.dart';
+import '../widgets/share_sheet.dart';
+import 'camera_screen.dart';
+import 'new_reel_screen.dart';
 
 /// Discover: search entry and post upload (stories / photos /
 /// videos). (Batch 5 — Boss: the "Live for you" live-rooms section
@@ -118,6 +123,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     Expanded(child: _postOption(sctx, Icons.videocam_outlined, 'Record video', () => _pickPost(source: ImageSource.camera, isVideo: true))),
                   ],
                 ),
+                // Batch 6 (V3-F5/F6): the in-app camera + New Reel.
+                const SizedBox(height: 9),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _postOption(sctx, Icons.movie_creation_outlined, 'New Reel', () {
+                        Navigator.of(sctx).pop();
+                        NewReelScreen.open(context);
+                      }),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: _postOption(sctx, Icons.camera_alt_outlined, 'Camera', () async {
+                        Navigator.of(sctx).pop();
+                        final m = await CameraScreen.open(context);
+                        if (m == null || !mounted) return;
+                        await NewReelScreen.openForMedia(context, m.path, m.isVideo);
+                      }),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -194,10 +220,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: post.isVideo
-                      ? Container(
-                          color: AppColors.bgDeep,
-                          alignment: Alignment.center,
-                          child: const Icon(Icons.play_circle_fill_rounded, size: 64, color: Colors.white),
+                      // Batch 6 (V3-I2): real first frame, not a
+                      // black box. Tapping opens the full feed,
+                      // where the video plays.
+                      ? PostVideoThumb(
+                          post: post,
+                          onTogglePlay: () {
+                            Navigator.of(ctx).pop();
+                            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()));
+                          },
                         )
                       : Image.file(File(post.path), fit: BoxFit.cover, width: double.infinity, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted))),
                 ),
@@ -221,13 +252,37 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     ),
                   ),
                   const SizedBox(width: 20),
-                  Icon(Icons.mode_comment_outlined, size: 21, color: AppColors.textSecondary),
-                  const SizedBox(width: 5),
-                  Text('${post.commentsCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                  Pressable(
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      CommentsSheet.show(context, post.id);
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.mode_comment_outlined, size: 21, color: AppColors.textSecondary),
+                        const SizedBox(width: 5),
+                        Text('${post.commentsCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: 20),
-                  Icon(Icons.share_outlined, size: 21, color: AppColors.textSecondary),
-                  const SizedBox(width: 5),
-                  Text('${post.sharesCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                  Pressable(
+                    onTap: () async {
+                      final link = PostService.instance.linkFor(post.id);
+                      if (link == null) return;
+                      Navigator.of(ctx).pop();
+                      await ShareSheet.show(context, title: 'Share this post', link: link, postId: post.id);
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.share_outlined, size: 21, color: AppColors.textSecondary),
+                        const SizedBox(width: 5),
+                        Text('${post.sharesCount}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                      ],
+                    ),
+                  ),
                   const Spacer(),
                   Pressable(
                     onTap: () {

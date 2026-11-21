@@ -38,26 +38,49 @@ class PaymentMethod {
   final String name;
   final String accountLabel;
   final String accountNumber;
+
+  /// Account holder name shown under the number (Batch 6, V4-F1).
+  /// Empty = the admin has not set one yet.
+  final String accountHolder;
+
+  /// Per-payment limits in rupees (Batch 6, V4-F1). 0 = not set
+  /// by the admin (no limit shown). The user must send an amount
+  /// inside these limits — otherwise the payment is not accepted.
+  final int minRs;
+  final int maxRs;
   final String qrImageUrl;
   final String instructions;
-  const PaymentMethod({required this.id, required this.name, this.accountLabel = 'Account number', this.accountNumber = '', this.qrImageUrl = '', this.instructions = ''});
+  const PaymentMethod({required this.id, required this.name, this.accountLabel = 'Account number', this.accountNumber = '', this.accountHolder = '', this.minRs = 0, this.maxRs = 0, this.qrImageUrl = '', this.instructions = ''});
 
   static PaymentMethod? fromJson(Map<String, dynamic> j) {
     final id = '${j['id'] ?? ''}'.trim();
     final name = '${j['name'] ?? ''}'.trim();
     if (id.isEmpty || name.isEmpty) return null;
     String str(Object? v) => v is String ? v.trim() : '';
+    int numOr(Object? v) => v is num ? v.toInt() : 0;
     return PaymentMethod(
       id: id,
       name: name,
       accountLabel: str(j['account_label']).isEmpty ? 'Account number' : str(j['account_label']),
       accountNumber: str(j['account_number']),
+      accountHolder: str(j['account_holder']),
+      minRs: numOr(j['min_rs'] ?? j['minRs']),
+      maxRs: numOr(j['max_rs'] ?? j['maxRs']),
       qrImageUrl: str(j['qr_image_url']).isEmpty ? str(j['qrImageUrl']) : str(j['qr_image_url']),
       instructions: str(j['instructions']),
     );
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'account_label': accountLabel, 'account_number': accountNumber, 'qr_image_url': qrImageUrl, 'instructions': instructions};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'account_label': accountLabel, 'account_number': accountNumber, 'account_holder': accountHolder, 'min_rs': minRs, 'max_rs': maxRs, 'qr_image_url': qrImageUrl, 'instructions': instructions};
+
+  /// 'Rs 100 – Rs 100,000' / 'Min Rs 100' / 'Max Rs 100,000' /
+  /// '' when the admin set no limits.
+  String get limitsLine {
+    if (minRs > 0 && maxRs > 0) return 'Min ${AppConfig.money(minRs)} – Max ${AppConfig.money(maxRs)}';
+    if (minRs > 0) return 'Min ${AppConfig.money(minRs)}';
+    if (maxRs > 0) return 'Max ${AppConfig.money(maxRs)}';
+    return '';
+  }
 }
 
 /// One VIP tier (Batch 3). The VIP system is the Premium Club
@@ -275,6 +298,33 @@ class EntryBanner {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'image_url': imageUrl};
 }
 
+/// One admin-set Home banner (Batch 6). Shown on Home in place
+/// of the Premium Club card; tapping it opens its target page.
+class HomeBanner {
+  final String id;
+  final String title;
+  final String subtitle;
+  final String imageUrl;
+  final String target; // 'premium' | 'notifications' | 'posts' | 'discover' | 'shop' | 'market' | ''
+  const HomeBanner({required this.id, required this.title, this.subtitle = '', this.imageUrl = '', this.target = ''});
+
+  static HomeBanner? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final title = '${j['title'] ?? ''}'.trim();
+    if (id.isEmpty || title.isEmpty) return null;
+    String str(Object? v) => v is String ? v.trim() : '';
+    return HomeBanner(
+      id: id,
+      title: title,
+      subtitle: str(j['subtitle']),
+      imageUrl: str(j['image_url']).isEmpty ? str(j['imageUrl']) : str(j['image_url']),
+      target: str(j['target']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'subtitle': subtitle, 'image_url': imageUrl, 'target': target};
+}
+
 /// Admin-manageable app configuration.
 ///
 /// The values below are the LOCAL defaults. When the backend is
@@ -292,7 +342,8 @@ class AppConfig {
   // ---------------------------------------------------------------
 
   /// Seat-count options offered when starting an audio room.
-  static const List<int> audioSeatOptions = [2, 4, 6, 8];
+  /// Batch 6 (V1-F20): 16- and 32-seat rooms added.
+  static List<int> audioSeatOptions = [2, 4, 6, 8, 16, 32];
 
   /// Default seat count for a new audio room.
   static const int defaultAudioSeats = 8;
@@ -300,8 +351,9 @@ class AppConfig {
   /// Seats a host may open, by host level. Seats grow with level
   /// (admin-managed rule — the admin panel edits these bands).
   static int seatsForLevel(int level) {
-    if (level >= 30) return 8;
-    if (level >= 20) return 6;
+    if (level >= 40) return 32;
+    if (level >= 30) return 16;
+    if (level >= 20) return 8;
     if (level >= 10) return 4;
     return 2;
   }
@@ -393,6 +445,49 @@ class AppConfig {
   /// falls back to the bundled asset whenever this is empty, the
   /// download fails, or the device is offline.
   static String logoUrl = '';
+
+  // ---------------------------------------------------------------
+  // Share links (Batch 6 — Boss FINAL 2026-11-21).
+  // ---------------------------------------------------------------
+
+  /// The ONE base every app link derives from (Boss: "admin
+  /// change kare to poori app mein badal jaye"). Default
+  /// https://mizolive.store — the admin changes it via /config
+  /// `share_base_url`. Referral /r/<code>, post /p/<postId>,
+  /// profile /u/<userId>. The web pages behind the links (video
+  /// viewer, APK download page) are the backend's job; the app
+  /// only builds the links (see BACKEND-HANDOVER.md).
+  static String shareBaseUrl = 'https://mizolive.store';
+
+  static String _joinBase(String path) {
+    final base = shareBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    return '$base$path';
+  }
+
+  /// mizolive.store/r/<code> — counts ONLY when the new user
+  /// creates an account AND verifies it (email OTP), never on
+  /// download alone.
+  static String referralLink(String code) => _joinBase('/r/${code.trim()}');
+
+  /// mizolive.store/p/<postId> — opens the video/post in a
+  /// browser (backend serves a playable page).
+  static String postLink(String postId) => _joinBase('/p/${postId.trim()}');
+
+  /// mizolive.store/u/<userId>.
+  static String profileLink(String userId) => _joinBase('/u/${userId.trim()}');
+
+  // ---------------------------------------------------------------
+  // Home banners (Batch 6 — V1-F4 / V2-F1 / V3-F1).
+  // ---------------------------------------------------------------
+
+  /// Admin-set banners shown on Home INSTEAD of the Premium Club
+  /// card (GET /config -> `home_banners`). `target` is one of
+  /// 'premium' | 'notifications' | 'posts' | 'discover' |
+  /// 'shop' | 'market' | '' (no action). The list below is the
+  /// DEMO default until the admin sets real banners.
+  static List<HomeBanner> homeBanners = [
+    const HomeBanner(id: 'demo-welcome', title: 'Welcome to Mizo Live', subtitle: 'News, events & announcements from the team', target: 'notifications'),
+  ];
 
   // ---------------------------------------------------------------
   // Blue-tick verification plans (Batch 2, system 5).
@@ -573,11 +668,11 @@ class AppConfig {
   /// from GET /config replace them; an empty list from the server
   /// clears them again ("methods not set yet").
   static List<PaymentMethod> paymentMethods = [
-    const PaymentMethod(id: 'jazzcash', name: 'JazzCash', accountLabel: 'JazzCash number', accountNumber: '0300-1234567', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'easypaisa', name: 'Easypaisa', accountLabel: 'Easypaisa number', accountNumber: '0301-7654321', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'ubl', name: 'UBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000001', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'hbl', name: 'HBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000002', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'meezan', name: 'Meezan Bank', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000003', instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'jazzcash', name: 'JazzCash', accountLabel: 'JazzCash number', accountNumber: '0300-1234567', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'easypaisa', name: 'Easypaisa', accountLabel: 'Easypaisa number', accountNumber: '0301-7654321', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'ubl', name: 'UBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000001', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'hbl', name: 'HBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000002', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    const PaymentMethod(id: 'meezan', name: 'Meezan Bank', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000003', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
   ];
 
   // ---------------------------------------------------------------
@@ -601,6 +696,31 @@ class AppConfig {
   static void applyFromJson(Map<String, dynamic> j) {
     final logo = j['logo_url'];
     if (logo is String && logo.trim().isNotEmpty) logoUrl = logo.trim();
+    // Batch 6 — share-links base (admin-changeable).
+    final base = j['share_base_url'] ?? j['links_base_url'];
+    if (base is String && base.trim().isNotEmpty) {
+      final clean = base.trim().replaceAll(RegExp(r'/+$'), '');
+      if (clean.startsWith('http')) shareBaseUrl = clean;
+    }
+    // Batch 6 — admin-set Home banners (replace the DEMO default
+    // when the server sends a non-empty list).
+    final hb = j['home_banners'];
+    if (hb is List && hb.isNotEmpty) {
+      final parsed = <HomeBanner>[];
+      for (final raw in hb) {
+        if (raw is Map) {
+          final b = HomeBanner.fromJson(raw.cast<String, dynamic>());
+          if (b != null) parsed.add(b);
+        }
+      }
+      if (parsed.isNotEmpty) homeBanners = parsed;
+    }
+    // Batch 6 — admin-set audio seat options.
+    final seatOpts = j['audio_seat_options'];
+    if (seatOpts is List && seatOpts.isNotEmpty) {
+      final parsed = seatOpts.whereType<num>().map((e) => e.toInt()).where((n) => n > 0).toList();
+      if (parsed.isNotEmpty) audioSeatOptions = parsed;
+    }
     final plans = j['verification_plans'];
     if (plans is List && plans.isNotEmpty) {
       final parsed = <VerificationPlanOption>[];
