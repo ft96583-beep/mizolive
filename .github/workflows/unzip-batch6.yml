@@ -1,0 +1,28 @@
+name: Unzip Batch 6
+on:
+  push:
+    paths:
+      - batch6-push.zip
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unzip and commit Batch 6 files
+        run: |
+          if [ ! -f batch6-push.zip ]; then
+            echo "No batch6-push.zip found, nothing to do."
+            exit 0
+          fi
+          unzip -o batch6-push.zip
+          git config user.name "Muse"
+          git config user.email "muse@local"
+          git add BACKEND-HANDOVER.md android/app/src/main/res/mipmap-hdpi/ic_launcher.png android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png android/app/src/main/res/mipmap-mdpi/ic_launcher.png android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png android/app/src/main/res/mipmap-xhdpi/ic_launcher.png android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png lib/data/app_config.dart lib/screens/camera_screen.dart lib/screens/discover_screen.dart lib/screens/go_live_screen.dart lib/screens/home_screen.dart lib/screens/host_profile_screen.dart lib/screens/id_transfer_screen.dart lib/screens/live_approval_screen.dart lib/screens/live_room_screen.dart lib/screens/login_screen.dart lib/screens/manual_payment_screen.dart lib/screens/messages_screen.dart lib/screens/new_reel_screen.dart lib/screens/posts_feed_screen.dart lib/screens/premium_screen.dart lib/screens/profile_screen.dart lib/screens/wallet_screen.dart lib/services/api_service.dart lib/services/notification_service.dart lib/services/post_service.dart lib/state/app_state.dart lib/widgets/comments_sheet.dart lib/widgets/local_camera.dart lib/widgets/post_video_thumb.dart lib/widgets/share_sheet.dart pubspec.lock pubspec.yaml
+          git rm --ignore-unmatch batch6-push.zip
+          git status --short
+          git commit -m "Batch 6: 4-video review fixes (32 items) + links system + draft-resume fix" || echo "Nothing to commit"
+          git push
