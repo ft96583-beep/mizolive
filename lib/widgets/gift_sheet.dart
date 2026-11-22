@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/app_theme.dart';
 import '../data/app_config.dart';
 import '../data/catalog.dart';
@@ -33,6 +36,76 @@ class _GiftSheetState extends State<GiftSheet> {
   GiftItem? _selected;
   int _qty = 1;
   static const _qtyOptions = [1, 5, 10, 99];
+  bool _precached = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Batch 7 (Boss, gifts rules): EVERY gift asset loads IN
+    // ADVANCE when the sheet opens — the animation can never
+    // play from a half-loaded or bypassed asset.
+    if (_precached) return;
+    _precached = true;
+    for (final g in AppConfig.effectiveGifts()) {
+      final url = g.imageUrl;
+      if (url == null || url.isEmpty) continue;
+      try {
+        if (url.toLowerCase().endsWith('.svg')) {
+          // flutter_svg 2.x: warming the loader's bytes warms the
+          // SVG cache — the picture renders instantly later.
+          unawaited(SvgPicture.network(url).bytesLoader.loadBytes(context));
+        } else {
+          precacheImage(NetworkImage(url), context);
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Per-gift preview (Batch 7, Boss): big art + name + coins +
+  /// a Send button — the "View" button on every gift tile.
+  void _previewGift(GiftItem g) {
+    final state = AppState.instance;
+    final total = g.coins * _qty;
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(g.name, style: ts(16.5, FontWeight.w900, AppColors.textPrimary)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            g.imageUrl != null
+                ? RemoteMedia(url: g.imageUrl!, size: 110, borderRadius: 55)
+                : Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: g.colors)),
+                    child: Icon(g.icon, color: Colors.white, size: 52),
+                  ),
+            const SizedBox(height: 14),
+            Text('${g.coins} coins each  •  x$_qty  •  $total total', style: ts(13, FontWeight.w800, AppColors.primaryText)),
+            const SizedBox(height: 6),
+            Text('The animation plays only after the coins are spent and the host earns them.', style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4), textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Close', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () {
+              if (state.coins < total) {
+                Navigator.of(dctx).pop();
+                showAppSnack(context, 'Not enough coins — recharge first.');
+                return;
+              }
+              Navigator.of(dctx).pop();
+              Navigator.of(context).pop();
+              widget.onSend(g, _qty);
+            },
+            child: Text('Send • $total', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,9 +155,9 @@ class _GiftSheetState extends State<GiftSheet> {
             ),
             const SizedBox(height: 6),
             SizedBox(
-              height: 264,
+              height: 296,
               child: GridView.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.72),
                 itemCount: gifts.length,
                 itemBuilder: (context, i) {
                   final g = gifts[i];
@@ -130,6 +203,17 @@ class _GiftSheetState extends State<GiftSheet> {
                               Text('${g.coins}', style: ts(11, FontWeight.w700, AppColors.textSecondary)),
                             ],
                           ),
+                          const SizedBox(height: 5),
+                          // Batch 7 (Boss): View button on every
+                          // gift — opens the big preview.
+                          Pressable(
+                            onTap: () => _previewGift(g),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(999)),
+                              child: Text('View', style: ts(10, FontWeight.w900, AppColors.primaryText)),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -138,6 +222,26 @@ class _GiftSheetState extends State<GiftSheet> {
                 },
               ),
             ),
+            // Batch 7 (Boss): the selected gift's summary — title
+            // + coins + quantity, always visible before sending.
+            if (_selected != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    if (_selected!.imageUrl != null)
+                      RemoteMedia(url: _selected!.imageUrl!, size: 30, borderRadius: 15)
+                    else
+                      Container(width: 30, height: 30, decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: _selected!.colors)), child: Icon(_selected!.icon, color: Colors.white, size: 15)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(_selected!.name, style: ts(13.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    Text('${_selected!.coins} coins × $_qty = $total', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [

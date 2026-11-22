@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../data/app_config.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../services/notification_service.dart';
 import '../widgets/common.dart';
+import '../widgets/share_sheet.dart';
+import 'wallet_screen.dart';
 
 /// Host Center (video issue #23): the host's own dashboard —
 /// real session counters, level & seat rules, earnings overview
@@ -102,10 +106,14 @@ class HostCenterScreen extends StatelessWidget {
                       children: [
                         Text('Audio rooms open more guest seats as your host level grows.', style: ts(13, FontWeight.w600, AppColors.textSecondary, height: 1.45)),
                         const SizedBox(height: 10),
+                        // Batch 7 (F-26): the bands match Go Live
+                        // and AppConfig.seatsForLevel — Level 30+
+                        // is 16 seats, 40+ is 32.
                         _seatRow('Level 1–9', '2 seats'),
                         _seatRow('Level 10–19', '4 seats'),
-                        _seatRow('Level 20–29', '6 seats'),
-                        _seatRow('Level 30+', '8 seats'),
+                        _seatRow('Level 20–29', '8 seats'),
+                        _seatRow('Level 30–39', '16 seats'),
+                        _seatRow('Level 40+', '32 seats'),
                         const SizedBox(height: 6),
                         Text('Your level ${s.userLevel} opens up to ${_seatsFor(s.userLevel)} guest seats. Seat bands are managed by the admin.', style: ts(11.5, FontWeight.w600, AppColors.textMuted, height: 1.4)),
                       ],
@@ -113,7 +121,76 @@ class HostCenterScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                const FadeSlideIn(index: 6, child: SectionHeader(title: 'Host tips')),
+                // Batch 7 (F-25/F-24 — Hamza video): Wallet &
+                // payouts moved here from the Profile menu, and
+                // the referral entry lives here too.
+                const FadeSlideIn(index: 6, child: SectionHeader(title: 'Wallet & referral')),
+                const SizedBox(height: 10),
+                FadeSlideIn(
+                  index: 7,
+                  child: SurfaceCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Column(
+                      children: [
+                        Pressable(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen())),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Row(
+                              children: [
+                                Container(width: 38, height: 38, decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)), child: Icon(Icons.account_balance_wallet_outlined, size: 19, color: AppColors.primaryText)),
+                                const SizedBox(width: 12),
+                                Expanded(child: Text('Wallet & payouts', style: ts(14, FontWeight.w800, AppColors.textPrimary))),
+                                Text('${s.coins} coins • ${s.diamonds} diamonds', style: ts(12, FontWeight.w700, AppColors.textMuted)),
+                                const SizedBox(width: 8),
+                                Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            children: [
+                              Container(width: 38, height: 38, decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)), child: Icon(Icons.person_add_alt_1, size: 19, color: AppColors.primaryText)),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Referral code', style: ts(14, FontWeight.w800, AppColors.textPrimary)),
+                                    Text('Invite friends — you both earn the admin-set reward', style: ts(11, FontWeight.w600, AppColors.textMuted, height: 1.35)),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(9)),
+                                child: Text(s.myReferralCode, style: ts(13, FontWeight.w900, AppColors.primaryText)),
+                              ),
+                              const SizedBox(width: 7),
+                              Pressable(
+                                onTap: () async {
+                                  await Clipboard.setData(ClipboardData(text: AppConfig.referralLink(s.myReferralCode)));
+                                  if (context.mounted) showAppSnack(context, 'Referral link copied.');
+                                },
+                                child: Container(width: 32, height: 32, decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.copy_rounded, size: 15, color: Colors.white)),
+                              ),
+                              const SizedBox(width: 7),
+                              Pressable(
+                                onTap: () => ShareSheet.show(context, title: 'Share your referral link', link: AppConfig.referralLink(s.myReferralCode)),
+                                child: Container(width: 32, height: 32, decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(10)), child: Icon(Icons.share_outlined, size: 16, color: AppColors.primaryText)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const FadeSlideIn(index: 8, child: SectionHeader(title: 'Host tips')),
                 const SizedBox(height: 10),
                 FadeSlideIn(
                   index: 7,
@@ -155,12 +232,7 @@ class HostCenterScreen extends StatelessWidget {
     );
   }
 
-  int _seatsFor(int level) {
-    if (level >= 30) return 8;
-    if (level >= 20) return 6;
-    if (level >= 10) return 4;
-    return 2;
-  }
+  int _seatsFor(int level) => AppConfig.seatsForLevel(level);
 
   Widget _statCard(IconData icon, String value, String label) {
     return Container(

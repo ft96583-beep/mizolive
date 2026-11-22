@@ -522,7 +522,7 @@ class _PostMedia extends StatelessWidget {
     }
     final Widget image = post.isRemoteMedia
         ? Image.network(post.path, height: 260, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(height: 260, color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted)))
-        : Image.file(File(post.path), height: 260, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(height: 260, color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted)));
+        : Image.file(File(post.path), height: 260, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P'));
     return image;
   }
 }

@@ -1,15 +1,22 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:record/record.dart';
+import '../data/app_config.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../data/chat_request.dart';
 import '../services/api_service.dart';
+import '../services/local_files.dart';
 import '../state/app_state.dart';
 import '../services/notification_service.dart';
 import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
 import '../widgets/gift_animation.dart';
 import '../widgets/payment_flow.dart';
+import 'premium_screen.dart';
 import 'wallet_screen.dart';
 
 /// One-to-one chat. Starts empty — messages exist only when the
@@ -30,7 +37,12 @@ class _Msg {
   final bool mine;
   final bool isGift;
   final String? giftName;
-  const _Msg(this.text, {this.mine = false, this.isGift = false, this.giftName});
+  // Batch 7 (F-02): voice messages — text is empty, the audio
+  // lives at voicePath for voiceDurationSec seconds.
+  final bool isVoice;
+  final String? voicePath;
+  final int voiceDurationSec;
+  const _Msg(this.text, {this.mine = false, this.isGift = false, this.giftName, this.isVoice = false, this.voicePath, this.voiceDurationSec = 0});
 }
 
 class _ChatScreenState extends State<ChatScreen> {
@@ -40,6 +52,14 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _sending = false;
   GiftItem? _animGift;
   ChatRequest? _request;
+  // Batch 7 (F-02): voice messages — one recorder, one player.
+  AudioRecorder? _recorder;
+  bool _recording = false;
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
+  final AudioPlayer _player = AudioPlayer();
+  String? _playingPath;
+  bool _playing = false;
 
   @override
   void initState() {
@@ -47,8 +67,11 @@ class _ChatScreenState extends State<ChatScreen> {
     _request = AppState.instance.requestForPeer(widget.peer.id);
     // Device-local messages of an accepted conversation.
     for (final m in AppState.instance.localMessagesFor(widget.peer.id)) {
-      _msgs.add(_Msg(m.text, mine: m.mine));
+      _msgs.add(_Msg(m.text, mine: m.mine, isVoice: m.isVoice, voicePath: m.voicePath, voiceDurationSec: m.voiceDurationSec));
     }
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _playing = false);
+    });
     // The request message itself shows in the conversation.
     final r = _request;
     if (r != null && r.status == ChatRequestStatus.pending) {
@@ -77,6 +100,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _recordTimer?.cancel();
+    _recorder?.dispose();
+    _player.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -161,6 +187,82 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollDown();
   }
 
+  /// Voice messages (Batch 7, F-02 — Hamza video): tap the mic
+  /// to start recording, tap again to stop and send. The audio is
+  /// stored in the app documents dir and the message is persisted
+  /// like a text message (LocalChatMessage isVoice fields).
+  Future<void> _toggleRecord() async {
+    if (_composerLocked) return;
+    if (_recording) {
+      final path = await _recorder?.stop();
+      _recordTimer?.cancel();
+      final seconds = _recordSeconds;
+      setState(() {
+        _recording = false;
+        _recordSeconds = 0;
+      });
+      if (path != null && path.isNotEmpty && seconds > 0) {
+        _sendVoice(path, seconds);
+      }
+      return;
+    }
+    final recorder = _recorder ??= AudioRecorder();
+    final ok = await recorder.hasPermission();
+    if (!ok) {
+      showAppSnack(context, 'Microphone permission is needed to record a voice message.');
+      return;
+    }
+    final path = await LocalFiles.appDirPath(LocalFiles.voiceFileName());
+    try {
+      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+    } catch (_) {
+      showAppSnack(context, 'Could not start recording.');
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recordSeconds = 0;
+    });
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _recordSeconds++);
+      // 2-minute cap — stop and send automatically.
+      if (_recordSeconds >= 120) _toggleRecord();
+    });
+  }
+
+  void _sendVoice(String path, int seconds) {
+    final s = AppState.instance;
+    s.addLocalChatMessage(widget.peer.id, LocalChatMessage(text: '', mine: true, createdAtMs: DateTime.now().millisecondsSinceEpoch, isVoice: true, voicePath: path, voiceDurationSec: seconds));
+    setState(() => _msgs.add(_Msg('', mine: true, isVoice: true, voicePath: path, voiceDurationSec: seconds)));
+    _scrollDown();
+  }
+
+  String _voiceLabel(int seconds) {
+    final m = seconds ~/ 60;
+    final sec = seconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _togglePlay(_Msg m) async {
+    final path = m.voicePath;
+    if (path == null || path.isEmpty) return;
+    if (_playing && _playingPath == path) {
+      await _player.pause();
+      setState(() => _playing = false);
+      return;
+    }
+    try {
+      await _player.play(DeviceFileSource(path));
+      setState(() {
+        _playing = true;
+        _playingPath = path;
+      });
+    } catch (_) {
+      showAppSnack(context, 'Could not play this voice message.');
+    }
+  }
+
   Future<void> _sendGift(GiftItem gift, int qty) async {
     final r = await ApiService.sendGift(roomId: 'chat-${widget.peer.id}', giftId: gift.id, qty: qty);
     if (!mounted) return;
@@ -215,8 +317,8 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
-          IconButton(icon: const Icon(Icons.call_outlined, size: 22), onPressed: () => showAppSnack(context, 'Calls will be available when the service is connected.')),
-          IconButton(icon: const Icon(Icons.videocam_outlined, size: 24), onPressed: () => showAppSnack(context, 'Calls will be available when the service is connected.')),
+          IconButton(icon: const Icon(Icons.call_outlined, size: 22), onPressed: () => _showCallSheet(false)),
+          IconButton(icon: const Icon(Icons.videocam_outlined, size: 24), onPressed: () => _showCallSheet(true)),
         ],
       ),
       body: Stack(
@@ -368,11 +470,151 @@ class _ChatScreenState extends State<ChatScreen> {
             border: m.isGift || m.mine ? null : Border.all(color: AppColors.border),
             boxShadow: AppShadows.card,
           ),
-          child: Row(
+          child: m.isVoice
+              ? _voiceBubble(m)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (m.isGift) ...[Icon(Icons.card_giftcard, size: 17, color: Colors.white), const SizedBox(width: 7)],
+                    Flexible(child: Text(m.text, style: ts(13.5, FontWeight.w600, m.mine || m.isGift ? Colors.white : AppColors.textPrimary, height: 1.35))),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _voiceBubble(_Msg m) {
+    final isThisPlaying = _playing && _playingPath == m.voicePath;
+    final color = m.mine ? Colors.white : AppColors.primaryText;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Pressable(
+          onTap: () => _togglePlay(m),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: m.mine ? Colors.white.withValues(alpha: 0.25) : AppColors.primarySoft, shape: BoxShape.circle),
+            child: Icon(isThisPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 19, color: color),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Simple waveform bars (decorative — the real audio plays
+        // through the player above).
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 12; i++)
+              Container(
+                width: 3,
+                height: 6.0 + ((i * 7) % 12),
+                margin: const EdgeInsets.only(right: 2),
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.75), borderRadius: BorderRadius.circular(2)),
+              ),
+          ],
+        ),
+        const SizedBox(width: 8),
+        Text(_voiceLabel(m.voiceDurationSec), style: ts(12, FontWeight.w800, color)),
+      ],
+    );
+  }
+
+  /// Paid voice/video calls (Batch 7, F-03 — Hamza video):
+  /// Premium-gated, the host sets the per-minute coin price, and
+  /// the sheet never fakes a live call — starting one says plainly
+  /// that calls begin when the backend connects (Agora).
+  void _showCallSheet(bool isVideo) {
+    final s = AppState.instance;
+    final defaultPrice = AppConfig.defaultCallPricePerMinCoins;
+    final pricePerMin = defaultPrice > 0 ? defaultPrice : 10;
+    final isDemoPrice = defaultPrice <= 0;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (bctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (m.isGift) ...[Icon(Icons.card_giftcard, size: 17, color: Colors.white), const SizedBox(width: 7)],
-              Flexible(child: Text(m.text, style: ts(13.5, FontWeight.w600, m.mine || m.isGift ? Colors.white : AppColors.textPrimary, height: 1.35))),
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  AvatarCircle(host: widget.peer, size: 46),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${isVideo ? 'Video' : 'Voice'} call — ${widget.peer.name}', style: ts(15.5, FontWeight.w900, AppColors.textPrimary)),
+                        Text('$pricePerMin coins / minute${isDemoPrice ? ' (demo price — the host sets the real rate)' : ''}', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (!s.isPremium)
+                Container(
+                  padding: const EdgeInsets.all(13),
+                  decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(14)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.workspace_premium_rounded, size: 20, color: AppColors.goldText),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Calls need a Premium plan.', style: ts(12.5, FontWeight.w700, AppColors.goldText))),
+                    ],
+                  ),
+                )
+              else
+                Text('You have ${s.coins} coins — 1 minute costs $pricePerMin coins.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary)),
+              const SizedBox(height: 12),
+              // Your rate — what others pay per minute to call you.
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Your rate per minute', style: ts(13, FontWeight.w800, AppColors.textPrimary))),
+                    Pressable(
+                      onTap: () => setState(() => s.setCallPricePerMin((s.myCallPricePerMinCoins - 5).clamp(0, 1000))),
+                      child: Container(width: 30, height: 30, decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(9)), child: const Icon(Icons.remove_rounded, size: 17)),
+                    ),
+                    const SizedBox(width: 9),
+                    Text('${s.myCallPricePerMinCoins} coins', style: ts(13, FontWeight.w900, AppColors.primaryText)),
+                    const SizedBox(width: 9),
+                    Pressable(
+                      onTap: () => setState(() => s.setCallPricePerMin((s.myCallPricePerMinCoins + 5).clamp(0, 1000))),
+                      child: Container(width: 30, height: 30, decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(9)), child: const Icon(Icons.add_rounded, size: 17)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              GradientButton(
+                label: s.isPremium ? 'Start ${isVideo ? 'video' : 'voice'} call' : 'View Premium plans',
+                onTap: () {
+                  Navigator.of(bctx).pop();
+                  if (!s.isPremium) {
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen()));
+                    return;
+                  }
+                  showDialog<void>(
+                    context: context,
+                    builder: (dctx) => AlertDialog(
+                      title: Text('${isVideo ? 'Video' : 'Voice'} call', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+                      content: Text('Calls start when the backend connects (Agora). This is a demo — no real call is placed and no coins are charged.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                      actions: [TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('OK', style: ts(13.5, FontWeight.w800, AppColors.primary)))],
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -396,22 +638,48 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             }),
             _composerBtn(Icons.emoji_emotions_outlined, AppColors.goldText, () => showAppSnack(context, 'Stickers will be available when messaging is connected.')),
-            Expanded(
-              child: TextField(
-                controller: _input,
-                enabled: !_composerLocked,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                decoration: InputDecoration(
-                  hintText: _composerHint,
-                  filled: true,
-                  fillColor: AppColors.surfaceAlt,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: AppColors.primary, width: 1.4)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                ),
+            // Batch 7 (F-02): mic — tap to record, tap again to
+            // stop and send the voice message.
+            Pressable(
+              onTap: _composerLocked ? null : _toggleRecord,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: _recording ? AppColors.rose : AppColors.surfaceAlt, shape: BoxShape.circle),
+                child: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 21, color: _recording ? Colors.white : AppColors.textPrimary),
               ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _recording
+                  ? Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(color: AppColors.rose.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: AppColors.rose.withValues(alpha: 0.4))),
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          Container(width: 9, height: 9, decoration: const BoxDecoration(color: AppColors.rose, shape: BoxShape.circle)),
+                          const SizedBox(width: 8),
+                          Text('Recording ${_voiceLabel(_recordSeconds)} — tap mic to send', style: ts(12.5, FontWeight.w700, AppColors.rose)),
+                        ],
+                      ),
+                    )
+                  : TextField(
+                      controller: _input,
+                      enabled: !_composerLocked,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        hintText: _composerHint,
+                        filled: true,
+                        fillColor: AppColors.surfaceAlt,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: AppColors.primary, width: 1.4)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                      ),
+                    ),
             ),
             const SizedBox(width: 8),
             Pressable(

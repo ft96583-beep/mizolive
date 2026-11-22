@@ -515,6 +515,67 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
     );
   }
 
+  /// Split view (Batch 7, F-21 — Hamza video): when a guest
+  /// occupies a seat, the top of the room becomes a split panel —
+  /// host on one side, the guest on the other — instead of the
+  /// host circle alone.
+  Widget _splitPanel(Host guest, bool guestMicLive) {
+    Widget side({required Widget avatar, required String name, required String role, required bool micLive}) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white.withValues(alpha: 0.18))),
+          child: Column(
+            children: [
+              SpeakingRing(
+                active: micLive,
+                child: avatar,
+              ),
+              const SizedBox(height: 8),
+              Text(name, style: ts(13.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(role, style: ts(11, FontWeight.w600, AppColors.onMediaMuted)),
+                  const SizedBox(width: 5),
+                  Icon(micLive ? Icons.mic_rounded : Icons.mic_off_rounded, size: 13, color: micLive ? AppColors.pakGreen : AppColors.onMediaMuted),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        side(
+          avatar: _iAmHost ? const UserAvatar(size: 64, ring: true) : AvatarCircle(host: _host, size: 64, ring: true),
+          name: _iAmHost ? 'You (Host)' : _host.name,
+          role: 'Host • Lv.${_host.level}',
+          micLive: _iAmHost ? !_muted : true,
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: Text('×', style: ts(15, FontWeight.w900, Colors.white)),
+          ),
+        ),
+        side(
+          avatar: AvatarCircle(host: guest, size: 64, ring: true),
+          name: guest.name,
+          role: 'Guest • Lv.${guest.level}',
+          micLive: guestMicLive,
+        ),
+      ],
+    );
+  }
+
   Widget _seats() {
     // Seats render in rows of 4 (2, 4, 6 or 8 per the Go Live
     // picker — video issue #12).
@@ -530,48 +591,61 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
       );
       if (start + 4 < _guests.seats.length) rows.add(const SizedBox(height: 12));
     }
+    // Batch 7 (F-21): a seated guest turns the top into the
+    // split panel; with no guest the host circle shows as before.
+    GuestSeat? occupied;
+    for (final st in _guests.seats) {
+      if (!st.isEmpty) {
+        occupied = st;
+        break;
+      }
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
       child: Column(
         children: [
-          // Host seat with speaking pulse
-          AnimatedBuilder(
-            animation: _pulse,
-            builder: (context, child) {
-              final ring = 1 + math.sin(_pulse.value * math.pi) * 0.06;
-              return Transform.scale(scale: ring, child: child);
-            },
-            child: SpeakingRing(
-              active: _iAmHost ? !_muted : true,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 2)),
-                  ),
-                  if (_iAmHost) const UserAvatar(size: 82, ring: true) else AvatarCircle(host: _host, size: 82, ring: true),
-                ],
+          if (occupied != null && occupied.guest != null)
+            _splitPanel(occupied.guest!, occupied.micLive)
+          else ...[
+            // Host seat with speaking pulse
+            AnimatedBuilder(
+              animation: _pulse,
+              builder: (context, child) {
+                final ring = 1 + math.sin(_pulse.value * math.pi) * 0.06;
+                return Transform.scale(scale: ring, child: child);
+              },
+              child: SpeakingRing(
+                active: _iAmHost ? !_muted : true,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 2)),
+                    ),
+                    if (_iAmHost) const UserAvatar(size: 82, ring: true) else AvatarCircle(host: _host, size: 82, ring: true),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(child: Text(_iAmHost ? 'You (Host)' : _host.name, style: ts(14, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
-              if (_host.verified && !_iAmHost) ...[const SizedBox(width: 5), const VerifiedTick(size: 15)],
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const LiveBadge(fontSize: 8.5),
-              const SizedBox(width: 6),
-              Text('Host • Lv.${_host.level}', style: ts(11, FontWeight.w600, AppColors.onMediaMuted)),
-            ],
-          ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(child: Text(_iAmHost ? 'You (Host)' : _host.name, style: ts(14, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (_host.verified && !_iAmHost) ...[const SizedBox(width: 5), const VerifiedTick(size: 15)],
+              ],
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const LiveBadge(fontSize: 8.5),
+                const SizedBox(width: 6),
+                Text('Host • Lv.${_host.level}', style: ts(11, FontWeight.w600, AppColors.onMediaMuted)),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           // Guest seats — request/invite tiles until real guests join
           ...rows,

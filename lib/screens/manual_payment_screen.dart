@@ -16,11 +16,14 @@ import '../widgets/remote_media.dart';
 /// Manual payment flow (Batch 3 — the video's flow, replacing the
 /// "Payments are not live yet" dialog):
 ///
-///   Recharge → pick one of the admin's 5 methods → the account
+///   Recharge → pick one of the admin's methods → the account
 ///   number + QR show with the amount already set (the user never
 ///   types an amount) → Pay Now (in their banking app) → the
-///   instructions page → submit the transaction ID + an optional
-///   screenshot → the request goes to the admin.
+///   instructions page → submit the transaction ID (NUMBERS ONLY)
+///   + a REQUIRED screenshot → the request goes to the admin.
+///   (Batch 7, Boss 2026-11-22: TID me sirf number likhe ja
+///   sakte hain — koi letter nahi; screenshot optional NAHI,
+///   lazmi hai. This also settles the V4 video question.)
 ///
 /// The methods come from GET /config -> `payment_methods` — the
 /// app NEVER hard-codes account numbers. When the admin has not
@@ -78,6 +81,18 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
     final tid = _tid.text.trim();
     if (tid.length < 4) {
       setState(() => _error = tr('pay.tidTooShort'));
+      return;
+    }
+    // Batch 7 (Boss, 2026-11-22): the Transaction ID accepts
+    // NUMBERS ONLY — no letters at all.
+    if (!RegExp(r'^[0-9]+$').hasMatch(tid)) {
+      setState(() => _error = tr('pay.tidDigitsOnly'));
+      return;
+    }
+    // Batch 7 (Boss, 2026-11-22): the payment screenshot is
+    // REQUIRED — the request cannot be submitted without it.
+    if (_proofPath == null) {
+      setState(() => _error = tr('pay.screenshotRequired'));
       return;
     }
     final m = _method!;
@@ -367,7 +382,7 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                 const SizedBox(height: 8),
                 _howToStep('1', 'Open your ${m.name} app and send exactly ${AppConfig.money(widget.amountRs)} to the account above.'),
                 _howToStep('2', 'Copy the Transaction ID from your payment receipt — it is the reference number your app shows after you pay.'),
-                _howToStep('3', 'Come back here, tap "I have paid", and paste the Transaction ID (a screenshot is optional).'),
+                _howToStep('3', 'Come back here, tap "I have paid", and paste the Transaction ID (numbers only) with your payment screenshot — the screenshot is required.'),
                 _howToStep('4', 'The admin checks your payment, usually within 1–4 hours.'),
               ],
             ),
@@ -455,7 +470,8 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
               children: [
                 TextField(
                   controller: _tid,
-                  textCapitalization: TextCapitalization.characters,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   textInputAction: TextInputAction.done,
                   decoration: InputDecoration(
                     labelText: tr('pay.transactionId'),
@@ -465,7 +481,7 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  'Your Transaction ID is the reference number shown on your payment receipt after you pay — paste it here.',
+                  'Your Transaction ID is the reference number shown on your payment receipt after you pay — numbers only, no letters.',
                   style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4),
                 ),
                 const SizedBox(height: 14),
@@ -480,7 +496,7 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
                         const SizedBox(width: 11),
                         Expanded(
                           child: Text(
-                            _proofPath == null ? tr('pay.screenshotOptional') : tr('pay.screenshotAdded'),
+                            _proofPath == null ? tr('pay.screenshotRequiredLabel') : tr('pay.screenshotAdded'),
                             style: ts(13, FontWeight.w700, _proofPath == null ? AppColors.textSecondary : AppColors.textPrimary),
                           ),
                         ),

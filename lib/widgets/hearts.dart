@@ -18,9 +18,11 @@ class _Heart {
   final double speed;
   final double swayPhase;
   final double size;
-  final Color color;
+  // Batch 7 (F-27): hearts are GRADIENT now (two colours) with a
+  // white highlight — bigger and glossier than before.
+  final List<Color> colors;
   final double spin;
-  _Heart({required this.x, required this.speed, required this.swayPhase, required this.size, required this.color, required this.spin}) : y = 0;
+  _Heart({required this.x, required this.speed, required this.swayPhase, required this.size, required this.colors, required this.spin}) : y = 0;
 }
 
 class _HeartsOverlayState extends State<HeartsOverlay> with SingleTickerProviderStateMixin {
@@ -29,7 +31,13 @@ class _HeartsOverlayState extends State<HeartsOverlay> with SingleTickerProvider
   final _rnd = math.Random();
   DateTime _last = DateTime.now();
 
-  static const _colors = [AppColors.rose, AppColors.pink, AppColors.gold, AppColors.sky, AppColors.pakGreen];
+  static const _colorPairs = [
+    [AppColors.rose, AppColors.pink],
+    [AppColors.pink, AppColors.gold],
+    [AppColors.gold, Color(0xFFF97316)],
+    [AppColors.sky, AppColors.primary],
+    [AppColors.pakGreen, Color(0xFF14B8A6)],
+  ];
 
   @override
   void initState() {
@@ -40,13 +48,13 @@ class _HeartsOverlayState extends State<HeartsOverlay> with SingleTickerProvider
   }
 
   void _spawn() {
-    for (var i = 0; i < 7; i++) {
+    for (var i = 0; i < 8; i++) {
       _hearts.add(_Heart(
         x: 0.78 + _rnd.nextDouble() * 0.18,
         speed: 0.28 + _rnd.nextDouble() * 0.25,
         swayPhase: _rnd.nextDouble() * math.pi * 2,
-        size: 16 + _rnd.nextDouble() * 16,
-        color: _colors[_rnd.nextInt(_colors.length)],
+        size: 20 + _rnd.nextDouble() * 20,
+        colors: _colorPairs[_rnd.nextInt(_colorPairs.length)],
         spin: (_rnd.nextDouble() - 0.5) * 0.9,
       ));
     }
@@ -98,13 +106,40 @@ class _HeartsPainter extends CustomPainter {
       final sway = math.sin(h.y * 6 + h.swayPhase) * 14;
       final cx = h.x * size.width + sway;
       final cy = size.height - h.y * size.height * 0.55 - 90;
-      final fade = h.y < 0.75 ? 1.0 : (1.05 - h.y) / 0.3;
+      final fade = (h.y < 0.75 ? 1.0 : (1.05 - h.y) / 0.3).clamp(0.0, 1.0);
+      final path = _heartPath(h.size);
       canvas.save();
       canvas.translate(cx, cy);
       canvas.rotate(h.spin * h.y);
+      // Soft glow behind the heart.
       canvas.drawPath(
-        _heartPath(h.size),
-        Paint()..color = h.color.withValues(alpha: 0.9 * fade.clamp(0, 1)),
+        path,
+        Paint()
+          ..color = h.colors.first.withValues(alpha: 0.35 * fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+      );
+      // The heart itself — vertical gradient fill.
+      final rect = Rect.fromCenter(center: Offset.zero, width: h.size * 1.7, height: h.size * 1.7);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(colors: h.colors, begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(rect)
+          ..color = Colors.white.withValues(alpha: 0) // shader wins
+          ..style = PaintingStyle.fill,
+      );
+      // White highlight — a small shine on the upper-left lobe.
+      canvas.drawCircle(
+        Offset(-h.size * 0.2, -h.size * 0.38),
+        h.size * 0.11,
+        Paint()..color = Colors.white.withValues(alpha: 0.75 * fade),
+      );
+      // Thin white edge so the heart pops on dark video.
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.25 * fade)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
       );
       canvas.restore();
     }

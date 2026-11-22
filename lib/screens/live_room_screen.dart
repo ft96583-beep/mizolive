@@ -68,6 +68,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   int _likes = 0;
   int _pkLeft = 0;
   int _pkRight = 0;
+
+  /// PK countdown (Batch 7, F-01): a PK round lasts 2 minutes.
+  Timer? _pkTimer;
+  int _pkSecondsLeft = 120;
   ChatMsg? _pinnedMsg;
   int _filterIndex = 0;
   // Batch 6 (V1-F5/F6/F7): host camera flip + mic mute + PK
@@ -101,6 +105,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _elapsed++);
     });
+    // Batch 7 (F-01): PK rooms open with the countdown running.
+    if (widget.room.isPk) _startPkTimer();
   }
 
   void _onGuestsChanged() {
@@ -112,6 +118,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _guests.removeListener(_onGuestsChanged);
     _clock?.cancel();
     _comboTimer?.cancel();
+    _pkTimer?.cancel();
     _input.dispose();
     _scroll.dispose();
     _heartsBurst.dispose();
@@ -426,9 +433,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _like,
-              child: _iAmHost
-                  ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
-                  : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+              // Batch 7 (F-01): PK shows both hosts side by side.
+              child: _pkActive
+                  ? _pkSplitView()
+                  : _iAmHost
+                      ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
+                      : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
             ),
           ),
           // Host beauty-filter tint (#19).
@@ -562,11 +572,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// True while a PK is live (score bar on screen).
+  bool get _pkActive => widget.room.isPk || _pkOpponentName != null;
+
   /// Host control rail (Batch 6, V1-F5): camera flip + mic mute.
+  /// Batch 7 (P0-4): the rail sits BELOW the PK bar while a PK
+  /// is active — at top 132 it covered the host's name box.
   Widget _hostControlRail() {
     return Positioned(
       left: 12,
-      top: 132,
+      top: _pkActive ? 216 : 132,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -655,6 +670,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     _pkLeft = 0;
                     _pkRight = 0;
                   });
+                  _startPkTimer();
                   showAppSnack(context, 'PK challenge sent to ${h.name} (DEMO).');
                 }),
             ],
@@ -794,6 +810,116 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// Starts (or restarts) the 2-minute PK countdown. At zero the
+  /// demo PK ends; a PK room starts the next round.
+  void _startPkTimer() {
+    _pkTimer?.cancel();
+    _pkSecondsLeft = 120;
+    _pkTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_pkSecondsLeft <= 1) {
+        t.cancel();
+        if (_pkOpponentName != null && !widget.room.isPk) {
+          final winner = _pkLeft == _pkRight ? 'It is a draw' : (_pkLeft > _pkRight ? 'You won the PK' : '${_pkOpponentName!} won the PK');
+          setState(() {
+            _pkOpponentName = null;
+            _pkLeft = 0;
+            _pkRight = 0;
+          });
+          showAppSnack(context, 'PK ended — $winner.');
+        } else {
+          _startPkTimer();
+        }
+        return;
+      }
+      setState(() => _pkSecondsLeft--);
+    });
+  }
+
+  void _stopPkTimer() {
+    _pkTimer?.cancel();
+    _pkTimer = null;
+  }
+
+  String get _pkClockLabel {
+    final m = _pkSecondsLeft ~/ 60;
+    final sec = _pkSecondsLeft % 60;
+    return '${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
+  }
+
+  /// PK split screen (Batch 7, F-01 — Hamza video): BOTH hosts
+  /// side by side, like the reference app's PK room — the
+  /// opponent's panel on top, your video below, with the
+  /// countdown. The opponent's video is a labelled panel until
+  /// Agora connects (no fake video is shown).
+  Widget _pkSplitView() {
+    final opponent = _pkOpponentName ?? 'Opponent';
+    return Column(
+      children: [
+        Expanded(
+          child: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xFF3B1D2E), Color(0xFF1B2436)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedCover(seed: opponent.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P'),
+                Container(color: Colors.black.withValues(alpha: 0.35)),
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.giftGradient, border: Border.all(color: Colors.white, width: 2)),
+                        alignment: Alignment.center,
+                        child: Text(opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P', style: ts(26, FontWeight.w900, Colors.white)),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(opponent, style: ts(15, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Text('Opponent video connects with Agora', style: ts(11, FontWeight.w600, Colors.white70)),
+                      const SizedBox(height: 8),
+                      GlassPill(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Text('PK ends in $_pkClockLabel', style: ts(12.5, FontWeight.w900, Colors.white)),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  left: 14,
+                  child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('$_pkRight pts', style: ts(12, FontWeight.w900, Colors.white))),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _iAmHost
+                  ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
+                  : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+              Positioned(
+                bottom: 12,
+                left: 14,
+                child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('You • $_pkLeft pts', style: ts(12, FontWeight.w900, Colors.white))),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _pkBar() {
     final total = _pkLeft + _pkRight;
     final leftShare = total == 0 ? 0.5 : _pkLeft / total;
@@ -861,7 +987,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget _guestRail() {
     return Positioned(
       right: 12,
-      top: 132,
+      // Batch 7 (P0-4): same as the host rail — the PK bar's
+      // right name box sits at this height too.
+      top: _pkActive ? 216 : 132,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1025,7 +1153,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          _roundBtn(Icons.card_giftcard, _openGiftSheet, gradient: AppColors.giftGradient),
+          // Batch 7 (P0-7/F-27): hidden from the host + new icon.
+          if (!_iAmHost) _roundBtn(Icons.redeem, _openGiftSheet, gradient: AppColors.giftGradient),
           const SizedBox(width: 8),
           _roundBtn(Icons.more_horiz_rounded, _openMoreSheet),
         ],
@@ -1132,6 +1261,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 _sheetRow(Icons.sports_kabaddi_rounded, _pkOpponentName != null ? 'End PK challenge' : 'Send PK challenge', () {
                   Navigator.of(sctx).pop();
                   if (_pkOpponentName != null) {
+                    _stopPkTimer();
                     setState(() => _pkOpponentName = null);
                   } else {
                     _showPkSheet();

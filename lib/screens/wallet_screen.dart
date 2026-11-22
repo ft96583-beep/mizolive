@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
+import 'cashout_screen.dart';
 import 'kyc_screen.dart';
 import 'manual_payment_screen.dart';
 import 'rewards_screen.dart';
@@ -31,9 +32,6 @@ class WalletScreen extends StatefulWidget {
 
 class _WalletScreenState extends State<WalletScreen> {
   int _selectedPkg = 2;
-  String _payoutMethod = 'JazzCash';
-  final _payoutAmount = TextEditingController();
-  bool _payoutBusy = false;
   bool _preparing = false;
   List<Txn> _txns = [];
   bool _txnLoading = true;
@@ -44,12 +42,6 @@ class _WalletScreenState extends State<WalletScreen> {
     super.initState();
     _loadTxns();
     ApiService.getWallet();
-  }
-
-  @override
-  void dispose() {
-    _payoutAmount.dispose();
-    super.dispose();
   }
 
   Future<void> _loadTxns() async {
@@ -109,66 +101,6 @@ class _WalletScreenState extends State<WalletScreen> {
       showAppSnack(context, 'Recharge confirmed — your balance is updated.');
       _loadTxns();
     }
-  }
-
-  Future<void> _requestPayout() async {
-    // Batch 2, system 3 — withdrawal needs KYC approved. Anything
-    // else stops here with a clear message (never a fake payout).
-    if (AppState.instance.kycStatus != KycStatus.approved) {
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (dctx) => AlertDialog(
-          title: Text('KYC verification required', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
-          content: Text(
-            AppState.instance.kycStatus == KycStatus.pending
-                ? 'Your KYC is under review. An admin verifies it manually — payouts unlock as soon as it is approved.'
-                : 'Withdrawals need KYC verification (CNIC + selfie). Please verify your identity first.',
-            style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
-            TextButton(
-              onPressed: () => Navigator.of(dctx).pop(true),
-              child: Text(AppState.instance.kycStatus == KycStatus.pending ? 'View KYC status' : 'Verify KYC', style: ts(13.5, FontWeight.w800, AppColors.primary)),
-            ),
-          ],
-        ),
-      );
-      if (go == true && mounted) {
-        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const KycScreen()));
-      }
-      return;
-    }
-    final diamonds = int.tryParse(_payoutAmount.text.trim()) ?? 0;
-    if (diamonds <= 0) {
-      showAppSnack(context, 'Enter the number of diamonds to cash out.');
-      return;
-    }
-    if (diamonds > AppState.instance.diamonds) {
-      showAppSnack(context, 'You do not have that many diamonds.');
-      return;
-    }
-    setState(() => _payoutBusy = true);
-    final r = await ApiService.requestPayout(diamonds, _payoutMethod);
-    if (!mounted) return;
-    setState(() => _payoutBusy = false);
-    if (r.isUnavailable) {
-      await showServiceUnavailableSheet(
-        context,
-        title: 'Payouts are not live yet',
-        message: 'Cash-outs will be available as soon as payment services are connected. Your diamonds are safe in your wallet.',
-        summaryLabel: 'Requested payout',
-        summaryValue: '$diamonds diamonds via $_payoutMethod',
-      );
-      return;
-    }
-    if (r.isError) {
-      showAppSnack(context, r.message);
-      return;
-    }
-    _payoutAmount.clear();
-    showAppSnack(context, 'Payout request submitted for review.');
-    _loadTxns();
   }
 
   @override
@@ -462,50 +394,35 @@ class _WalletScreenState extends State<WalletScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
-                SurfaceCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.diamond, size: 19, color: AppColors.sky),
-                          const SizedBox(width: 7),
-                          Expanded(child: Text('You have ${s.diamonds} diamonds', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _payoutAmount,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Diamonds to cash out', hintText: 'e.g. 500'),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          for (final m in ['JazzCash', 'EasyPaisa']) ...[
-                            Expanded(
-                              child: Pressable(
-                                onTap: () => setState(() => _payoutMethod = m),
-                                child: AnimatedContainer(
-                                  duration: AppMotion.fast,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: _payoutMethod == m ? AppColors.primarySoft : AppColors.surfaceAlt,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(color: _payoutMethod == m ? AppColors.primary : Colors.transparent, width: 1.4),
-                                  ),
-                                  child: Text(m, style: ts(12.5, FontWeight.w800, _payoutMethod == m ? AppColors.primaryText : AppColors.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                ),
-                              ),
-                            ),
-                            if (m == 'JazzCash') const SizedBox(width: 9),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      GradientButton(label: 'Request payout', loading: _payoutBusy, onTap: _payoutBusy ? null : _requestPayout),
-                    ],
+                // Batch 7 (F-09): cash-out is a dedicated page now —
+                // the inline section is gone; this opens CashoutScreen.
+                Pressable(
+                  onTap: () async {
+                    final done = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => const CashoutScreen()));
+                    if (done == true && mounted) _loadTxns();
+                  },
+                  child: SurfaceCard(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
+                          child: Icon(Icons.diamond_outlined, size: 22, color: AppColors.primaryText),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Cash out', style: ts(14.5, FontWeight.w900, AppColors.textPrimary)),
+                              Text('You have ${s.diamonds} diamonds — convert them to PKR', style: ts(11.5, FontWeight.w600, AppColors.textSecondary, height: 1.35)),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 22),

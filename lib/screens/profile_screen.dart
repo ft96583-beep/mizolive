@@ -6,7 +6,9 @@ import '../theme/app_theme.dart';
 import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/post_video_thumb.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/local_files.dart';
 import '../services/post_service.dart';
@@ -14,11 +16,10 @@ import '../data/app_config.dart';
 import '../widgets/share_sheet.dart';
 import 'agency_screen.dart';
 import 'crop_photo_screen.dart';
-import 'posts_feed_screen.dart';
+import 'my_posts_screen.dart';
 import 'verification_screen.dart';
 import 'host_center_screen.dart';
 import 'wallet_screen.dart';
-import 'premium_screen.dart';
 import 'rewards_screen.dart';
 import 'rankings_screen.dart';
 import 'visitors_screen.dart';
@@ -141,6 +142,20 @@ class ProfileScreen extends StatelessWidget {
                                         ),
                                     ],
                                   ),
+                                  // Batch 7 (F-15): social links the
+                                  // user set in Edit Profile — tap
+                                  // opens them in the browser.
+                                  if (s.whatsappNumber.isNotEmpty || s.facebookUrl.isNotEmpty || s.instagramUrl.isNotEmpty || s.youtubeUrl.isNotEmpty) ...[
+                                    const SizedBox(height: 9),
+                                    Row(
+                                      children: [
+                                        if (s.whatsappNumber.isNotEmpty) _socialBtn('assets/brand/whatsapp.png', Icons.chat_bubble_rounded, () => _openLink(context, 'https://wa.me/${s.whatsappNumber.replaceAll(RegExp(r'[^0-9]'), '')}')),
+                                        if (s.facebookUrl.isNotEmpty) _socialBtn(null, Icons.facebook, () => _openLink(context, s.facebookUrl)),
+                                        if (s.instagramUrl.isNotEmpty) _socialBtn(null, Icons.camera_alt_outlined, () => _openLink(context, s.instagramUrl)),
+                                        if (s.youtubeUrl.isNotEmpty) _socialBtn(null, Icons.play_circle_fill_rounded, () => _openLink(context, s.youtubeUrl)),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -229,39 +244,6 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                // ---- Premium banner ----
-                FadeSlideIn(
-                  index: 2,
-                  child: Pressable(
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen())),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                      decoration: BoxDecoration(gradient: AppColors.premiumGradient, borderRadius: BorderRadius.circular(20), boxShadow: AppShadows.card),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(13)),
-                            child: Icon(Icons.workspace_premium, size: 23, color: AppColors.premiumInk),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(s.isPremium ? 'Premium • ${s.premiumPlanName}' : tr('home.joinPremium'), style: ts(15, FontWeight.w900, Colors.white)),
-                                Text(s.isPremium ? 'Premium perks are active on your account' : _premiumTiersLine(), style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted)),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: AppColors.goldSoft),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
                 // ---- Host Center + Agency (video issue #23) ----
                 // (Batch 4, video: the second VIP card below the
                 // Join Premium banner was removed — one Premium
@@ -337,60 +319,46 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 // ---- Referral code (video issue #33) ----
+                // Batch 7 (F-24 — Hamza video): the card is COMPACT
+                // now — one row: icon + label + code + copy. The
+                // detail sheet still opens on tap, and the full
+                // referral entry also lives in Host Center.
                 FadeSlideIn(
                   index: 4,
-                  // Batch 4 (video): tapping the card opens the
-                  // referral detail — what it is, the reward, and
-                  // copy/share actions. The copy icon still works.
                   child: Pressable(
                     onTap: () => _showReferralSheet(context, s),
                     child: SurfaceCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       child: Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
-                          child: Icon(Icons.person_add_alt_1, size: 22, color: AppColors.primaryText),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Your referral code', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
-                              const SizedBox(height: 2),
-                              Text('Share it — friends sign up with it.', style: ts(11.5, FontWeight.w500, AppColors.textSecondary)),
-                              const SizedBox(height: 4),
-                              // Batch 4B (Boss): a visible button on
-                              // the card — details + rewards live
-                              // behind it (the whole card is tappable
-                              // too).
-                              Text('View details & rewards', style: ts(11.5, FontWeight.w800, AppColors.primaryText)),
-                            ],
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(10)),
+                            child: Icon(Icons.person_add_alt_1, size: 17, color: AppColors.primaryText),
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(10)),
-                          child: Text(s.myReferralCode, style: ts(14, FontWeight.w900, AppColors.primaryText)),
-                        ),
-                        const SizedBox(width: 7),
-                        Pressable(
-                          onTap: () async {
-                            await Clipboard.setData(ClipboardData(text: s.myReferralCode));
-                            if (context.mounted) showAppSnack(context, 'Referral code copied.');
-                          },
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(11)),
-                            child: const Icon(Icons.copy_rounded, size: 18, color: Colors.white),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text('Referral code', style: ts(13, FontWeight.w800, AppColors.textPrimary))),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(9)),
+                            child: Text(s.myReferralCode, style: ts(13, FontWeight.w900, AppColors.primaryText)),
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 7),
+                          Pressable(
+                            onTap: () async {
+                              await Clipboard.setData(ClipboardData(text: s.myReferralCode));
+                              if (context.mounted) showAppSnack(context, 'Referral code copied.');
+                            },
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(10)),
+                              child: const Icon(Icons.copy_rounded, size: 15, color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -402,8 +370,8 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     child: Column(
                       children: [
-                        _menuRow(context, Icons.account_balance_wallet_outlined, tr('profile.wallet'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen()))),
-                        const Divider(height: 1),
+                        // Batch 7 (F-25): Wallet & payouts is OUT
+                        // of the menu — it lives in Host Center now.
                         _menuRow(context, Icons.card_giftcard, tr('profile.rewards'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RewardsScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Mizo Live.')),
@@ -412,8 +380,8 @@ class ProfileScreen extends StatelessWidget {
                         // — it lives in the top row (trophy icon).
                         _menuRow(context, Icons.groups_outlined, tr('profile.agency'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
                         const Divider(height: 1),
-                        _menuRow(context, Icons.notifications_none_rounded, tr('profile.notifications'), onOpenNotifications),
-                        const Divider(height: 1),
+                        // Batch 7 (F-28): Notifications is OUT of
+                        // the menu — it lives in the top row (bell).
                         // Batch 6 (V1-F17): KYC is OUT of the menu
                         // — it now lives in the withdrawal flow
                         // (Wallet → Cash out asks for KYC first).
@@ -450,73 +418,57 @@ class ProfileScreen extends StatelessWidget {
                 // posts show here, under the menu.
                 FadeSlideIn(
                   index: 6,
-                  child: _MyPostsSection(onOpenFeed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()))),
+                  child: _MyPostsSection(onOpenFeed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MyPostsScreen()))),
                 ),
                 const SizedBox(height: 14),
-                // ---- My recent lives ----
-                FadeSlideIn(
-                  index: 4,
-                  child: SurfaceCard(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: EmptyStateView(
-                      icon: Icons.video_library_outlined,
-                      title: 'No lives yet',
-                      subtitle: 'Shows you host will appear here. Tap the centre button below to go live for the first time.',
-                      iconSize: 52,
-                      actionLabel: 'Go live now',
-                      onAction: onGoLive,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FadeSlideIn(
-                  index: 5,
-                  child: Pressable(
-                    onTap: () async {
-                      final confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (dctx) => AlertDialog(
-                          title: Text('${tr('auth.signOut')}?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
-                          content: Text('You will need to sign in again to go live or chat.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text(tr('auth.stay'), style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
-                            TextButton(onPressed: () => Navigator.of(dctx).pop(true), child: Text('Sign out', style: ts(13.5, FontWeight.w800, AppColors.rose))),
-                          ],
-                        ),
-                      );
-                      if (confirm == true) onLogout();
-                    },
-                    child: Container(
-                      height: 50,
-                      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.rose.withValues(alpha: 0.35))),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                // ---- My recent lives (Batch 7, P0-3) ----
+                // Hamza: the hardcoded "No lives yet" card goes
+                // (its subtitle was garbled, and it contradicted
+                // the "1 Lives" stat). Hosted lives list here;
+                // with none hosted, nothing shows at all.
+                if (s.hostedLives.isNotEmpty)
+                  FadeSlideIn(
+                    index: 4,
+                    child: SurfaceCard(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.logout_rounded, size: 19, color: AppColors.rose),
-                          const SizedBox(width: 8),
-                          Text('Sign out', style: ts(14.5, FontWeight.w800, AppColors.rose)),
+                          Text('Your recent lives', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                          const SizedBox(height: 10),
+                          for (final live in s.hostedLives.take(5)) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(11)),
+                                    child: Icon(Icons.live_tv_rounded, size: 19, color: AppColors.primaryText),
+                                  ),
+                                  const SizedBox(width: 11),
+                                  Expanded(
+                                    child: Text(live.title, style: ts(13, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  ),
+                                  Text(
+                                    '${DateTime.fromMillisecondsSinceEpoch(live.startedAtMs).day}/${DateTime.fromMillisecondsSinceEpoch(live.startedAtMs).month}/${DateTime.fromMillisecondsSinceEpoch(live.startedAtMs).year}',
+                                    style: ts(11.5, FontWeight.w600, AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
         );
       },
     );
-  }
-
-  /// Batch 4 (video): the plan prices sit with the Premium
-  /// banner now — Boss asked what each plan gives, and the prices
-  /// were only visible after opening the plans. Built from
-  /// AppConfig.vipTiers, so the admin's prices show.
-  String _premiumTiersLine() {
-    final tiers = AppConfig.vipTiers;
-    if (tiers.isEmpty) return 'Golden frames, badges & priority support';
-    final parts = tiers.map((t) => '${t.name} ${AppConfig.money(t.priceRs)}').join(' • ');
-    return '$parts /mo — frames, badges & priority support';
   }
 
   /// Batch 4 (video): the referral detail sheet — what the code
@@ -745,15 +697,21 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
                               height: 52,
                               child: post.path.isEmpty
                                   ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: post.isVideo ? '▶' : 'P')
-                                  : Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        post.isRemoteMedia
-                                            ? Image.network(post.path, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt))
-                                            : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt)),
-                                        if (post.isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, size: 24, color: Colors.white)),
-                                      ],
-                                    ),
+                                  // Batch 7 (P0-2): a video file cannot
+                                  // decode as an image — Image.file
+                                  // always showed a grey box. The
+                                  // real first frame comes from
+                                  // PostVideoThumb, like Discover.
+                                  : post.isVideo
+                                      ? PostVideoThumb(post: post, compact: true, onTogglePlay: widget.onOpenFeed)
+                                      : Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            post.isRemoteMedia
+                                                ? Image.network(post.path, fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P'))
+                                                : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')),
+                                          ],
+                                        ),
                             ),
                           ),
                           const SizedBox(width: 11),
@@ -780,6 +738,32 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
   }
 }
 
+  Widget _socialBtn(String? asset, IconData icon, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Pressable(
+        onTap: onTap,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(10)),
+          alignment: Alignment.center,
+          child: asset != null
+              ? ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.asset(asset, width: 20, height: 20, errorBuilder: (_, __, ___) => Icon(icon, size: 16, color: AppColors.primaryText)))
+              : Icon(icon, size: 17, color: AppColors.primaryText),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openLink(BuildContext context, String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return;
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (context.mounted) showAppSnack(context, 'Could not open the link.');
+    }
+  }
+
 /// Edit profile: photo (from the gallery, cropped square),
 /// display name, gender and bio. The username is locked
 /// (video issue #21) and email is not shown here at all. The photo
@@ -800,6 +784,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _name = TextEditingController(text: AppState.instance.userName);
   late final TextEditingController _handle = TextEditingController(text: AppState.instance.userHandle);
   late final TextEditingController _bio = TextEditingController(text: AppState.instance.bio);
+  // Batch 7 (F-15 — Hamza video): WhatsApp is REQUIRED, the
+  // social URLs are optional and show on the profile.
+  late final TextEditingController _whatsapp = TextEditingController(text: AppState.instance.whatsappNumber);
+  late final TextEditingController _facebook = TextEditingController(text: AppState.instance.facebookUrl);
+  late final TextEditingController _instagram = TextEditingController(text: AppState.instance.instagramUrl);
+  late final TextEditingController _youtube = TextEditingController(text: AppState.instance.youtubeUrl);
   // Batch 4 (video): Boss said "ye age bhi na pooche" — the age
   // field is gone. Gender stays (he did not ask to remove it).
   String? _gender = AppState.instance.gender;
@@ -810,6 +800,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _name.dispose();
     _handle.dispose();
     _bio.dispose();
+    _whatsapp.dispose();
+    _facebook.dispose();
+    _instagram.dispose();
+    _youtube.dispose();
     super.dispose();
   }
 
@@ -847,9 +841,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       showAppSnack(context, 'Please enter a name of at least 3 characters.');
       return;
     }
+    // Batch 7 (F-15): WhatsApp number is REQUIRED — saving is
+    // blocked until it is filled in.
+    final whatsapp = _whatsapp.text.trim();
+    if (whatsapp.replaceAll(RegExp(r'[^0-9]'), '').length < 10) {
+      showAppSnack(context, 'Please enter your WhatsApp number — it is required.');
+      return;
+    }
     setState(() => _saving = true);
-    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender);
-    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender);
+    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
+    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
     if (!mounted) return;
     setState(() => _saving = false);
     if (r.isError) {
@@ -960,6 +961,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       textCapitalization: TextCapitalization.sentences,
                       decoration: const InputDecoration(labelText: 'Bio', hintText: 'A short line about you…', prefixIcon: Icon(Icons.notes_rounded, size: 20), alignLabelWithHint: true),
                     ),
+                    const SizedBox(height: 14),
+                    // Batch 7 (F-15): WhatsApp required; social
+                    // links optional — they show on the profile.
+                    TextField(
+                      controller: _whatsapp,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(labelText: 'WhatsApp number *', hintText: 'e.g. 03001234567', helperText: 'Required — friends can reach you on WhatsApp.', prefixIcon: Icon(Icons.chat_bubble_outline_rounded, size: 20)),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(controller: _facebook, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Facebook URL (optional)', hintText: 'https://facebook.com/yourname', prefixIcon: Icon(Icons.facebook, size: 20))),
+                    const SizedBox(height: 14),
+                    TextField(controller: _instagram, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Instagram URL (optional)', hintText: 'https://instagram.com/yourname', prefixIcon: Icon(Icons.camera_alt_outlined, size: 20))),
+                    const SizedBox(height: 14),
+                    TextField(controller: _youtube, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'YouTube URL (optional)', hintText: 'https://youtube.com/@yourname', prefixIcon: Icon(Icons.play_circle_fill_rounded, size: 20))),
                     const SizedBox(height: 18),
                     GradientButton(label: 'Save changes', loading: _saving, onTap: _saving ? null : _save),
                   ],

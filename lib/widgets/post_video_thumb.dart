@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../services/post_service.dart';
-import '../theme/app_theme.dart';
 import 'common.dart';
 
 /// A video post's thumbnail (Batch 6, V3-I2).
@@ -19,7 +18,12 @@ import 'common.dart';
 class PostVideoThumb extends StatefulWidget {
   final LocalPost post;
   final VoidCallback onTogglePlay;
-  const PostVideoThumb({super.key, required this.post, required this.onTogglePlay});
+
+  /// Batch 7 (P0-2/P0-5): compact mode fills the parent box
+  /// (My Posts 52px thumb, Discover strip) instead of the fixed
+  /// 220px card, with a smaller play icon.
+  final bool compact;
+  const PostVideoThumb({super.key, required this.post, required this.onTogglePlay, this.compact = false});
 
   @override
   State<PostVideoThumb> createState() => _PostVideoThumbState();
@@ -36,6 +40,10 @@ class _PostVideoThumbState extends State<PostVideoThumb> {
   }
 
   Future<void> _init() async {
+    // Batch 7 (P0-1): a post with no file has no frame to load —
+    // never initialise a controller on an empty path (it fails
+    // and used to render a black box). The placeholder covers it.
+    if (widget.post.path.isEmpty) return;
     try {
       final controller = widget.post.isRemoteMedia
           ? VideoPlayerController.networkUrl(Uri.parse(widget.post.path))
@@ -67,48 +75,49 @@ class _PostVideoThumbState extends State<PostVideoThumb> {
     super.dispose();
   }
 
+  /// Designed gradient cover + play overlay — never a black box
+  /// or a broken-image icon (Batch 7, P0-1/P0-2/P0-5).
+  Widget _placeholder() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedCover(seed: widget.post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: '▶'),
+        Center(child: Icon(Icons.play_circle_fill_rounded, size: widget.compact ? 22 : 56, color: Colors.white)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (_failed) {
-      return Container(
-        height: 220,
-        color: AppColors.bgDeep,
-        alignment: Alignment.center,
-        child: const Icon(Icons.broken_image_outlined, size: 40, color: Colors.white54),
-      );
-    }
-    if (controller == null || !controller.value.isInitialized) {
-      return Container(
-        height: 220,
-        color: AppColors.bgDeep,
-        child: const Center(child: Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white)),
-      );
-    }
-    return Pressable(
-      onTap: widget.onTogglePlay,
-      child: SizedBox(
-        height: 220,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ClipRect(
-              child: OverflowBox(
-                alignment: Alignment.center,
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: controller.value.size.width,
-                    height: controller.value.size.height,
-                    child: VideoPlayer(controller),
-                  ),
+    // No file, failed load, or not initialised yet: the designed
+    // placeholder. A real first frame replaces it once ready.
+    final Widget media;
+    if (widget.post.path.isEmpty || _failed || controller == null || !controller.value.isInitialized) {
+      media = _placeholder();
+    } else {
+      media = Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.center,
+              child: FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: controller.value.size.width,
+                  height: controller.value.size.height,
+                  child: VideoPlayer(controller),
                 ),
               ),
             ),
-            const Center(child: Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white)),
-          ],
-        ),
-      ),
-    );
+          ),
+          Center(child: Icon(Icons.play_circle_fill_rounded, size: widget.compact ? 22 : 56, color: Colors.white)),
+        ],
+      );
+    }
+    final wrapped = Pressable(onTap: widget.onTogglePlay, child: media);
+    if (widget.compact) return wrapped;
+    return SizedBox(height: 220, child: wrapped);
   }
 }

@@ -44,7 +44,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.group.name, style: ts(17, FontWeight.w900, AppColors.textPrimary)),
-            Text('${widget.group.members.length} members • stored on this device', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+            Text('${widget.group.members.length} member${widget.group.members.length == 1 ? '' : 's'} • stored on this device', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
           ],
         ),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),

@@ -450,3 +450,108 @@ CREATE TABLE post_saves (
   (client-side). No API change — but the server must not re-send
   the same popup notification on every poll; one unread
   notification is enough.
+
+## Batch 7 (2026-11-22, Hamza review video #5 — 15 issues + 30 features)
+
+### 1. New /config keys (admin-set, app reads them via applyFromJson)
+- `cashout_rate_pkr` (number, default 1.0): PKR per diamond. The
+  Cash-out page shows the rate and the computed PKR amount — the
+  server MUST enforce the same rate on POST /wallet/payout.
+- `support_email` (string, default ''): used by Settings → Report
+  a Problem (mailto) and shown honestly as "not set" when empty.
+- `default_call_price_per_min` (int coins, default 0): default
+  per-minute price for paid voice/video calls. 0 = the host sets
+  their own price (the app stores the host's own rate in
+  `my_call_price_per_min` — see §4).
+- `payout_methods` (array of {id, name, kind 'wallet'|'bank',
+  account_label, brand_color, logo_asset}): cash-out methods.
+  Defaults: JazzCash, Easypaisa, SadaPay (Boss approved SadaPay
+  as a payout method 2026-11-22), Meezan Bank, UBL, HBL, Other
+  bank. The app renders the logo_asset when present.
+- `shop_items` gains kinds 'car', 'card', 'background' (in
+  addition to frame/banner/bubble/pet). New default items: Cars
+  (car-sport-7d 1200 coins/7d, car-luxury-30d 4000/30d), Special
+  cards (card-vip-7d 900/7d, card-royal-30d 3000/30d), Backgrounds
+  (bg-neon-7d 700/7d, bg-galaxy-30d 2500/30d).
+- `home_banners` default target changed 'notifications' → 'posts'.
+
+### 2. Blue Tick — Buy system REMOVED (reverses Batch 5)
+- The Blue Tick page shows NO plans and NO Buy button. Pricing is
+  decided later by the admin. `blue_tick_plans` stays in /config
+  as the admin's reference only. The app sends ONLY the request
+  flow: POST /verification/request (KYC-gated) + admin grant.
+  Do NOT build a buy endpoint for the tick.
+
+### 3. Cash-out (dedicated page)
+- The Wallet's inline cash-out section is gone; CashoutScreen
+  sends POST /wallet/payout {diamonds, method, name, number,
+  account_number}. The server MUST: clamp diamonds to the user's
+  balance, apply `cashout_rate_pkr`, require KYC approved
+  (same gate as before), and record the payout request for admin
+  review. Nothing is paid until the admin confirms it.
+
+### 4. Paid voice/video calls (app-side only until Agora)
+- Calls are Premium-gated (client checks isPremium) and priced
+  per minute. The host's own rate is set by the host in the call
+  sheet and should be stored server-side:
+  POST /users/me {call_price_per_min} and returned in
+  GET /users/:id as `call_price_per_min`. The app falls back to
+  `default_call_price_per_min`, then a 10-coin DEMO price. The app
+  NEVER places a real call without the backend — starting a call
+  shows an honest "calls start when the backend connects (Agora)"
+  state. No coins are charged in demo.
+
+### 5. Voice messages in chat
+- Voice messages are LocalChatMessage {is_voice, voice_path,
+  voice_duration_sec} (AAC .m4a, max 120s). The server contract
+  for sending: POST /chat/messages gains `is_voice` (bool),
+  `voice_duration_sec` (int) and a voice file upload (same
+  multipart pattern as comment images). Voice messages persist
+  like text messages; the file must be downloadable by the peer.
+
+### 6. Profile — WhatsApp + social links
+- POST /users/me gains `whatsapp_number` (REQUIRED — the app
+  blocks saving without it), `facebook_url`, `instagram_url`,
+  `youtube_url` (optional). GET /users/me returns them; the
+  profile shows tappable social icons when set.
+
+### 7. PK split screen (app-side only)
+- The live room shows a split view while PK is active (opponent
+  panel + host video) with a 2-minute countdown per round. The
+  opponent's video is a labelled panel until Agora connects — the
+  server must eventually stream the opponent's video into the
+  PK session. No API change for the demo PK.
+
+### 8. Shop — send to a friend + entry preview
+- Sending a shop item to a friend charges the SENDER's coins
+  (app-side spendCoins). The server needs POST /shop/send
+  {item_id, friend_id} charging the sender and granting the item
+  to the friend (idempotent, never double-charge). Entry preview
+  is client-side only.
+
+### 9. Gifts (anti-bypass — already enforced, restated)
+- Gift animation plays ONLY after the server confirms the
+  transaction (coins deducted + host earning). The app preloads
+  all gift assets when the sheet opens. Gift catalogue + files
+  (SVG/PNG) are admin-set via /config `gifts` — the app never
+  invents gifts.
+
+### 10. Groups
+- Group creation now picks members from username search +
+  suggestion chips (seed users + accepted chat peers). The
+  server contract for groups is unchanged (createGroup(name,
+  members[])) — members are usernames.
+
+### 11. Manual payments — Binance + TID digits-only + screenshot required (Boss, 2026-11-22)
+- `payment_methods` gains a 6th method: Binance (USDT, Binance
+  Pay ID). The admin sets the real Binance Pay ID via /config —
+  the app ships a DEMO placeholder only.
+- Transaction ID rule (server MUST enforce too): the TID field
+  accepts NUMBERS ONLY — no letters. Reject any TID containing
+  a letter, and keep the duplicate-TID block (one TID = one
+  request, never submitted twice).
+- The payment screenshot is REQUIRED on POST /topup-request
+  (has_screenshot must be true — the app blocks submit without
+  it). Nothing is credited until the admin verifies the payment
+  + screenshot. This settles the V4 video question: screenshot
+  is mandatory, not optional.

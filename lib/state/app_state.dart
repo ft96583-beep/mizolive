@@ -42,6 +42,19 @@ enum VerificationPlanKind { weekly, monthly, yearly, lifetime }
 /// prompts, the welcome conversation flag) persist through
 /// shared_preferences — they are the user's own device data, not
 /// server state.
+/// One hosted live session (Batch 7): title + start time.
+class HostedLive {
+  final String title;
+  final int startedAtMs;
+  const HostedLive({required this.title, required this.startedAtMs});
+  Map<String, dynamic> toJson() => {'title': title, 'started_at_ms': startedAtMs};
+  static HostedLive? fromJson(Map<String, dynamic> j) {
+    final t = '${j['title'] ?? ''}';
+    if (t.isEmpty) return null;
+    return HostedLive(title: t, startedAtMs: (j['started_at_ms'] as num?)?.toInt() ?? 0);
+  }
+}
+
 class AppState extends ChangeNotifier {
   AppState._();
   static final AppState instance = AppState._();
@@ -55,6 +68,16 @@ class AppState extends ChangeNotifier {
   // changeable, male/female shown on the profile).
   static const _kAge = 'pl_user_age';
   static const _kGender = 'pl_user_gender';
+  // Batch 7 (Hamza video): profile links + privacy + call price
+  // + hosted-lives list.
+  static const _kWhatsapp = 'pl_user_whatsapp';
+  static const _kFacebookUrl = 'pl_user_facebook_url';
+  static const _kInstagramUrl = 'pl_user_instagram_url';
+  static const _kYoutubeUrl = 'pl_user_youtube_url';
+  static const _kPrivateAccount = 'pl_private_account';
+  static const _kWarnNewMessage = 'pl_warn_new_message';
+  static const _kCallPricePerMin = 'pl_call_price_per_min';
+  static const _kHostedLives = 'pl_hosted_lives';
   static const _kReferredBy = 'pl_referred_by';
   // Batch 3 — manual top-up requests (pending admin verification).
   static const _kTopUpRequests = 'pl_topup_requests';
@@ -160,6 +183,30 @@ class AppState extends ChangeNotifier {
   int roomsWatched = 0;
   int livesHosted = 0;
 
+  /// Lives this account actually hosted (Batch 7 — Hamza video):
+  /// the Profile page lists these instead of the hardcoded
+  /// "No lives yet" card. Titles only — no recordings.
+  List<HostedLive> hostedLives = [];
+
+  /// Profile links (Batch 7 — Hamza video): WhatsApp number is
+  /// REQUIRED in Edit Profile; the three social URLs are optional
+  /// and show tappably on the profile when set.
+  String whatsappNumber = '';
+  String facebookUrl = '';
+  String instagramUrl = '';
+  String youtubeUrl = '';
+
+  /// Private account toggle (Batch 7 — Settings → Account).
+  bool isPrivateAccount = false;
+
+  /// Warn me when a stranger sends a message request (Batch 7 —
+  /// the "warning" option in Settings → Account).
+  bool warnOnNewMessage = false;
+
+  /// This host's own per-minute call price in coins (Batch 7 —
+  /// Hamza video: the host sets it). 0 = not set yet.
+  int myCallPricePerMinCoins = 0;
+
   // --- Ranking counters (Batch 3) — real session totals used for
   // the "You" row on the Rankings screen. In-memory like the other
   // counters; the server owns the real leaderboard once connected.
@@ -179,7 +226,7 @@ class AppState extends ChangeNotifier {
 
 
   // --- Manual top-up requests (Batch 3) ---
-  /// Requests the user submitted (TID + optional screenshot).
+  /// Requests the user submitted (TID, numbers only, + required screenshot).
   /// They stay PENDING until the admin verifies the payment —
   /// coins are added only then. Persisted so a restart never
   /// loses a submitted request.
@@ -264,8 +311,30 @@ class AppState extends ChangeNotifier {
     roomsWatched++;
   }
 
-  void recordLiveHosted() {
+  void recordLiveHosted({String? title}) {
     livesHosted++;
+    hostedLives.insert(0, HostedLive(title: title ?? 'Live session', startedAtMs: DateTime.now().millisecondsSinceEpoch));
+    if (hostedLives.length > 20) hostedLives = hostedLives.sublist(0, 20);
+    _persist((p) => p.setString(_kHostedLives, jsonEncode(hostedLives.map((e) => e.toJson()).toList())));
+    notifyListeners();
+  }
+
+  /// Batch 7 setters (Settings → Account / call price).
+  void setPrivateAccount(bool v) {
+    isPrivateAccount = v;
+    _persist((p) => p.setBool(_kPrivateAccount, v));
+    notifyListeners();
+  }
+
+  void setWarnOnNewMessage(bool v) {
+    warnOnNewMessage = v;
+    _persist((p) => p.setBool(_kWarnNewMessage, v));
+    notifyListeners();
+  }
+
+  void setCallPricePerMin(int coins) {
+    myCallPricePerMinCoins = coins < 0 ? 0 : coins;
+    _persist((p) => p.setInt(_kCallPricePerMin, myCallPricePerMinCoins));
     notifyListeners();
   }
 
@@ -838,7 +907,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateProfile(String name, String handle, {String? bio, int? age, String? gender}) {
+  void updateProfile(String name, String handle, {String? bio, int? age, String? gender, String? whatsappNumber, String? facebookUrl, String? instagramUrl, String? youtubeUrl}) {
     userName = name;
     userHandle = handle;
     // Batch 4: the identity itself is persisted now — a restart
@@ -861,6 +930,24 @@ class AppState extends ChangeNotifier {
     if (gender != null) {
       this.gender = gender;
       _persist((p) => p.setString(_kGender, gender));
+    }
+    // Batch 7: WhatsApp (required) + social URLs (optional).
+    // A null here means "not changed", like the other fields.
+    if (whatsappNumber != null) {
+      this.whatsappNumber = whatsappNumber;
+      _persist((p) => p.setString(_kWhatsapp, whatsappNumber));
+    }
+    if (facebookUrl != null) {
+      this.facebookUrl = facebookUrl;
+      _persist((p) => p.setString(_kFacebookUrl, facebookUrl));
+    }
+    if (instagramUrl != null) {
+      this.instagramUrl = instagramUrl;
+      _persist((p) => p.setString(_kInstagramUrl, instagramUrl));
+    }
+    if (youtubeUrl != null) {
+      this.youtubeUrl = youtubeUrl;
+      _persist((p) => p.setString(_kYoutubeUrl, youtubeUrl));
     }
     notifyListeners();
   }
@@ -1007,6 +1094,26 @@ class AppState extends ChangeNotifier {
       bio = prefs.getString(_kBio) ?? '';
       age = prefs.getInt(_kAge);
       gender = prefs.getString(_kGender);
+      // Batch 7: profile links + privacy + call price + lives.
+      whatsappNumber = prefs.getString(_kWhatsapp) ?? '';
+      facebookUrl = prefs.getString(_kFacebookUrl) ?? '';
+      instagramUrl = prefs.getString(_kInstagramUrl) ?? '';
+      youtubeUrl = prefs.getString(_kYoutubeUrl) ?? '';
+      isPrivateAccount = prefs.getBool(_kPrivateAccount) ?? false;
+      warnOnNewMessage = prefs.getBool(_kWarnNewMessage) ?? false;
+      myCallPricePerMinCoins = prefs.getInt(_kCallPricePerMin) ?? 0;
+      final livesRaw = prefs.getString(_kHostedLives);
+      if (livesRaw != null && livesRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(livesRaw);
+          if (decoded is List) {
+            hostedLives = decoded.whereType<Map>().map((m) => HostedLive.fromJson(m.cast<String, dynamic>())).whereType<HostedLive>().toList();
+            livesHosted = hostedLives.length;
+          }
+        } catch (_) {
+          hostedLives = [];
+        }
+      }
       referredBy = prefs.getString(_kReferredBy);
       final dobRaw = prefs.getString(_kDob);
       dateOfBirth = dobRaw == null ? null : DateTime.tryParse(dobRaw);

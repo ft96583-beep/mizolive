@@ -265,7 +265,7 @@ class ApiService {
   // ---------------------------------------------------------------
   // Manual top-up request — POST /wallet/topup-requests
   // (Batch 3). The user paid in their banking app and submits the
-  // transaction ID + optional screenshot; the admin verifies it.
+  // transaction ID (numbers only) + required screenshot; the admin verifies it.
   // Unconnected: the request is stored locally (pending) instead.
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> submitTopUpRequest({
@@ -351,7 +351,10 @@ class ApiService {
   /// Unconnected: the edit is the user's own typed data and applies
   /// locally (AppState) — there is nothing to fake; connected: the
   /// server is the source of truth and its response is applied.
-  static Future<ApiResult<bool>> updateProfile({String? name, String? handle, String? bio, int? age, String? gender}) async {
+  // Batch 7 (F-15): WhatsApp + social links travel with the
+  // profile update (whatsapp_number / facebook_url / instagram_url
+  // / youtube_url) so the backend stores them once connected.
+  static Future<ApiResult<bool>> updateProfile({String? name, String? handle, String? bio, int? age, String? gender, String? whatsappNumber, String? facebookUrl, String? instagramUrl, String? youtubeUrl}) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(true);
     final r = await _request('POST', '/users/me', body: {
       if (name != null) 'name': name,
@@ -359,6 +362,10 @@ class ApiService {
       if (bio != null) 'bio': bio,
       if (age != null) 'age': age,
       if (gender != null) 'gender': gender,
+      if (whatsappNumber != null) 'whatsapp_number': whatsappNumber,
+      if (facebookUrl != null) 'facebook_url': facebookUrl,
+      if (instagramUrl != null) 'instagram_url': instagramUrl,
+      if (youtubeUrl != null) 'youtube_url': youtubeUrl,
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;

@@ -28,6 +28,17 @@ class VerificationPlanOption {
   Map<String, dynamic> toJson() => {'id': id, 'label': label, 'price_rs': priceRs, 'duration_days': durationDays};
 }
 
+/// One cash-out payout method (Batch 7 — Hamza video).
+class PayoutMethod {
+  final String id;
+  final String name;
+  final String kind; // 'wallet' | 'bank'
+  final String accountLabel;
+  final String brandColor; // hex, no '#'
+  final String logoAsset;
+  const PayoutMethod({required this.id, required this.name, required this.kind, required this.accountLabel, required this.brandColor, required this.logoAsset});
+}
+
 /// One manual payment method (Batch 3). The admin sets the 5
 /// accounts via GET /config -> `payment_methods` — the app NEVER
 /// hard-codes account numbers or invents methods. `qrImageUrl` is
@@ -486,7 +497,7 @@ class AppConfig {
   /// 'shop' | 'market' | '' (no action). The list below is the
   /// DEMO default until the admin sets real banners.
   static List<HomeBanner> homeBanners = [
-    const HomeBanner(id: 'demo-welcome', title: 'Welcome to Mizo Live', subtitle: 'News, events & announcements from the team', target: 'notifications'),
+    const HomeBanner(id: 'demo-welcome', title: 'Welcome to Mizo Live', subtitle: 'News, events & announcements from the team', target: 'posts'),
   ];
 
   // ---------------------------------------------------------------
@@ -551,6 +562,14 @@ class AppConfig {
     const ShopItem(id: 'pet-dragon', name: 'Baby Fire Dragon', kind: 'pet', priceCoins: 100000, durationDays: -1, icon: 'pet', colors: ['FF4D4D', 'FF7A1A'], isVip: true, description: 'A baby fire dragon pet with emotes and a voice line.', voiceLine: 'Rawr! I breathe fire for you!'),
     const ShopItem(id: 'pet-cat', name: 'Lucky Cat', kind: 'pet', priceCoins: 20000, durationDays: -1, icon: 'pet', colors: ['FFD34D', 'FF8A5B'], description: 'A lucky cat pet with emotes and a voice line.', voiceLine: 'Meow! Good luck follows you!'),
     const ShopItem(id: 'pet-phoenix', name: 'Phoenix', kind: 'pet', priceCoins: 50000, durationDays: -1, icon: 'pet', colors: ['F97316', 'EC4899'], isVip: true, description: 'A phoenix pet with emotes and a voice line.', voiceLine: 'I rise from the flames, just for you!'),
+    // Batch 7 (Hamza video — Shop like the reference Store):
+    // Cars, Special cards and Backgrounds, each with durations.
+    const ShopItem(id: 'car-sport-7d', name: 'Sports Car', kind: 'car', priceCoins: 1200, durationDays: 7, icon: 'car', colors: ['EF4444', 'F97316'], description: 'A sports car entry — drive into the room in style.'),
+    const ShopItem(id: 'car-luxury-30d', name: 'Luxury Car', kind: 'car', priceCoins: 4000, durationDays: 30, icon: 'car', colors: ['1F2937', 'F5B301'], description: 'A luxury car entry for a month of grand entrances.'),
+    const ShopItem(id: 'card-vip-7d', name: 'VIP Special Card', kind: 'card', priceCoins: 900, durationDays: 7, icon: 'card', colors: ['A855F7', 'EC4899'], description: 'A VIP special card shown on your profile.'),
+    const ShopItem(id: 'card-royal-30d', name: 'Royal Special Card', kind: 'card', priceCoins: 3000, durationDays: 30, icon: 'card', colors: ['2563EB', '67E8F9'], description: 'A royal special card for a month.'),
+    const ShopItem(id: 'bg-neon-7d', name: 'Neon Background', kind: 'background', priceCoins: 700, durationDays: 7, icon: 'background', colors: ['EC4899', '8B5CF6'], description: 'A neon background behind your profile.'),
+    const ShopItem(id: 'bg-galaxy-30d', name: 'Galaxy Background', kind: 'background', priceCoins: 2500, durationDays: 30, icon: 'background', colors: ['0F172A', '6366F1'], description: 'A galaxy background for a month.'),
   ];
 
   /// A shop item by id, or null when it is not in the catalogue.
@@ -673,6 +692,45 @@ class AppConfig {
     const PaymentMethod(id: 'ubl', name: 'UBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000001', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
     const PaymentMethod(id: 'hbl', name: 'HBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000002', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
     const PaymentMethod(id: 'meezan', name: 'Meezan Bank', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000003', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
+    // Batch 7 (Boss, 2026-11-22): Binance payment — USDT. The
+    // account is a DEMO placeholder until the admin sets the real
+    // Binance Pay ID via /config `payment_methods`.
+    const PaymentMethod(id: 'binance', name: 'Binance', accountLabel: 'Binance Pay ID', accountNumber: 'DEMO-BINANCE-0000', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount in USDT, then submit your transaction ID (numbers only) with a payment screenshot. Coins are credited only after the admin confirms.'),
+  ];
+
+  // ---------------------------------------------------------------
+  // Cash-out + support + calls (Batch 7 — Hamza video).
+  // ---------------------------------------------------------------
+
+  /// Cash-out rate: PKR per diamond (admin-set, GET /config ->
+  /// `cashout_rate_pkr`). The 1.0 default is a placeholder until
+  /// the admin sets the real rate — the Cash-out page always shows
+  /// the rate it used, so a wrong default is visible, never hidden.
+  static double cashoutRatePkrPerDiamond = 1.0;
+
+  /// Support email for Help Centre / Report a Problem (admin-set,
+  /// GET /config -> `support_email`). Empty = the admin has not set
+  /// one yet — the app says so honestly instead of inventing one.
+  static String supportEmail = '';
+
+  /// Default per-minute call price in coins (admin-set, GET
+  /// /config -> `default_call_price_per_min`). 0 = the host sets
+  /// their own price (the host's value is the one shown).
+  static int defaultCallPricePerMinCoins = 0;
+
+  /// Cash-out payout methods (Batch 7 — Hamza video): all banks +
+  /// JazzCash + Easypaisa + SadaPay. SadaPay is a payout method
+  /// ONLY because Boss approved it on 2026-11-22 (it was "SadaPay
+  /// nahi" before). `logoAsset` is the bundled brand mark in
+  /// assets/brand/; `brandColor` is the fallback chip colour.
+  static List<PayoutMethod> payoutMethods = [
+    const PayoutMethod(id: 'jazzcash', name: 'JazzCash', kind: 'wallet', accountLabel: 'JazzCash number', brandColor: 'E4002B', logoAsset: 'assets/brand/jazzcash.png'),
+    const PayoutMethod(id: 'easypaisa', name: 'Easypaisa', kind: 'wallet', accountLabel: 'Easypaisa number', brandColor: '00A651', logoAsset: 'assets/brand/easypaisa.png'),
+    const PayoutMethod(id: 'sadapay', name: 'SadaPay', kind: 'wallet', accountLabel: 'SadaPay number', brandColor: 'FF6B35', logoAsset: 'assets/brand/sadapay.png'),
+    const PayoutMethod(id: 'bank-meezan', name: 'Meezan Bank', kind: 'bank', accountLabel: 'Bank account number', brandColor: '006B54', logoAsset: 'assets/brand/bank.png'),
+    const PayoutMethod(id: 'bank-ubl', name: 'UBL', kind: 'bank', accountLabel: 'Bank account number', brandColor: '0057A8', logoAsset: 'assets/brand/bank.png'),
+    const PayoutMethod(id: 'bank-hbl', name: 'HBL', kind: 'bank', accountLabel: 'Bank account number', brandColor: '00843D', logoAsset: 'assets/brand/bank.png'),
+    const PayoutMethod(id: 'bank-other', name: 'Other bank', kind: 'bank', accountLabel: 'Bank account number', brandColor: '475569', logoAsset: 'assets/brand/bank.png'),
   ];
 
   // ---------------------------------------------------------------
@@ -715,6 +773,13 @@ class AppConfig {
       }
       if (parsed.isNotEmpty) homeBanners = parsed;
     }
+    // Batch 7 — cash-out rate, support email, call price.
+    final rate = j['cashout_rate_pkr'];
+    if (rate is num && rate.toDouble() > 0) cashoutRatePkrPerDiamond = rate.toDouble();
+    final sup = j['support_email'];
+    if (sup is String && sup.trim().isNotEmpty) supportEmail = sup.trim();
+    final callPrice = j['default_call_price_per_min'];
+    if (callPrice is num && callPrice.toInt() >= 0) defaultCallPricePerMinCoins = callPrice.toInt();
     // Batch 6 — admin-set audio seat options.
     final seatOpts = j['audio_seat_options'];
     if (seatOpts is List && seatOpts.isNotEmpty) {

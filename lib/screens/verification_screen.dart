@@ -1,28 +1,25 @@
 import 'package:flutter/material.dart';
 
-import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'kyc_screen.dart';
-import 'manual_payment_screen.dart';
 
 /// Blue-tick verification (Batch 2, system 5 — Batch 3 changed by
-/// the video — Batch 5 changed again by Boss).
+/// the video — Batch 5 changed again by Boss — Batch 7 changed by
+/// the Hamza review video).
 ///
-/// PAID + admin gift + user request, with KYC MANDATORY (Boss,
-/// 2026-11-18): the tick comes in four plans — Weekly / Monthly /
-/// Yearly / Lifetime — priced by the admin (AppConfig.blueTickPlans,
-/// /config `blue_tick_plans`). Buying runs the manual payment flow:
-/// the user pays, submits the TID, and the request stays PENDING
-/// until the admin confirms the payment — the tick activates only
-/// then (or by an admin grant). The admin can also gift a tick, and
-/// the user can request one — but NOTHING here works until KYC is
-/// approved: buy and request are both locked behind the KYC gate.
-/// The tick shows next to the name on the profile, host profile,
-/// chat and live rooms (VerifiedTick).
+/// REQUEST-FROM-ADMIN ONLY (Batch 7, F-14): Hamza removed the Buy
+/// system — the page shows NO plans and NO Buy button. Pricing is
+/// decided later by the admin ("baad mein decide karenge"), so the
+/// plans stay defined in AppConfig.blueTickPlans as the admin's
+/// reference only. The user requests a tick from the admin (or the
+/// admin gifts one) — NOTHING here works until KYC is approved:
+/// the request stays locked behind the KYC gate. The tick shows
+/// next to the name on the profile, host profile, chat and live
+/// rooms (VerifiedTick).
 ///
 /// Expiry: a Weekly/Monthly/Yearly tick stops showing the day it
 /// ends and the user renews it. A Lifetime tick never expires; an
@@ -36,14 +33,11 @@ class VerificationScreen extends StatefulWidget {
 
 class _VerificationScreenState extends State<VerificationScreen> {
   bool _requesting = false;
-  BlueTickPlan? _selected;
-  bool _buying = false;
 
   @override
   void initState() {
     super.initState();
     AppState.instance.checkVerificationExpiry();
-    _selected = AppConfig.blueTickPlans.length > 1 ? AppConfig.blueTickPlans[1] : AppConfig.blueTickPlans.first;
   }
 
   Future<void> _requestGrant() async {
@@ -61,27 +55,6 @@ class _VerificationScreenState extends State<VerificationScreen> {
       return;
     }
     showAppSnack(context, 'Request sent to the admin. They review your account quality and decide.');
-  }
-
-  Future<void> _buy() async {
-    final plan = _selected;
-    if (plan == null || _buying) return;
-    if (AppState.instance.kycStatus != KycStatus.approved) {
-      showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
-      return;
-    }
-    setState(() => _buying = true);
-    final submitted = await ManualPaymentScreen.show(
-      context,
-      kind: 'blue-tick',
-      itemTitle: 'Blue tick — ${plan.label}',
-      amountRs: plan.priceRs,
-    );
-    if (!mounted) return;
-    setState(() => _buying = false);
-    if (submitted) {
-      showAppSnack(context, 'Payment request sent — the admin activates your blue tick after confirming the payment.');
-    }
   }
 
   void _simulateGrant() {
@@ -157,7 +130,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 !s.isVerified
-                                    ? 'Not verified yet — buy a plan below, or ask the admin for one.'
+                                    ? 'Not verified yet — ask the admin for a blue tick.'
                                     : s.verificationPlan == VerificationPlanKind.lifetime
                                         ? 'Lifetime verified — never expires.'
                                         : 'Verified • ${s.verificationLabel} • ${s.verificationDaysLeft ?? 0} days left',
@@ -239,80 +212,6 @@ class _VerificationScreenState extends State<VerificationScreen> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                // ---- Paid plans (Batch 5) ----
-                // Always visible (Fix 5): the user sees the plans and
-                // prices first; buying and requesting stay locked
-                // behind KYC — the gate is on the actions, not the list.
-                  FadeSlideIn(
-                    index: 2,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SectionHeader(title: 'Choose a plan'),
-                        const SizedBox(height: 10),
-                        for (final plan in AppConfig.blueTickPlans) ...[
-                          Pressable(
-                            onTap: () => setState(() => _selected = plan),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: _selected == plan ? AppColors.primary : AppColors.border, width: _selected == plan ? 1.6 : 1),
-                                boxShadow: AppShadows.card,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(color: _selected == plan ? AppColors.primary : AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
-                                    child: Icon(Icons.verified_rounded, size: 21, color: _selected == plan ? Colors.white : AppColors.primaryText),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(plan.label, style: ts(14.5, FontWeight.w900, AppColors.textPrimary)),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          plan.duration == null ? 'Never expires' : 'Valid for ${plan.duration!.inDays} days',
-                                          style: ts(11.5, FontWeight.w600, AppColors.textMuted),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(AppConfig.money(plan.priceRs), style: ts(15, FontWeight.w900, AppColors.primaryText)),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        GradientButton(
-                          label: _selected == null ? 'Buy blue tick' : 'Buy • ${_selected!.label} ${AppConfig.money(_selected!.priceRs)}',
-                          icon: Icons.verified_rounded,
-                          loading: _buying,
-                          onTap: _buying || _selected == null
-                              ? null
-                              : () {
-                                  if (!kycOk) {
-                                    showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
-                                    return;
-                                  }
-                                  _buy();
-                                },
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'You pay with JazzCash, EasyPaisa or bank — the admin activates your tick after confirming the payment. No tick is given before that.',
-                          textAlign: TextAlign.center,
-                          style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.45),
-                        ),
-                      ],
                     ),
                   ),
                   const SizedBox(height: 20),

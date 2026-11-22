@@ -49,53 +49,99 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   /// Batch 4 (video): create a group — name + members by
-  /// username. The group lives on this device until the backend
-  /// owns groups.
+  /// username. Batch 7 (F-19): the comma-separated members field
+  /// is gone — type to search usernames and tap the suggestion
+  /// chips to add members. The group lives on this device until
+  /// the backend owns groups.
   void _showCreateGroupSheet() {
     final nameCtrl = TextEditingController();
-    final membersCtrl = TextEditingController();
+    final searchCtrl = TextEditingController();
+    // Suggestion sources: demo seed users + accepted chat peers.
+    final candidates = <(String, String)>[
+      ('Ayesha Khan', '@ayesha'),
+      ('Bilal Ahmed', '@bilal'),
+      ('Sara Malik', '@sara'),
+      for (final r in AppState.instance.chatRequests)
+        if (r.status == ChatRequestStatus.accepted) (r.peerName, r.peerUsername),
+    ];
+    final selected = <String>{};
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Create a group', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
-            const SizedBox(height: 6),
-            Text('Groups are stored on this device for now — members join once groups go live on the server.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
-            const SizedBox(height: 14),
-            TextField(
-              controller: nameCtrl,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Group name', hintText: 'e.g. Karachi Live Fans', prefixIcon: Icon(Icons.groups_outlined, size: 20)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (bctx, setSheet) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final shown = candidates.where((c) => q.isEmpty || c.$1.toLowerCase().contains(q) || c.$2.toLowerCase().contains(q)).toList();
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Create a group', style: ts(18, FontWeight.w900, AppColors.textPrimary)),
+                const SizedBox(height: 6),
+                Text('Groups are stored on this device for now — members join once groups go live on the server.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Group name', hintText: 'e.g. Karachi Live Fans', prefixIcon: Icon(Icons.groups_outlined, size: 20)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: searchCtrl,
+                  onChanged: (_) => setSheet(() {}),
+                  decoration: const InputDecoration(labelText: 'Add members', hintText: 'Search by name or username', prefixIcon: Icon(Icons.search_rounded, size: 20)),
+                ),
+                const SizedBox(height: 10),
+                if (shown.isEmpty)
+                  Text('No matching users.', style: ts(12.5, FontWeight.w600, AppColors.textMuted))
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in shown)
+                        Pressable(
+                          onTap: () => setSheet(() {
+                            if (selected.contains(c.$2)) {
+                              selected.remove(c.$2);
+                            } else {
+                              selected.add(c.$2);
+                            }
+                          }),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: selected.contains(c.$2) ? AppColors.primary : AppColors.surfaceAlt,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: selected.contains(c.$2) ? AppColors.primary : AppColors.border),
+                            ),
+                            child: Text('${c.$1} ${c.$2}', style: ts(12.5, FontWeight.w800, selected.contains(c.$2) ? Colors.white : AppColors.textPrimary)),
+                          ),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 16),
+                GradientButton(
+                  label: selected.isEmpty ? 'Create group' : 'Create group • ${selected.length} member${selected.length == 1 ? '' : 's'}',
+                  icon: Icons.group_add_rounded,
+                  onTap: () {
+                    final name = nameCtrl.text.trim();
+                    if (name.length < 3) {
+                      showAppSnack(ctx, 'Please enter a group name (at least 3 characters).');
+                      return;
+                    }
+                    final g = AppState.instance.createGroup(name: name, members: selected.toList());
+                    Navigator.of(ctx).pop();
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GroupChatScreen(group: g)));
+                  },
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: membersCtrl,
-              decoration: const InputDecoration(labelText: 'Members (usernames, comma separated)', hintText: 'e.g. ayesha_live, bilal_rocks', prefixIcon: Icon(Icons.person_add_alt_1, size: 20)),
-            ),
-            const SizedBox(height: 16),
-            GradientButton(
-              label: 'Create group',
-              icon: Icons.group_add_rounded,
-              onTap: () {
-                final name = nameCtrl.text.trim();
-                if (name.length < 3) {
-                  showAppSnack(ctx, 'Please enter a group name (at least 3 characters).');
-                  return;
-                }
-                final members = membersCtrl.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-                final g = AppState.instance.createGroup(name: name, members: members);
-                Navigator.of(ctx).pop();
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GroupChatScreen(group: g)));
-              },
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -168,12 +214,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (_filter == 2) {
       final groups = AppState.instance.groups;
       if (groups.isEmpty) {
-        return EmptyStateView(
+        // Batch 7 (F-18): the duplicate "Create a group" button
+        // is gone — the single create entry sits above the list
+        // (the "Create group" pill under the tabs).
+        return const EmptyStateView(
           icon: Icons.groups_outlined,
           title: 'No groups yet',
           subtitle: 'Create your first group — name it, add members by username, and start chatting.',
-          actionLabel: 'Create a group',
-          onAction: _showCreateGroupSheet,
         );
       }
       return Center(
@@ -479,7 +526,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  g.messages.isEmpty ? '${g.members.length} members • No messages yet' : g.messages.last.text,
+                                  g.messages.isEmpty ? '${g.members.length} member${g.members.length == 1 ? '' : 's'} • No messages yet' : g.messages.last.text,
                                   style: ts(11.5, FontWeight.w600, AppColors.textMuted),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

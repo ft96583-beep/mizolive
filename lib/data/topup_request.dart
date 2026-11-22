@@ -1,7 +1,7 @@
 /// One manual top-up request (Batch 3).
 ///
 /// The user pays on the payment app (JazzCash/EasyPaisa/bank) and
-/// submits the transaction ID + an optional screenshot. The request
+/// submits the transaction ID (numbers only) + a required screenshot. The request
 /// goes to the admin for verification — coins are added ONLY after
 /// the admin confirms the payment. The status is `pending` until
 /// the server says otherwise; the app never marks it paid itself.

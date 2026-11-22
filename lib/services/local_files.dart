@@ -53,4 +53,15 @@ class LocalFiles {
 
   static String postFileName({required bool isVideo}) =>
       'post_${DateTime.now().millisecondsSinceEpoch}.${isVideo ? 'mp4' : 'jpg'}';
+
+  /// Voice messages (Batch 7): AAC audio stored in the app
+  /// documents dir so it survives cache cleanups.
+  static String voiceFileName() =>
+      'voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+
+  /// Absolute path for a file name inside the app documents dir.
+  static Future<String> appDirPath(String name) async {
+    final dir = await _docsDir();
+    return '${dir.path}/$name';
+  }
 }

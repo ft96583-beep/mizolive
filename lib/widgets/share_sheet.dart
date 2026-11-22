@@ -159,11 +159,11 @@ class _ShareSheetBody extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                _action(context, Icons.chat_bubble_rounded, 'WhatsApp', () => _openExternal(context, Uri.parse('https://wa.me/?text=${Uri.encodeComponent(link)}'), 'WhatsApp is not installed — the link was copied instead.')),
+                _brandAction(context, 'assets/brand/whatsapp.png', Icons.chat_bubble_rounded, 'WhatsApp', () => _openExternal(context, Uri.parse('https://wa.me/?text=${Uri.encodeComponent(link)}'), 'WhatsApp is not installed — the link was copied instead.')),
                 const SizedBox(width: 10),
-                _action(context, Icons.sms_rounded, 'SMS', () => _openExternal(context, Uri.parse('sms:?body=${Uri.encodeComponent(link)}'), 'SMS could not be opened — the link was copied instead.')),
+                _brandAction(context, 'assets/brand/sms.png', Icons.sms_rounded, 'SMS', () => _openExternal(context, Uri.parse('sms:?body=${Uri.encodeComponent(link)}'), 'SMS could not be opened — the link was copied instead.')),
                 const SizedBox(width: 10),
-                _action(context, Icons.more_horiz_rounded, 'More', () => _shareMore(context)),
+                _brandAction(context, 'assets/brand/more.png', Icons.more_horiz_rounded, 'More', () => _shareMore(context)),
               ],
             ),
           ],
@@ -172,7 +172,7 @@ class _ShareSheetBody extends StatelessWidget {
     );
   }
 
-  Widget _action(BuildContext context, IconData icon, String label, VoidCallback onTap) {
+  Widget _brandAction(BuildContext context, String asset, IconData fallbackIcon, String label, VoidCallback onTap) {
     return Expanded(
       child: Pressable(
         onTap: onTap,
@@ -181,7 +181,7 @@ class _ShareSheetBody extends StatelessWidget {
           decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
           child: Column(
             children: [
-              Icon(icon, size: 21, color: AppColors.primaryText),
+              Image.asset(asset, width: 26, height: 26, errorBuilder: (_, __, ___) => Icon(fallbackIcon, size: 21, color: AppColors.primaryText)),
               const SizedBox(height: 5),
               Text(label, style: ts(12, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
@@ -190,4 +190,5 @@ class _ShareSheetBody extends StatelessWidget {
       ),
     );
   }
+
 }

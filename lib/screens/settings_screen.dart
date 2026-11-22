@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../data/app_config.dart';
 import '../services/localization.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
@@ -74,6 +76,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _switchRow(Icons.visibility_outlined, 'Show online status', 'Others can see when you are online', _showOnline, (v) => setState(() => _showOnline = v)),
                 const Divider(height: 1),
                 _switchRow(Icons.mail_outline, 'Messages from everyone', 'Allow chats from people you do not follow', _dmFromAnyone, (v) => setState(() => _dmFromAnyone = v)),
+                const Divider(height: 1),
+                // Batch 7 (F-17 — Hamza video): private account +
+                // the "warning" option — warn before a stranger's
+                // message request opens. Both persist in AppState.
+                _switchRow(Icons.lock_outline_rounded, 'Private account', 'Only approved followers can see your posts', s.isPrivateAccount, (v) => setState(() => s.setPrivateAccount(v))),
+                const Divider(height: 1),
+                _switchRow(Icons.warning_amber_rounded, 'Warn me about new message requests', 'Ask before opening a chat request from a stranger', s.warnOnNewMessage, (v) => setState(() => s.setWarnOnNewMessage(v))),
               ],
             ),
           )),
@@ -107,6 +116,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _linkRow(tr('settings.privacyPolicy'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.privacy)))),
                 const Divider(height: 1),
                 _linkRow(tr('settings.faq'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LegalScreen(kind: LegalKind.faq)))),
+                const Divider(height: 1),
+                // Batch 7 (F-17 — Hamza video): Help Centre +
+                // Report a Problem live in Settings.
+                _linkRow('Help Centre', _showHelpCentre),
+                const Divider(height: 1),
+                _linkRow('Report a Problem', _reportProblem),
                 const Divider(height: 1),
                 _linkRow(tr('settings.appVersion'), null, trailing: '1.2.0'),
               ],
@@ -151,6 +166,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  /// Help Centre (Batch 7, F-17): a small sheet of the common
+  /// topics — each opens a short answer dialog.
+  void _showHelpCentre() {
+    final topics = <(String, String, String)>[
+      ('Getting started', 'Create an account, verify your email with the 4-digit code, and set up your profile — a display photo is optional.', 'Tap the photo in Edit Profile to add one.'),
+      ('Coins & payments', 'Buy coins with JazzCash, Easypaisa or bank — the admin confirms your payment within 1–4 hours. Diamonds are earned from gifts and can be cashed out from the Wallet.', 'Nothing is credited until the admin confirms the payment.'),
+      ('KYC verification', 'KYC is required before your first live and before any payout. Submit your CNIC details and a selfie — only the last 4 digits of your CNIC are stored.', 'KYC is reviewed by an admin.'),
+      ('Live rooms & PK', 'Go live from the Home screen. A PK challenge puts two hosts side by side for 2 minutes — the one with more points wins the round.', 'Opponent video connects with Agora once live streaming is connected.'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (bctx) => Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(height: 14),
+              Text('Help Centre', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+              const SizedBox(height: 12),
+              for (final t in topics)
+                Pressable(
+                  onTap: () {
+                    Navigator.of(bctx).pop();
+                    showDialog<void>(
+                      context: context,
+                      builder: (dctx) => AlertDialog(
+                        title: Text(t.$1, style: ts(16, FontWeight.w800, AppColors.textPrimary)),
+                        content: Text('${t.$2}\n\n${t.$3}', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                        actions: [TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Got it', style: ts(13.5, FontWeight.w800, AppColors.primary)))],
+                      ),
+                    );
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(t.$1, style: ts(14, FontWeight.w800, AppColors.textPrimary))),
+                        Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppColors.textMuted),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Report a Problem (Batch 7, F-17): opens the mail app to the
+  /// admin's support address. When the admin has not set one yet
+  /// the app says so honestly instead of failing silently.
+  Future<void> _reportProblem() async {
+    final email = AppConfig.supportEmail.trim();
+    if (email.isEmpty) {
+      showAppSnack(context, 'Support email is set by the admin — it is not set yet.');
+      return;
+    }
+    final uri = Uri.parse('mailto:$email?subject=Mizo%20Live%20—%20Report%20a%20Problem');
+    if (!await launchUrl(uri)) {
+      if (mounted) showAppSnack(context, 'Could not open the mail app — the support email is $email.');
+    }
   }
 
   Widget _sectionLabel(String label) {

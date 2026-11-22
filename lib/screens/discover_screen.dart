@@ -230,7 +230,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen()));
                           },
                         )
-                      : Image.file(File(post.path), fit: BoxFit.cover, width: double.infinity, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted))),
+                      : post.path.isEmpty
+                          ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')
+                          : Image.file(File(post.path), fit: BoxFit.cover, width: double.infinity, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')),
                 ),
               ),
               const SizedBox(height: 12),
@@ -469,12 +471,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                           fit: StackFit.expand,
                                           children: [
                                             if (!post.isVideo)
-                                              Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceAlt, child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted)))
+                                              post.path.isEmpty
+                                                  ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')
+                                                  : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P'))
                                             else
-                                              Container(
-                                                color: AppColors.bgDeep,
-                                                child: const Icon(Icons.play_circle_fill_rounded, size: 44, color: Colors.white),
-                                              ),
+                                              PostVideoThumb(post: post, compact: true, onTogglePlay: () => _openPost(post)),
                                             if (post.isVideo)
                                               const Positioned(
                                                 top: 8,

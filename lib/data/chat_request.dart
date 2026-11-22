@@ -88,17 +88,28 @@ class LocalChatMessage {
   final String text;
   final bool mine;
   final int createdAtMs;
-  const LocalChatMessage({required this.text, required this.mine, required this.createdAtMs});
 
-  Map<String, dynamic> toJson() => {'text': text, 'mine': mine, 'created_at_ms': createdAtMs};
+  /// Voice message (Batch 7 — Hamza video): the recorded file's
+  /// device path + length in seconds. `text` is '' for a voice
+  /// message; the JSON keeps the old shape for text messages.
+  final bool isVoice;
+  final String? voicePath;
+  final int voiceDurationSec;
+  const LocalChatMessage({required this.text, required this.mine, required this.createdAtMs, this.isVoice = false, this.voicePath, this.voiceDurationSec = 0});
+
+  Map<String, dynamic> toJson() => {'text': text, 'mine': mine, 'created_at_ms': createdAtMs, 'is_voice': isVoice, 'voice_path': voicePath, 'voice_duration_sec': voiceDurationSec};
 
   static LocalChatMessage? fromJson(Map<String, dynamic> j) {
+    final isVoice = j['is_voice'] == true;
     final text = '${j['text'] ?? ''}';
-    if (text.isEmpty) return null;
+    if (text.isEmpty && !isVoice) return null;
     return LocalChatMessage(
       text: text,
       mine: j['mine'] == true,
       createdAtMs: (j['created_at_ms'] as num?)?.toInt() ?? 0,
+      isVoice: isVoice,
+      voicePath: (j['voice_path'] as String?)?.isNotEmpty == true ? j['voice_path'] as String : null,
+      voiceDurationSec: (j['voice_duration_sec'] as num?)?.toInt() ?? 0,
     );
   }
 }
