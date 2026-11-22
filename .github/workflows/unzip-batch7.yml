@@ -1,0 +1,22 @@
+name: Unzip Batch 7
+on:
+  push:
+    paths:
+      - batch7-push.zip
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit Batch 7
+        run: |
+          if [ ! -f batch7-push.zip ]; then echo "no zip"; exit 0; fi
+          unzip -o batch7-push.zip
+          git rm --ignore-unmatch batch7-push.zip
+          git add BACKEND-HANDOVER.md android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java assets/brand/bank.png assets/brand/easypaisa.png assets/brand/jazzcash.png assets/brand/more.png assets/brand/sadapay.png assets/brand/sms.png assets/brand/whatsapp.png lib/data/app_config.dart lib/data/chat_request.dart lib/data/topup_request.dart lib/screens/audio_room_screen.dart lib/screens/cashout_screen.dart lib/screens/chat_screen.dart lib/screens/discover_screen.dart lib/screens/group_chat_screen.dart lib/screens/host_center_screen.dart lib/screens/live_room_screen.dart lib/screens/manual_payment_screen.dart lib/screens/market_screen.dart lib/screens/messages_screen.dart lib/screens/my_posts_screen.dart lib/screens/posts_feed_screen.dart lib/screens/profile_screen.dart lib/screens/settings_screen.dart lib/screens/shop_screen.dart lib/screens/verification_screen.dart lib/screens/wallet_screen.dart lib/services/api_service.dart lib/services/local_files.dart lib/services/localization.dart lib/state/app_state.dart lib/widgets/gift_sheet.dart lib/widgets/hearts.dart lib/widgets/post_video_thumb.dart lib/widgets/share_sheet.dart pubspec.lock pubspec.yaml
+          git config user.name "Muse"
+          git config user.email "muse@local"
+          git commit -m "Batch 7: Hamza review fixes + Boss payment rules (Binance, TID digits-only, screenshot required)" || echo "nothing to commit"
+          git push
