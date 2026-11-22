@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -36,12 +38,6 @@ jobs:
       - name: Analyze (errors + warnings fail; info-level lints do not)
         run: flutter analyze --no-fatal-infos
       - name: Release signing keystore (from GitHub secrets)
-        # Batch 3: one fixed release keystore so updates install over
-        # the old build. Skipped when the secrets are not set yet —
-        # the build then falls back to debug signing (old behaviour).
-        # NOTE: `secrets` is NOT allowed in a step-level `if:`
-        # (GitHub rejects the whole workflow at validation), so the
-        # check lives inside the script instead.
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -52,16 +48,18 @@ jobs:
             echo "No release keystore secret set — building with debug signing."
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/paklive-release.keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/mizolive-release.keystore
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
-          storeFile=paklive-release.keystore
+          storeFile=mizolive-release.keystore
           EOF
       - name: Build release APK (split per ABI, smaller install size)
         run: flutter build apk --release --split-per-abi
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK to GitHub Release (temporary quota workaround)
+        uses: softprops/action-gh-release@v2
         with:
-          name: mizolive-app-release
-          path: build/app/outputs/flutter-apk/*.apk
+          tag_name: batch7-apk
+          name: Mizo Live Batch 7 APK
+          files: build/app/outputs/flutter-apk/*.apk
