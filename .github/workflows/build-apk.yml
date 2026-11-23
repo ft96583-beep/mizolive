@@ -59,18 +59,3 @@ jobs:
         with:
           name: mizolive-app-release
           path: build/app/outputs/flutter-apk/*.apk
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
