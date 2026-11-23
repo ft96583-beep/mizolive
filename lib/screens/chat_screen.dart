@@ -16,7 +16,6 @@ import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
 import '../widgets/gift_animation.dart';
 import '../widgets/payment_flow.dart';
-import 'premium_screen.dart';
 import 'wallet_screen.dart';
 
 /// One-to-one chat. Starts empty — messages exist only when the
@@ -187,25 +186,15 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollDown();
   }
 
-  /// Voice messages (Batch 7, F-02 — Hamza video): tap the mic
-  /// to start recording, tap again to stop and send. The audio is
-  /// stored in the app documents dir and the message is persisted
-  /// like a text message (LocalChatMessage isVoice fields).
-  Future<void> _toggleRecord() async {
-    if (_composerLocked) return;
-    if (_recording) {
-      final path = await _recorder?.stop();
-      _recordTimer?.cancel();
-      final seconds = _recordSeconds;
-      setState(() {
-        _recording = false;
-        _recordSeconds = 0;
-      });
-      if (path != null && path.isNotEmpty && seconds > 0) {
-        _sendVoice(path, seconds);
-      }
-      return;
-    }
+  /// Voice messages (Batch 7, F-02 — Hamza video; Batch 8, H-20):
+  /// HOLD the mic to record, RELEASE to send — the tap-toggle
+  /// was wrong (Hamza: "tap system" / the old pill text lied
+  /// about it). While recording, tapping the mic (or the X in
+  /// the pill) CANCELS and discards the clip. The audio is stored
+  /// in the app documents dir and the message is persisted like a
+  /// text message (LocalChatMessage isVoice fields).
+  Future<void> _startRecord() async {
+    if (_composerLocked || _recording) return;
     final recorder = _recorder ??= AudioRecorder();
     final ok = await recorder.hasPermission();
     if (!ok) {
@@ -227,8 +216,26 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       setState(() => _recordSeconds++);
       // 2-minute cap — stop and send automatically.
-      if (_recordSeconds >= 120) _toggleRecord();
+      if (_recordSeconds >= 120) _stopRecord();
     });
+  }
+
+  /// Stop recording. [send] true (release) sends the clip;
+  /// false (cancel) discards it.
+  Future<void> _stopRecord({bool send = true}) async {
+    if (!_recording) return;
+    final path = await _recorder?.stop();
+    _recordTimer?.cancel();
+    final seconds = _recordSeconds;
+    setState(() {
+      _recording = false;
+      _recordSeconds = 0;
+    });
+    if (send && path != null && path.isNotEmpty && seconds > 0) {
+      _sendVoice(path, seconds);
+    } else if (!send) {
+      showAppSnack(context, 'Voice message discarded.');
+    }
   }
 
   void _sendVoice(String path, int seconds) {
@@ -521,9 +528,15 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Paid voice/video calls (Batch 7, F-03 — Hamza video):
-  /// Premium-gated, the host sets the per-minute coin price, and
-  /// the sheet never fakes a live call — starting one says plainly
-  /// that calls begin when the backend connects (Agora).
+  /// the host sets the per-minute coin price, and the sheet never
+  /// fakes a live call — starting one says plainly that calls
+  /// begin when the backend connects (Agora).
+  ///
+  /// Batch 8 (H-18 — REVERSAL, Boss-approved 2026-11-23): the
+  /// "Calls need a Premium plan" gate is REMOVED. Anyone can
+  /// call; the host's own per-minute price applies, coins deduct
+  /// per minute, and one full minute is charged even if the call
+  /// ends early. Same for video calls.
   void _showCallSheet(bool isVideo) {
     final s = AppState.instance;
     final defaultPrice = AppConfig.defaultCallPricePerMinCoins;
@@ -560,20 +573,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              if (!s.isPremium)
-                Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(14)),
-                  child: Row(
-                    children: [
-                      Icon(Icons.workspace_premium_rounded, size: 20, color: AppColors.goldText),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('Calls need a Premium plan.', style: ts(12.5, FontWeight.w700, AppColors.goldText))),
-                    ],
-                  ),
-                )
-              else
-                Text('You have ${s.coins} coins — 1 minute costs $pricePerMin coins.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary)),
+              // Batch 8 (H-18): no Premium gate any more — the
+              // price is the host's own per-minute rate.
+              Text('You have ${s.coins} coins — 1 minute costs $pricePerMin coins.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary)),
+              Text('Coins deduct per minute — one full minute is charged even if the call ends early.', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
               const SizedBox(height: 12),
               // Your rate — what others pay per minute to call you.
               Container(
@@ -598,18 +601,14 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               const SizedBox(height: 14),
               GradientButton(
-                label: s.isPremium ? 'Start ${isVideo ? 'video' : 'voice'} call' : 'View Premium plans',
+                label: 'Start ${isVideo ? 'video' : 'voice'} call',
                 onTap: () {
                   Navigator.of(bctx).pop();
-                  if (!s.isPremium) {
-                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PremiumScreen()));
-                    return;
-                  }
                   showDialog<void>(
                     context: context,
                     builder: (dctx) => AlertDialog(
                       title: Text('${isVideo ? 'Video' : 'Voice'} call', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
-                      content: Text('Calls start when the backend connects (Agora). This is a demo — no real call is placed and no coins are charged.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                      content: Text('Calls start when the backend connects (Agora). This is a demo — no real call is placed and no coins are charged. When live, $pricePerMin coins deduct per minute, and one full minute is charged even if the call ends early.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
                       actions: [TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('OK', style: ts(13.5, FontWeight.w800, AppColors.primary)))],
                     ),
                   );
@@ -638,15 +637,18 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             }),
             _composerBtn(Icons.emoji_emotions_outlined, AppColors.goldText, () => showAppSnack(context, 'Stickers will be available when messaging is connected.')),
-            // Batch 7 (F-02): mic — tap to record, tap again to
-            // stop and send the voice message.
-            Pressable(
-              onTap: _composerLocked ? null : _toggleRecord,
+            // Batch 8 (H-20): HOLD the mic to record, RELEASE
+            // to send. While recording, tapping the mic cancels
+            // and discards the clip.
+            GestureDetector(
+              onLongPressStart: _composerLocked ? null : (_) => _startRecord(),
+              onLongPressEnd: (_) => _stopRecord(),
+              onTap: _recording ? () => _stopRecord(send: false) : null,
               child: Container(
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(color: _recording ? AppColors.rose : AppColors.surfaceAlt, shape: BoxShape.circle),
-                child: Icon(_recording ? Icons.stop_rounded : Icons.mic_none_rounded, size: 21, color: _recording ? Colors.white : AppColors.textPrimary),
+                child: Icon(_recording ? Icons.close_rounded : Icons.mic_none_rounded, size: 21, color: _recording ? Colors.white : AppColors.textPrimary),
               ),
             ),
             const SizedBox(width: 8),
@@ -654,14 +656,18 @@ class _ChatScreenState extends State<ChatScreen> {
               child: _recording
                   ? Container(
                       height: 46,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(color: AppColors.rose.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: AppColors.rose.withValues(alpha: 0.4))),
                       alignment: Alignment.centerLeft,
                       child: Row(
                         children: [
                           Container(width: 9, height: 9, decoration: const BoxDecoration(color: AppColors.rose, shape: BoxShape.circle)),
                           const SizedBox(width: 8),
-                          Text('Recording ${_voiceLabel(_recordSeconds)} — tap mic to send', style: ts(12.5, FontWeight.w700, AppColors.rose)),
+                          Expanded(child: Text('Recording ${_voiceLabel(_recordSeconds)} — release mic to send', style: ts(12.5, FontWeight.w700, AppColors.rose), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          Pressable(
+                            onTap: () => _stopRecord(send: false),
+                            child: const Icon(Icons.close_rounded, size: 18, color: AppColors.rose),
+                          ),
                         ],
                       ),
                     )

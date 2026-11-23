@@ -79,7 +79,14 @@ class _KycScreenState extends State<KycScreen> {
   }
 
   Future<void> _pickSlot(_KycSlot slot) async {
-    final source = await showModalBottomSheet<ImageSource>(
+    // Batch 8 (H-35, best reading): the SELFIE is camera-only —
+    // a live selfie proves the person is really there, so the
+    // gallery is not offered for it. Tapping the selfie tile
+    // opens the camera straight away. (CNIC front/back still
+    // offer camera + gallery.)
+    final source = slot == _KycSlot.selfie
+        ? ImageSource.camera
+        : await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sctx) => Container(
@@ -373,7 +380,13 @@ class _KycScreenState extends State<KycScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(_slotLabel(slot), style: ts(13.5, FontWeight.w800, AppColors.textPrimary)),
-                  Text(path == null ? 'Tap to add a photo' : 'Photo added — tap to change', style: ts(11.5, FontWeight.w500, AppColors.textMuted)),
+                  // Batch 8 (H-35): the selfie is camera-only.
+                  Text(
+                    slot == _KycSlot.selfie
+                        ? (path == null ? 'Take a live selfie with the camera' : 'Selfie added — tap to retake')
+                        : (path == null ? 'Tap to add a photo' : 'Photo added — tap to change'),
+                    style: ts(11.5, FontWeight.w500, AppColors.textMuted),
+                  ),
                 ],
               ),
             ),

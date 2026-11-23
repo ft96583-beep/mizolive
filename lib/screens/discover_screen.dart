@@ -76,6 +76,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     }
   }
 
+  /// Batch 8 (H-03): the Discover camera button opens the
+  /// in-app camera STRAIGHT AWAY — no options sheet in between.
+  /// (Tapping the "Share a photo or video…" text still opens the
+  /// post sheet with the gallery / take-photo / record options.)
+  Future<void> _openCameraDirectly() async {
+    final m = await CameraScreen.open(context);
+    if (m == null || !mounted) return;
+    await NewReelScreen.openForMedia(context, m.path, m.isVideo);
+  }
+
   void _showPostSheet() {
     _caption.clear();
     showModalBottomSheet<void>(
@@ -423,11 +433,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                               const UserAvatar(size: 38),
                               const SizedBox(width: 11),
                               Expanded(child: Text('Share a photo or video…', style: ts(13.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
-                                child: const Icon(Icons.add_a_photo_outlined, size: 19, color: Colors.white),
+                              // Batch 8 (H-03): camera opens directly.
+                              Pressable(
+                                onTap: _openCameraDirectly,
+                                child: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
+                                  child: const Icon(Icons.add_a_photo_outlined, size: 19, color: Colors.white),
+                                ),
                               ),
                             ],
                           ),

@@ -303,13 +303,21 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
             margin: const EdgeInsets.only(bottom: 11),
             padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
             decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            // Batch 8 (P0-2 — Hamza video #6): the card is a Stack
+            // now — Preview sits at the top corner, and the bottom
+            // row holds only price + Send + Buy, so nothing can run
+            // off the right edge any more.
+            child: Stack(
               children: [
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Batch 4 (video): bubbles show a real preview
-                    // of the bubble itself, not a generic icon.
+                    Padding(
+                      padding: const EdgeInsets.only(right: 86),
+                      child: Row(
+                        children: [
+                          // Batch 4 (video): bubbles show a real preview
+                          // of the bubble itself, not a generic icon.
                     if (item.kind == 'bubble')
                       Container(
                         width: 72,
@@ -348,6 +356,7 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
                     ),
                   ],
                 ),
+                ),
                 if (item.voiceLine.isNotEmpty) ...[
                   const SizedBox(height: 9),
                   Text('“${item.voiceLine}”', style: ts(12, FontWeight.w600, AppColors.textSecondary, height: 1.35)),
@@ -357,19 +366,15 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
                   children: [
                     Icon(Icons.monetization_on_outlined, size: 17, color: AppColors.goldText),
                     const SizedBox(width: 5),
-                    Text('${item.priceCoins} coins', style: ts(14, FontWeight.w900, AppColors.textPrimary)),
-                    const Spacer(),
-                    // Batch 7 (F-07): every item can be previewed
-                    // and sent to a friend, not just bought.
-                    Pressable(
-                      onTap: () => _previewItem(item),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(999)),
-                        child: Text('Preview', style: ts(12.5, FontWeight.w800, AppColors.textPrimary)),
-                      ),
+                    Flexible(
+                      child: Text('${item.priceCoins}', style: ts(14, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
+                    Text('coins', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+                    const Spacer(),
+                    // Batch 7 (F-07): every item can be sent to a
+                    // friend, not just bought. Preview moved to the
+                    // card's top corner (Batch 8, P0-2).
                     if (!owned)
                       Pressable(
                         onTap: () => _sendItem(item),
@@ -411,6 +416,29 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
                 ),
               ],
             ),
+            // Batch 8 (P0-2): Preview at the item card's top
+            // corner, as Hamza asked — never in the bottom row.
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Pressable(
+                onTap: () => _previewItem(item),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(999)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.visibility_outlined, size: 14, color: AppColors.primaryText),
+                      const SizedBox(width: 4),
+                      Text('Preview', style: ts(11.5, FontWeight.w800, AppColors.primaryText)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+          ),
           ),
         );
       },

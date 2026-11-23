@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
@@ -13,6 +15,7 @@ import '../widgets/room_card.dart';
 import 'market_screen.dart';
 import 'posts_feed_screen.dart';
 import 'premium_screen.dart';
+import 'rankings_screen.dart';
 import 'shop_screen.dart';
 
 /// Home feed. All content comes from ApiService.getLiveRooms:
@@ -47,12 +50,34 @@ class _HomeScreenState extends State<HomeScreen> {
   // Static = one flag for the whole session, and the notification
   // it shows is marked read, so it can never reappear.
   static bool _popupShownThisSession = false;
+  // Batch 8 (H-02): the banner carousel — auto-slides every 5 s.
+  final _bannerController = PageController();
+  Timer? _bannerTimer;
+  int _bannerPage = 0;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _startBannerTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowPopup());
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    _bannerController.dispose();
+    super.dispose();
+  }
+
+  void _startBannerTimer() {
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final count = AppConfig.homeBanners.length;
+      if (count < 2 || !_bannerController.hasClients || !mounted) return;
+      final next = (_bannerPage + 1) % count;
+      _bannerController.animateToPage(next, duration: AppMotion.med, curve: AppMotion.enter);
+    });
   }
 
   /// Home popup notifications (Batch 5 — Boss): when Home opens
@@ -173,6 +198,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   _iconButton(Icons.search_rounded, widget.onOpenSearch),
                   const SizedBox(width: 9),
+                  // Batch 8 (H-01): Rankings lives on Home now —
+                  // it moved out of the Profile top row (H-33).
+                  _iconButton(Icons.emoji_events_outlined, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
+                  const SizedBox(width: 9),
                   // Batch 5: unread-count badge on the bell.
                   AnimatedBuilder(
                     animation: NotificationService.instance,
@@ -242,59 +271,84 @@ class _HomeScreenState extends State<HomeScreen> {
                   // V3-F1): the Premium Club card is GONE. The admin
                   // sets banners via /config `home_banners`; tapping
                   // one opens its page. No banners set = no strip.
+                  // Batch 8 (H-02): a sliding carousel — it
+                  // auto-slides every 5 seconds, with dots.
                   if (AppConfig.homeBanners.isNotEmpty)
                     SliverToBoxAdapter(
                       child: FadeSlideIn(
                         index: 2,
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-                          child: SizedBox(
-                            height: 84,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: AppConfig.homeBanners.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 10),
-                              itemBuilder: (context, i) {
-                                final b = AppConfig.homeBanners[i];
-                                return Pressable(
-                                  onTap: () => _openBannerTarget(b.target),
-                                  child: Container(
-                                    width: MediaQuery.of(context).size.width - 36,
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                                    decoration: BoxDecoration(gradient: AppColors.premiumGradient, borderRadius: BorderRadius.circular(20), boxShadow: AppShadows.card),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        if (b.imageUrl.isNotEmpty) RemoteMedia(url: b.imageUrl, size: 84, borderRadius: 20),
-                                        Row(
+                          child: Column(
+                            children: [
+                              SizedBox(
+                                height: 84,
+                                child: PageView.builder(
+                                  controller: _bannerController,
+                                  itemCount: AppConfig.homeBanners.length,
+                                  onPageChanged: (i) => setState(() => _bannerPage = i),
+                                  itemBuilder: (context, i) {
+                                    final b = AppConfig.homeBanners[i];
+                                    return Pressable(
+                                      onTap: () => _openBannerTarget(b.target),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                        decoration: BoxDecoration(gradient: AppColors.premiumGradient, borderRadius: BorderRadius.circular(20), boxShadow: AppShadows.card),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Stack(
+                                          fit: StackFit.expand,
                                           children: [
-                                            Container(
-                                              width: 40,
-                                              height: 40,
-                                              decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(13)),
-                                              child: Icon(Icons.campaign_outlined, size: 22, color: AppColors.premiumInk),
+                                            if (b.imageUrl.isNotEmpty) RemoteMedia(url: b.imageUrl, size: 84, borderRadius: 20),
+                                            Row(
+                                              children: [
+                                                Container(
+                                                  width: 40,
+                                                  height: 40,
+                                                  decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(13)),
+                                                  child: Icon(Icons.campaign_outlined, size: 22, color: AppColors.premiumInk),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    children: [
+                                                      Text(b.title, style: ts(14.5, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                                      if (b.subtitle.isNotEmpty) Text(b.subtitle, style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (b.target.isNotEmpty) const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: AppColors.goldSoft),
+                                              ],
                                             ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  Text(b.title, style: ts(14.5, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                                  if (b.subtitle.isNotEmpty) Text(b.subtitle, style: ts(11.5, FontWeight.w500, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                                ],
-                                              ),
-                                            ),
-                                            if (b.target.isNotEmpty) const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: AppColors.goldSoft),
                                           ],
                                         ),
-                                      ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              // Dots — only when there is more than
+                              // one banner to slide between.
+                              if (AppConfig.homeBanners.length > 1) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: List.generate(
+                                    AppConfig.homeBanners.length,
+                                    (i) => Container(
+                                      width: 7,
+                                      height: 7,
+                                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: i == _bannerPage ? AppColors.primary : AppColors.border,
+                                      ),
                                     ),
                                   ),
-                                );
-                              },
-                            ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ),
@@ -379,14 +433,16 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // Batch 8 (H-01): top icons are smaller now (36, was 42) —
+  // the bar was crowded with the Rankings button added.
   Widget _iconButton(IconData icon, VoidCallback onTap) {
     return Pressable(
       onTap: onTap,
       child: Container(
-        width: 42,
-        height: 42,
+        width: 36,
+        height: 36,
         decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle, border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-        child: Icon(icon, size: 21, color: AppColors.textPrimary),
+        child: Icon(icon, size: 18, color: AppColors.textPrimary),
       ),
     );
   }

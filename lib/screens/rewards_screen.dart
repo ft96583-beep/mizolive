@@ -200,53 +200,94 @@ class RewardsScreen extends StatelessWidget {
     final progress = t.progressOf(s);
     final complete = progress >= t.goal;
     final claimed = s.taskClaimed(t.id);
-    return SurfaceCard(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
-            child: Icon(t.icon, size: 21, color: AppColors.primaryText),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(t.title, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 3),
-                Text(claimed ? 'Reward claimed' : '$progress of ${t.goal} • +${t.reward} coins', style: ts(11.5, FontWeight.w600, claimed ? AppColors.primary : AppColors.textMuted)),
-                const SizedBox(height: 7),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: LinearProgressIndicator(
-                    value: t.goal == 0 ? 0 : (progress / t.goal).clamp(0.0, 1.0),
-                    minHeight: 6,
-                    backgroundColor: AppColors.surfaceAlt,
-                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          if (claimed)
+    // Batch 8 (H-32): tapping the task itself opens its detail
+    // — what to do, how far along you are, and the reward.
+    return Pressable(
+      onTap: () => _showTaskDetail(context, s, t),
+      child: SurfaceCard(
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+        child: Row(
+          children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(18)),
-              child: Text('Done', style: ts(12, FontWeight.w800, AppColors.textMuted)),
-            )
-          else
-            Pressable(
-              onTap: complete ? () => _claimTask(context, t) : null,
-              child: AnimatedContainer(
-                duration: AppMotion.fast,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                decoration: BoxDecoration(gradient: complete ? AppColors.primaryGradient : null, color: complete ? null : AppColors.surfaceAlt, borderRadius: BorderRadius.circular(18)),
-                child: Text('Claim', style: ts(12.5, FontWeight.w800, complete ? Colors.white : AppColors.textMuted)),
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
+              child: Icon(t.icon, size: 21, color: AppColors.primaryText),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(t.title, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 3),
+                  Text(claimed ? 'Reward claimed' : '$progress of ${t.goal} • +${t.reward} coins', style: ts(11.5, FontWeight.w600, claimed ? AppColors.primary : AppColors.textMuted)),
+                  const SizedBox(height: 7),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: t.goal == 0 ? 0 : (progress / t.goal).clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: AppColors.surfaceAlt,
+                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                    ),
+                  ),
+                ],
               ),
+            ),
+            const SizedBox(width: 12),
+            if (claimed)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(18)),
+                child: Text('Done', style: ts(12, FontWeight.w800, AppColors.textMuted)),
+              )
+            else
+              Pressable(
+                onTap: complete ? () => _claimTask(context, t) : null,
+                child: AnimatedContainer(
+                  duration: AppMotion.fast,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(gradient: complete ? AppColors.primaryGradient : null, color: complete ? null : AppColors.surfaceAlt, borderRadius: BorderRadius.circular(18)),
+                  child: Text('Claim', style: ts(12.5, FontWeight.w800, complete ? Colors.white : AppColors.textMuted)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Task detail (Batch 8, H-32): how to do it, your progress,
+  /// and the reward — with Claim right there when it is done.
+  void _showTaskDetail(BuildContext context, AppState s, _TaskDef t) {
+    final progress = t.progressOf(s);
+    final complete = progress >= t.goal;
+    final claimed = s.taskClaimed(t.id);
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(t.title, style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t.howTo, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+            const SizedBox(height: 12),
+            Text(claimed ? 'Reward claimed' : 'Progress: $progress of ${t.goal}', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+            const SizedBox(height: 4),
+            Text('Reward: +${t.reward} coins', style: ts(13, FontWeight.w800, AppColors.primaryText)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Close', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          if (!claimed && complete)
+            TextButton(
+              onPressed: () {
+                Navigator.of(dctx).pop();
+                _claimTask(context, t);
+              },
+              child: Text('Claim reward', style: ts(13.5, FontWeight.w800, AppColors.primary)),
             ),
         ],
       ),
@@ -254,10 +295,10 @@ class RewardsScreen extends StatelessWidget {
   }
 
   List<_TaskDef> _tasksFor(AppState s) => [
-        _TaskDef(id: 'watch3', title: 'Watch 3 live rooms', icon: Icons.live_tv_outlined, goal: 3, reward: AppConfig.taskRewards['watch3'] ?? 30, progressOf: (s) => s.roomsWatched),
-        _TaskDef(id: 'gift1', title: 'Send your first gift', icon: Icons.card_giftcard, goal: 1, reward: AppConfig.taskRewards['gift1'] ?? 25, progressOf: (s) => s.giftsSentCount),
-        _TaskDef(id: 'host1', title: 'Host a live session', icon: Icons.videocam_outlined, goal: 1, reward: AppConfig.taskRewards['host1'] ?? 50, progressOf: (s) => s.livesHosted),
-        _TaskDef(id: 'follow2', title: 'Follow 2 hosts', icon: Icons.person_add_alt_outlined, goal: 2, reward: AppConfig.taskRewards['follow2'] ?? 20, progressOf: (s) => s.following),
+        _TaskDef(id: 'watch3', title: 'Watch 3 live rooms', icon: Icons.live_tv_outlined, goal: 3, reward: AppConfig.taskRewards['watch3'] ?? 30, progressOf: (s) => s.roomsWatched, howTo: 'Open any live room from Home and watch — each room you open counts once.'),
+        _TaskDef(id: 'gift1', title: 'Send your first gift', icon: Icons.card_giftcard, goal: 1, reward: AppConfig.taskRewards['gift1'] ?? 25, progressOf: (s) => s.giftsSentCount, howTo: 'Send any gift in a live room or a chat — the first gift completes this task.'),
+        _TaskDef(id: 'host1', title: 'Host a live session', icon: Icons.videocam_outlined, goal: 1, reward: AppConfig.taskRewards['host1'] ?? 50, progressOf: (s) => s.livesHosted, howTo: 'Tap Go Live on Home and start a live session.'),
+        _TaskDef(id: 'follow2', title: 'Follow 2 hosts', icon: Icons.person_add_alt_outlined, goal: 2, reward: AppConfig.taskRewards['follow2'] ?? 20, progressOf: (s) => s.following, howTo: 'Follow any two hosts from their profile or a live room.'),
       ];
 }
 
@@ -268,5 +309,6 @@ class _TaskDef {
   final int goal;
   final int reward;
   final int Function(AppState) progressOf;
-  const _TaskDef({required this.id, required this.title, required this.icon, required this.goal, required this.reward, required this.progressOf});
+  final String howTo;
+  const _TaskDef({required this.id, required this.title, required this.icon, required this.goal, required this.reward, required this.progressOf, required this.howTo});
 }

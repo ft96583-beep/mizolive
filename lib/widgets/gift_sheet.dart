@@ -9,6 +9,46 @@ import '../state/app_state.dart';
 import 'common.dart';
 import 'remote_media.dart';
 
+/// One designed gift badge (Batch 8, H-19): every gift — built-in
+/// or admin-uploaded — renders in the SAME style: a soft gradient
+/// ring, a gradient disc with a shadow, and a white glyph. The old
+/// tiles showed a bare flat Material icon in a circle; the style
+/// is now one consistent designed badge everywhere it appears
+/// (grid, summary row, preview). Admin artwork (imageUrl) still
+/// wins over the built-in icon when the admin set one.
+class GiftArtwork extends StatelessWidget {
+  final GiftItem gift;
+  final double size;
+  const GiftArtwork({super.key, required this.gift, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final inner = size * 0.82;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: gift.colors.first.withValues(alpha: 0.35), width: size * 0.05),
+      ),
+      alignment: Alignment.center,
+      child: Container(
+        width: inner,
+        height: inner,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(colors: gift.colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+          boxShadow: [BoxShadow(color: gift.colors.first.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3))],
+        ),
+        alignment: Alignment.center,
+        child: gift.imageUrl != null
+            ? ClipOval(child: RemoteMedia(url: gift.imageUrl!, size: inner, borderRadius: inner / 2))
+            : Icon(gift.icon, color: Colors.white, size: inner * 0.52),
+      ),
+    );
+  }
+}
+
 /// Gift catalogue bottom sheet. Used by the live room and chat
 /// screens. The sheet only collects the selection — the actual
 /// send goes through ApiService.sendGift and is confirmed by the
@@ -73,14 +113,7 @@ class _GiftSheetState extends State<GiftSheet> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            g.imageUrl != null
-                ? RemoteMedia(url: g.imageUrl!, size: 110, borderRadius: 55)
-                : Container(
-                    width: 110,
-                    height: 110,
-                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: g.colors)),
-                    child: Icon(g.icon, color: Colors.white, size: 52),
-                  ),
+            GiftArtwork(gift: g, size: 110),
             const SizedBox(height: 14),
             Text('${g.coins} coins each  •  x$_qty  •  $total total', style: ts(13, FontWeight.w800, AppColors.primaryText)),
             const SizedBox(height: 6),
@@ -179,19 +212,11 @@ class _GiftSheetState extends State<GiftSheet> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          AnimatedScale(
-                            scale: sel ? 1.12 : 1,
-                            duration: AppMotion.fast,
-                            child: g.imageUrl != null
-                                // Batch 3: admin-set artwork (PNG/JPG/SVG).
-                                ? RemoteMedia(url: g.imageUrl!, size: 42, borderRadius: 21)
-                                : Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: g.colors)),
-                                    child: Icon(g.icon, color: Colors.white, size: 22),
-                                  ),
-                          ),
+                          // Batch 8 (H-19): NO scale on select —
+                          // the artwork stays a fixed 42×42, so the
+                          // tile never jumps. Selection shows only
+                          // through the border + background.
+                          GiftArtwork(gift: g, size: 42),
                           const SizedBox(height: 6),
                           Text(g.name, style: ts(11, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 2),
@@ -224,24 +249,32 @@ class _GiftSheetState extends State<GiftSheet> {
             ),
             // Batch 7 (Boss): the selected gift's summary — title
             // + coins + quantity, always visible before sending.
-            if (_selected != null) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  children: [
-                    if (_selected!.imageUrl != null)
-                      RemoteMedia(url: _selected!.imageUrl!, size: 30, borderRadius: 15)
-                    else
-                      Container(width: 30, height: 30, decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: _selected!.colors)), child: Icon(_selected!.icon, color: Colors.white, size: 15)),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(_selected!.name, style: ts(13.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    Text('${_selected!.coins} coins × $_qty = $total', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
-                  ],
-                ),
-              ),
-            ],
+            // Batch 8 (H-19): the row is a FIXED height and always
+            // reserved — selecting a gift no longer pushes the
+            // quantity chips and Send button down.
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 50,
+              child: _selected != null
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                      decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(14)),
+                      child: Row(
+                        children: [
+                          GiftArtwork(gift: _selected!, size: 30),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(_selected!.name, style: ts(13.5, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          Text('${_selected!.coins} coins × $_qty = $total', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
+                        ],
+                      ),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+                      alignment: Alignment.centerLeft,
+                      child: Text('Select a gift — its price shows here', style: ts(12.5, FontWeight.w600, AppColors.textMuted)),
+                    ),
+            ),
             const SizedBox(height: 10),
             Row(
               children: [

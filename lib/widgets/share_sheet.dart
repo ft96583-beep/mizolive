@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:simple_icons/simple_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/catalog.dart';
@@ -23,6 +24,15 @@ import 'common.dart';
 /// friend is recorded locally until the backend delivers real
 /// in-app shares; the count is real (the user did share), the
 /// delivery is the backend's job (see BACKEND-HANDOVER.md).
+///
+/// Batch 8 (H-11): the same content can also open as a FULL
+/// PAGE ([showAsPage]) — "Share this live" from the live room
+/// uses the page, so nothing is cramped in a sheet.
+///
+/// Batch 8 (H-17): the WhatsApp button uses the REAL WhatsApp
+/// brand mark (Simple Icons glyph, WhatsApp green) — the old
+/// PIL-drawn approximation PNG is gone. SMS and More use
+/// Material icons.
 class ShareSheet {
   static Future<void> show(
     BuildContext context, {
@@ -40,6 +50,23 @@ class ShareSheet {
       builder: (sctx) => _ShareSheetBody(title: title, link: link, postId: postId, friends: friends),
     );
   }
+
+  /// Same share content as a full page (Batch 8, H-11).
+  static Future<void> showAsPage(
+    BuildContext context, {
+    required String title,
+    required String link,
+    String? postId,
+  }) async {
+    final threadsRes = await ApiService.getThreads();
+    final friends = threadsRes.isSuccess ? (threadsRes.data ?? const <ChatThread>[]) : const <ChatThread>[];
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SharePage(title: title, link: link, postId: postId, friends: friends),
+      ),
+    );
+  }
 }
 
 class _ShareSheetBody extends StatelessWidget {
@@ -48,6 +75,53 @@ class _ShareSheetBody extends StatelessWidget {
   final String? postId;
   final List<ChatThread> friends;
   const _ShareSheetBody({required this.title, required this.link, required this.postId, required this.friends});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
+            const SizedBox(height: 14),
+            _ShareContent(title: title, link: link, postId: postId, friends: friends),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SharePage extends StatelessWidget {
+  final String title;
+  final String link;
+  final String? postId;
+  final List<ChatThread> friends;
+  const _SharePage({required this.title, required this.link, required this.postId, required this.friends});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title, style: ts(17, FontWeight.w900, AppColors.textPrimary))),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+        child: _ShareContent(title: title, link: link, postId: postId, friends: friends),
+      ),
+    );
+  }
+}
+
+class _ShareContent extends StatelessWidget {
+  final String title;
+  final String link;
+  final String? postId;
+  final List<ChatThread> friends;
+  const _ShareContent({required this.title, required this.link, required this.postId, required this.friends});
 
   Future<void> _countShare(BuildContext context) async {
     final id = postId;
@@ -93,86 +167,100 @@ class _ShareSheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+        const SizedBox(height: 4),
+        Row(
           children: [
-            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 14),
-            Text(title, style: ts(17, FontWeight.w900, AppColors.textPrimary)),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(child: Text(link, style: ts(12, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                Pressable(
-                  onTap: () => _copyLink(context),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(9)),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.copy_rounded, size: 14, color: AppColors.primaryText),
-                        const SizedBox(width: 4),
-                        Text('Copy link', style: ts(11.5, FontWeight.w800, AppColors.primaryText)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text('Friends on Mizo Live', style: ts(13, FontWeight.w900, AppColors.textPrimary)),
-            const SizedBox(height: 10),
-            if (friends.isEmpty)
-              Text('No friends to share with yet — share it via WhatsApp or copy the link.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45))
-            else
-              SizedBox(
-                height: 86,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: friends.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 14),
-                  itemBuilder: (context, i) {
-                    final t = friends[i];
-                    return Pressable(
-                      onTap: () => _shareToFriend(context, t),
-                      child: SizedBox(
-                        width: 64,
-                        child: Column(
-                          children: [
-                            AvatarCircle(host: t.peer, size: 52),
-                            const SizedBox(height: 5),
-                            Text(t.peer.name.split(' ').first, style: ts(11, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+            Expanded(child: Text(link, style: ts(12, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Pressable(
+              onTap: () => _copyLink(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(9)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.copy_rounded, size: 14, color: AppColors.primaryText),
+                    const SizedBox(width: 4),
+                    Text('Copy link', style: ts(11.5, FontWeight.w800, AppColors.primaryText)),
+                  ],
                 ),
               ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                _brandAction(context, 'assets/brand/whatsapp.png', Icons.chat_bubble_rounded, 'WhatsApp', () => _openExternal(context, Uri.parse('https://wa.me/?text=${Uri.encodeComponent(link)}'), 'WhatsApp is not installed — the link was copied instead.')),
-                const SizedBox(width: 10),
-                _brandAction(context, 'assets/brand/sms.png', Icons.sms_rounded, 'SMS', () => _openExternal(context, Uri.parse('sms:?body=${Uri.encodeComponent(link)}'), 'SMS could not be opened — the link was copied instead.')),
-                const SizedBox(width: 10),
-                _brandAction(context, 'assets/brand/more.png', Icons.more_horiz_rounded, 'More', () => _shareMore(context)),
-              ],
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 16),
+        Text('Friends on Mizo Live', style: ts(13, FontWeight.w900, AppColors.textPrimary)),
+        const SizedBox(height: 10),
+        if (friends.isEmpty)
+          Text('No friends to share with yet — share it via WhatsApp or copy the link.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45))
+        else
+          SizedBox(
+            height: 86,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: friends.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 14),
+              itemBuilder: (context, i) {
+                final t = friends[i];
+                return Pressable(
+                  onTap: () => _shareToFriend(context, t),
+                  child: SizedBox(
+                    width: 64,
+                    child: Column(
+                      children: [
+                        AvatarCircle(host: t.peer, size: 52),
+                        const SizedBox(height: 5),
+                        Text(t.peer.name.split(' ').first, style: ts(11, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            _brandAction(
+              context,
+              // Batch 8 (H-17): the real WhatsApp brand mark —
+              // Simple Icons glyph in WhatsApp green on white.
+              Container(
+                width: 26,
+                height: 26,
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: Icon(SimpleIcons.whatsapp, size: 17, color: SimpleIconColors.whatsapp),
+              ),
+              'WhatsApp',
+              () => _openExternal(context, Uri.parse('https://wa.me/?text=${Uri.encodeComponent(link)}'), 'WhatsApp is not installed — the link was copied instead.'),
+            ),
+            const SizedBox(width: 10),
+            _brandAction(
+              context,
+              Icon(Icons.sms_rounded, size: 24, color: AppColors.primaryText),
+              'SMS',
+              () => _openExternal(context, Uri.parse('sms:?body=${Uri.encodeComponent(link)}'), 'SMS could not be opened — the link was copied instead.'),
+            ),
+            const SizedBox(width: 10),
+            _brandAction(
+              context,
+              Icon(Icons.more_horiz_rounded, size: 24, color: AppColors.primaryText),
+              'More',
+              () => _shareMore(context),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _brandAction(BuildContext context, String asset, IconData fallbackIcon, String label, VoidCallback onTap) {
+  Widget _brandAction(BuildContext context, Widget icon, String label, VoidCallback onTap) {
     return Expanded(
       child: Pressable(
         onTap: onTap,
@@ -181,7 +269,7 @@ class _ShareSheetBody extends StatelessWidget {
           decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
           child: Column(
             children: [
-              Image.asset(asset, width: 26, height: 26, errorBuilder: (_, __, ___) => Icon(fallbackIcon, size: 21, color: AppColors.primaryText)),
+              SizedBox(width: 26, height: 26, child: Center(child: icon)),
               const SizedBox(height: 5),
               Text(label, style: ts(12, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
@@ -190,5 +278,4 @@ class _ShareSheetBody extends StatelessWidget {
       ),
     );
   }
-
 }

@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../data/app_config.dart';
+import '../widgets/camera_effects.dart';
 import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
 import '../widgets/gift_animation.dart';
@@ -49,15 +50,6 @@ class LiveRoomScreen extends StatefulWidget {
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
 }
 
-/// Beauty-filter tints for the host (same set as Go Live).
-const _roomFilters = [
-  (name: 'Natural', tint: Colors.transparent),
-  (name: 'Warm', tint: Color(0x26FF9E57)),
-  (name: 'Golden', tint: Color(0x33F5B301)),
-  (name: 'Fresh', tint: Color(0x2200B34D)),
-  (name: 'Cool', tint: Color(0x220EA5C6)),
-];
-
 class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final List<ChatMsg> _chat = [];
   final _input = TextEditingController();
@@ -73,7 +65,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Timer? _pkTimer;
   int _pkSecondsLeft = 120;
   ChatMsg? _pinnedMsg;
-  int _filterIndex = 0;
+  // Batch 8 (H-05/H-07): the shared working-effects pipeline.
+  int _effectIndex = 0;
+  double _effectIntensity = 1.0;
+  // Batch 8 (H-09): host can turn the camera off — the room then
+  // shows the host's DP instead of video.
+  bool _cameraOff = false;
+  // Batch 8 (H-15): live top-gifters leaderboard for THIS session
+  // — real coins gifted in this room only, ranked.
+  final Map<String, int> _roomGiftTotals = {};
+  final Map<String, String> _roomGiftNames = {};
   // Batch 6 (V1-F5/F6/F7): host camera flip + mic mute + PK
   // challenge + Fans Club.
   final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
@@ -157,6 +158,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   void _tapSeat(int i) {
+    // Batch 8 (H-16): seats are closed during a PK — no one can
+    // be picked on call while the PK is live.
+    if (_pkActive) {
+      showAppSnack(context, 'Seats are closed during a PK — no one can be picked on call while the PK is live.');
+      return;
+    }
     final seat = _guests.seatAt(i);
     if (!seat.isEmpty) {
       if (_iAmHost) {
@@ -184,6 +191,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final m = (_elapsed ~/ 60).toString().padLeft(2, '0');
     final s = (_elapsed % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+
+  /// People actually in this room right now (host + seated
+  /// guests + me, watching). Batch 8 (H-14): the Viewers button
+  /// shows this live count, and the sheet lists the same people
+  /// in real time — not a static empty state.
+  int get _occupantCount {
+    var n = 1; // the host
+    n += _guests.seats.where((s) => s.guest != null).length;
+    if (!_iAmHost && _guests.mySeat == null) n += 1; // me, watching
+    return n;
   }
 
   void _scrollDown() {
@@ -325,6 +343,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
     setState(() {
       _chat.add(ChatMsg(user: AppState.instance.userName, text: '${gift.name} × $qty', seed: AppState.instance.userSeed, giftName: gift.name));
+      // Batch 8 (H-15): count this gift toward the live
+      // top-gifters leaderboard for this session.
+      final me = AppState.instance.userName;
+      _roomGiftTotals[me] = (_roomGiftTotals[me] ?? 0) + gift.coins * qty;
+      _roomGiftNames[me] = me;
       _animGift = gift;
       _animSender = AppState.instance.userName;
       if (_comboGift?.id == gift.id) {
@@ -433,18 +456,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _like,
-              // Batch 7 (F-01): PK shows both hosts side by side.
+              // Batch 7 (F-01): PK shows both hosts. Batch 8
+              // (H-16): side by side, not top-bottom.
               child: _pkActive
                   ? _pkSplitView()
                   : _iAmHost
-                      ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
+                      ? _cameraOff
+                          ? _cameraOffView()
+                          : CameraEffects.apply(
+                              effect: CameraEffects.all[_effectIndex],
+                              intensity: _effectIntensity,
+                              child: LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials)),
+                            )
                       : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
-            ),
-          ),
-          // Host beauty-filter tint (#19).
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedContainer(duration: AppMotion.med, color: _roomFilters[_filterIndex].tint),
             ),
           ),
           Positioned.fill(
@@ -467,7 +491,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 _topBar(state),
                 if (widget.room.isPk || _pkOpponentName != null) _pkBar(),
                 if (!_iAmHost) _fansClubPill(),
-                if (_micMuted) _mutedPill(),
                 if (_iAmHost && _guests.pendingRequests.isNotEmpty)
                   SeatRequestBanner(
                     request: _guests.pendingRequests.first,
@@ -484,8 +507,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           Positioned.fill(child: IgnorePointer(child: HeartsOverlay(burst: _heartsBurst))),
           if (_comboCount > 1) _comboOverlay(),
           // Multi-guest side rail (video issue #13): seats live on
-          // the right edge now, with the live like count.
-          _guestRail(),
+          // the right edge now, with the live like count. Batch 8
+          // (H-16): the rail HIDES during a PK — no one can be
+          // picked on call while the PK is live.
+          if (!_pkActive) _guestRail(),
           // Batch 6 (V1-F5): host controls on the LEFT edge —
           // camera flip + mic mute.
           if (_iAmHost) _hostControlRail(),
@@ -549,26 +574,51 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
-  /// "Mic muted" indicator (Batch 6, V1-F5). Demo: the preview
-  /// is local-only, so this mutes the host's mic indicator — the
-  /// real mute rides with the Agora stream once connected.
-  Widget _mutedPill() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: GlassPill(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Row(
+  /// What the room shows when the host turns the camera off
+  /// (Batch 8, H-09): the host's DP, big and centred, with a
+  /// "Camera off" pill — never a black video box.
+  Widget _cameraOffView() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+        Container(color: Colors.black.withValues(alpha: 0.45)),
+        Center(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.mic_off_rounded, size: 14, color: AppColors.coral),
-              const SizedBox(width: 6),
-              Text('Mic muted', style: ts(11.5, FontWeight.w800, Colors.white)),
+              const UserAvatar(size: 84),
+              const SizedBox(height: 10),
+              Text(_host.name, style: ts(16, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 8),
+              GlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                child: Text('Camera off', style: ts(11.5, FontWeight.w800, Colors.white)),
+              ),
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  /// "Mic muted" indicator (Batch 6, V1-F5). Demo: the preview
+  /// is local-only, so this mutes the host's mic indicator — the
+  /// real mute rides with the Agora stream once connected.
+  ///
+  /// Batch 8 (H-10): the big pill is gone — the muted state now
+  /// shows as a small crossed-mic badge on the host's DP in the
+  /// top bar (see [_topBar]).
+  Widget _mutedBadge() {
+    return Container(
+      width: 17,
+      height: 17,
+      decoration: BoxDecoration(
+        color: AppColors.rose,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.5),
       ),
+      child: const Icon(Icons.mic_off_rounded, size: 9, color: Colors.white),
     );
   }
 
@@ -591,6 +641,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           }),
           const SizedBox(height: 10),
           _roundBtn(_micMuted ? Icons.mic_off_rounded : Icons.mic_rounded, () => setState(() => _micMuted = !_micMuted)),
+          const SizedBox(height: 10),
+          // Batch 8 (H-09): camera on/off — when off the room
+          // shows the host's DP instead of video.
+          _roundBtn(_cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded, () => setState(() => _cameraOff = !_cameraOff)),
         ],
       ),
     );
@@ -688,7 +742,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_iAmHost) const UserAvatar(size: 30) else AvatarCircle(host: _host, size: 30),
+              // Batch 8 (H-10): mic-mute shows as a small badge
+              // on the host's DP — no big "Mic muted" pill.
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (_iAmHost) const UserAvatar(size: 30) else AvatarCircle(host: _host, size: 30),
+                  if (_iAmHost && _micMuted)
+                    Positioned(right: -3, bottom: -3, child: _mutedBadge()),
+                ],
+              ),
               const SizedBox(width: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -747,6 +810,37 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           ),
         );
 
+    Widget viewersBtn() => Pressable(
+          onTap: _showViewersSheet,
+          child: GlassPill(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.visibility_outlined, size: 14, color: Colors.white),
+                const SizedBox(width: 5),
+                Text(AppData.formatCount(_occupantCount), style: ts(11.5, FontWeight.w800, Colors.white)),
+              ],
+            ),
+          ),
+        );
+
+    // Batch 8 (H-15): top gifters of THIS live session.
+    Widget fansBtn() => Pressable(
+          onTap: _showFansSheet,
+          child: GlassPill(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.emoji_events_outlined, size: 14, color: AppColors.goldText),
+                const SizedBox(width: 5),
+                Text('Fans', style: ts(11.5, FontWeight.w800, Colors.white)),
+              ],
+            ),
+          ),
+        );
+
     Widget endOrClose() => _iAmHost
         ? Pressable(
             onTap: _endLive,
@@ -780,6 +874,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 const Spacer(),
                 livePill(true),
                 const SizedBox(width: 8),
+                viewersBtn(),
+                const SizedBox(width: 8),
+                fansBtn(),
+                const SizedBox(width: 8),
                 endOrClose(),
               ],
             );
@@ -793,6 +891,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 children: [
                   hostPill(),
                   const Spacer(),
+                  viewersBtn(),
+                  const SizedBox(width: 8),
+                  fansBtn(),
+                  const SizedBox(width: 8),
                   endOrClose(),
                 ],
               ),
@@ -855,65 +957,98 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// opponent's panel on top, your video below, with the
   /// countdown. The opponent's video is a labelled panel until
   /// Agora connects (no fake video is shown).
+  ///
+  /// Batch 8 (H-16 — Hamza video #6, P0-3): TikTok-style
+  /// LEFT-RIGHT split — host on the left, opponent on the right
+  /// — with a VS badge in the middle. The old top-bottom split
+  /// was wrong; the guest seats are hidden during a PK (see
+  /// [build] and [_tapSeat]).
   Widget _pkSplitView() {
     final opponent = _pkOpponentName ?? 'Opponent';
-    return Column(
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Expanded(
-          child: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [Color(0xFF3B1D2E), Color(0xFF1B2436)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                AnimatedCover(seed: opponent.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P'),
-                Container(color: Colors.black.withValues(alpha: 0.35)),
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.giftGradient, border: Border.all(color: Colors.white, width: 2)),
-                        alignment: Alignment.center,
-                        child: Text(opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P', style: ts(26, FontWeight.w900, Colors.white)),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(opponent, style: ts(15, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 4),
-                      Text('Opponent video connects with Agora', style: ts(11, FontWeight.w600, Colors.white70)),
-                      const SizedBox(height: 8),
-                      GlassPill(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        child: Text('PK ends in $_pkClockLabel', style: ts(12.5, FontWeight.w900, Colors.white)),
-                      ),
-                    ],
+        Row(
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _iAmHost
+                      ? _cameraOff
+                          ? _cameraOffView()
+                          : CameraEffects.apply(
+                              effect: CameraEffects.all[_effectIndex],
+                              intensity: _effectIntensity,
+                              child: LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials)),
+                            )
+                      : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+                  Positioned(
+                    bottom: 12,
+                    left: 10,
+                    child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('You • $_pkLeft pts', style: ts(12, FontWeight.w900, Colors.white))),
                   ),
-                ),
-                Positioned(
-                  top: 12,
-                  left: 14,
-                  child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('$_pkRight pts', style: ts(12, FontWeight.w900, Colors.white))),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _iAmHost
-                  ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials))
-                  : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
-              Positioned(
-                bottom: 12,
-                left: 14,
-                child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('You • $_pkLeft pts', style: ts(12, FontWeight.w900, Colors.white))),
+                ],
               ),
-            ],
+            ),
+            Expanded(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(colors: [Color(0xFF3B1D2E), Color(0xFF1B2436)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AnimatedCover(seed: opponent.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P'),
+                    Container(color: Colors.black.withValues(alpha: 0.35)),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.giftGradient, border: Border.all(color: Colors.white, width: 2)),
+                            alignment: Alignment.center,
+                            child: Text(opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P', style: ts(26, FontWeight.w900, Colors.white)),
+                          ),
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(opponent, style: ts(15, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                          ),
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text('Opponent video connects with Agora', style: ts(11, FontWeight.w600, Colors.white70), textAlign: TextAlign.center),
+                          ),
+                          const SizedBox(height: 8),
+                          GlassPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            child: Text('PK ends in $_pkClockLabel', style: ts(12.5, FontWeight.w900, Colors.white)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 12,
+                      right: 10,
+                      child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('$_pkRight pts', style: ts(12, FontWeight.w900, Colors.white))),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        // VS badge dead-centre, TikTok-style.
+        Center(
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.goldGradient, border: Border.all(color: Colors.white, width: 2)),
+            alignment: Alignment.center,
+            child: Text('VS', style: ts(13, FontWeight.w900, AppColors.premiumInk)),
           ),
         ),
       ],
@@ -1218,65 +1353,66 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   void _openMoreSheet() {
+    // Batch 8 (H-11): the sheet drags up to 82% of the screen and
+    // scrolls — nothing is cut off — and "Share this live" opens
+    // as a full page, not another cramped sheet.
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (sctx) => Container(
+        height: MediaQuery.of(sctx).size.height * 0.82,
         decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-              const SizedBox(height: 14),
-              if (_iAmHost) ...[
-                _sheetRow(Icons.auto_fix_high_outlined, 'Filters', () {
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+                const SizedBox(height: 14),
+                if (_iAmHost) ...[
+                  _sheetRow(Icons.auto_fix_high_outlined, 'Filters', () {
+                    Navigator.of(sctx).pop();
+                    _showFiltersSheet();
+                  }),
+                  _sheetRow(Icons.shield_outlined, 'Moderators', () {
+                    Navigator.of(sctx).pop();
+                    _showModeratorsSheet();
+                  }),
+                  _sheetRow(Icons.push_pin_outlined, _pinnedMsg != null ? 'Unpin message' : 'Pin welcome message', () {
+                    Navigator.of(sctx).pop();
+                    setState(() {
+                      _pinnedMsg = _pinnedMsg != null
+                          ? null
+                          : ChatMsg(user: _host.name, text: 'Welcome to the live! Be kind and enjoy the show.', seed: _host.seed, level: _host.level);
+                    });
+                  }),
+                ],
+                // Batch 8 (H-11): Viewers and Fans live next to
+                // the End button now, not inside this menu.
+                if (_iAmHost)
+                  _sheetRow(Icons.sports_kabaddi_rounded, _pkOpponentName != null ? 'End PK challenge' : 'Send PK challenge', () {
+                    Navigator.of(sctx).pop();
+                    if (_pkOpponentName != null) {
+                      _stopPkTimer();
+                      setState(() => _pkOpponentName = null);
+                    } else {
+                      _showPkSheet();
+                    }
+                  }),
+                _sheetRow(Icons.share_outlined, 'Share this live', () {
                   Navigator.of(sctx).pop();
-                  _showFiltersSheet();
+                  ShareSheet.showAsPage(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
                 }),
-                _sheetRow(Icons.shield_outlined, 'Moderators', () {
-                  Navigator.of(sctx).pop();
-                  _showModeratorsSheet();
-                }),
-                _sheetRow(Icons.push_pin_outlined, _pinnedMsg != null ? 'Unpin message' : 'Pin welcome message', () {
-                  Navigator.of(sctx).pop();
-                  setState(() {
-                    _pinnedMsg = _pinnedMsg != null
-                        ? null
-                        : ChatMsg(user: _host.name, text: 'Welcome to the live! Be kind and enjoy the show.', seed: _host.seed, level: _host.level);
-                  });
-                }),
+                if (!_iAmHost)
+                  _sheetRow(Icons.flag_outlined, 'Report', () {
+                    Navigator.of(sctx).pop();
+                    showAppSnack(context, 'Thanks — our team will review this live.');
+                  }),
               ],
-              _sheetRow(Icons.visibility_outlined, 'Viewers', () {
-                Navigator.of(sctx).pop();
-                _showViewersSheet();
-              }),
-              _sheetRow(Icons.emoji_events_outlined, 'Fans', () {
-                Navigator.of(sctx).pop();
-                _showFansSheet();
-              }),
-              if (_iAmHost)
-                _sheetRow(Icons.sports_kabaddi_rounded, _pkOpponentName != null ? 'End PK challenge' : 'Send PK challenge', () {
-                  Navigator.of(sctx).pop();
-                  if (_pkOpponentName != null) {
-                    _stopPkTimer();
-                    setState(() => _pkOpponentName = null);
-                  } else {
-                    _showPkSheet();
-                  }
-                }),
-              _sheetRow(Icons.share_outlined, 'Share this live', () {
-                Navigator.of(sctx).pop();
-                ShareSheet.show(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
-              }),
-              if (!_iAmHost)
-                _sheetRow(Icons.flag_outlined, 'Report', () {
-                  Navigator.of(sctx).pop();
-                  showAppSnack(context, 'Thanks — our team will review this live.');
-                }),
-            ],
+            ),
           ),
         ),
       ),
@@ -1284,64 +1420,42 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   /// Host beauty filters (video issue #19).
+  ///
+  /// Batch 8 (H-07): the old sheet only offered 5 colour tints.
+  /// It now opens the shared working-effects pipeline — Smooth
+  /// beauty + brightness/warmth/vivid looks with a 0–100%
+  /// intensity slider — and the choice applies live to the
+  /// camera preview. What it is (and is not) is documented in
+  /// [CameraEffects].
   void _showFiltersSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sctx) => Container(
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-              const SizedBox(height: 14),
-              Text('Filters', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: List.generate(_roomFilters.length, (i) {
-                  final f = _roomFilters[i];
-                  final sel = i == _filterIndex;
-                  return Pressable(
-                    onTap: () {
-                      setState(() => _filterIndex = i);
-                      Navigator.of(sctx).pop();
-                    },
-                    child: Column(
-                      children: [
-                        AnimatedContainer(
-                          duration: AppMotion.fast,
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: AppColors.paletteFor(i + 2)),
-                            border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
-                            boxShadow: AppShadows.card,
-                          ),
-                          child: Container(decoration: BoxDecoration(shape: BoxShape.circle, color: f.tint)),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-            ],
-          ),
-        ),
-      ),
+    CameraEffects.showSheet(
+      context,
+      selected: _effectIndex,
+      intensity: _effectIntensity,
+      onChanged: (i, v) => setState(() {
+        _effectIndex = i;
+        _effectIntensity = v;
+      }),
     );
   }
 
   /// Host moderator management (video issue #19).
+  ///
+  /// Batch 8 (H-12): every moderator now has per-person
+  /// permissions — kick users, block users, pick guests on call.
+  /// Tap a moderator to expand their permission switches; the
+  /// switches persist on the device (AppState) and the room uses
+  /// them when a moderator acts. Permissions are host-set only.
   void _showModeratorsSheet() {
     final controller = TextEditingController();
+    // Captured by the StatefulBuilder closure — survives its
+    // setSheetState rebuilds.
+    String? expandedMod;
+    const permLabels = {
+      'kick': 'Can kick users',
+      'block': 'Can block users',
+      'pick': 'Can pick guests on call',
+    };
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1402,20 +1516,62 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     else
                       for (final m in mods)
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Row(
-                            children: [
-                              Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
-                              const SizedBox(width: 9),
-                              Expanded(child: Text(m, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              Pressable(
-                                onTap: () {
-                                  AppState.instance.removeModerator(m);
-                                  setSheetState(() {});
-                                },
-                                child: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.rose),
-                              ),
-                            ],
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Container(
+                            decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+                            child: Column(
+                              children: [
+                                Pressable(
+                                  onTap: () => setSheetState(() => expandedMod = expandedMod == m ? null : m),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
+                                        const SizedBox(width: 9),
+                                        Expanded(child: Text(m, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                        Icon(expandedMod == m ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, size: 20, color: AppColors.textMuted),
+                                        const SizedBox(width: 6),
+                                        Pressable(
+                                          onTap: () {
+                                            AppState.instance.removeModerator(m);
+                                            setSheetState(() {});
+                                          },
+                                          child: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.rose),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (expandedMod == m) ...[
+                                  const Divider(height: 1),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 6),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                                          child: Text('Permissions for @$m', style: ts(11.5, FontWeight.w800, AppColors.textMuted)),
+                                        ),
+                                        for (final key in AppState.moderatorPermissionKeys)
+                                          SwitchListTile(
+                                            value: AppState.instance.moderatorCan(m, key),
+                                            onChanged: (v) {
+                                              AppState.instance.setModeratorPermission(m, key, v);
+                                              setSheetState(() {});
+                                            },
+                                            title: Text(permLabels[key]!, style: ts(13, FontWeight.w700, AppColors.textPrimary)),
+                                            dense: true,
+                                            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                            activeThumbColor: AppColors.primary,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
                   ],
@@ -1450,43 +1606,123 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// Viewers sheet (Batch 8, H-14): a REAL-TIME list of the
+  /// people in this room — host, seated guests, and me — rebuilt
+  /// from [RoomGuestController] whenever a seat changes. No more
+  /// static "Viewer list is empty".
   void _showViewersSheet() {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (_) => Container(
-        height: 320,
+        height: MediaQuery.of(context).size.height * 0.6,
         decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
-        child: Column(
-          children: [
-            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 14),
-            SectionHeader(title: 'Viewers • ${AppData.formatCount(_viewers)}'),
-            const Expanded(
-              child: EmptyStateView(icon: Icons.groups_outlined, title: 'Viewer list is empty', subtitle: 'People watching this live will be listed here.', iconSize: 50),
-            ),
-          ],
+        child: AnimatedBuilder(
+          animation: _guests,
+          builder: (context, _) {
+            final entries = <({Host? host, bool isMe, String name, String sub})>[
+              (host: _host, isMe: false, name: _host.name, sub: 'Host'),
+              for (final seat in _guests.seats)
+                if (seat.guest != null) (host: seat.guest, isMe: false, name: seat.guest!.name, sub: 'Guest • Seat ${seat.index + 1}'),
+              if (!_iAmHost && _guests.mySeat == null) (host: null, isMe: true, name: 'You', sub: 'Watching'),
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
+                const SizedBox(height: 14),
+                SectionHeader(title: 'People in this room • ${entries.length}'),
+                const SizedBox(height: 4),
+                Text('Live — updates as people join and take seats.', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: entries.length,
+                    itemBuilder: (context, i) {
+                      final e = entries[i];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Row(
+                          children: [
+                            if (e.isMe) const UserAvatar(size: 38) else AvatarCircle(host: e.host!, size: 38),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(e.name, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  Text(e.sub, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
+  /// Fans sheet (Batch 8, H-15): the LIVE top-gifters
+  /// leaderboard for THIS session — ranked by real coins gifted
+  /// in this room ([_roomGiftTotals]). Empty until the first
+  /// gift lands; no demo names are invented.
   void _showFansSheet() {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
-        height: 320,
+        height: 340,
         decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
         child: Column(
           children: [
             Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
             const SizedBox(height: 14),
-            const SectionHeader(title: 'Top fans'),
-            const Expanded(
-              child: EmptyStateView(icon: Icons.emoji_events_outlined, title: 'No fans yet', subtitle: 'Top gift supporters of this host will be celebrated here once gifting is live.', iconSize: 50),
+            const SectionHeader(title: 'Top fans — this live'),
+            Expanded(
+              child: _roomGiftTotals.isEmpty
+                  ? const EmptyStateView(icon: Icons.emoji_events_outlined, title: 'No gifts in this live yet', subtitle: 'The first gift sets the #1 spot on the leaderboard.', iconSize: 50)
+                  : ListView(
+                      children: [
+                        const SizedBox(height: 6),
+                        for (final entry in (_roomGiftTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).asMap().entries)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: entry.key == 0
+                                        ? AppColors.goldTint
+                                        : entry.key == 1
+                                            ? const Color(0xFFE8E8E8)
+                                            : entry.key == 2
+                                                ? const Color(0xFFF3D9C8)
+                                                : AppColors.surfaceAlt,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text('#${entry.key + 1}', style: ts(11, FontWeight.w900, AppColors.textPrimary)),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(child: Text(_roomGiftNames[entry.value.key] ?? entry.value.key, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                Text('${AppData.formatCount(entry.value.value)} coins', style: ts(12.5, FontWeight.w800, AppColors.goldText)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
             ),
           ],
         ),

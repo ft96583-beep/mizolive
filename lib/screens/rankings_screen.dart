@@ -46,7 +46,9 @@ const _demoGifters = [
 
 class _RankingsScreenState extends State<RankingsScreen> {
   int _tab = 0; // 0 = Top hosts, 1 = Top gifters
-  int _period = 0; // 0 = This week, 1 = All time
+  // Batch 8 (H-37): 0 = Today, 1 = This week, 2 = This month,
+  // 3 = All time — picked from a dropdown now, not two pills.
+  int _period = 1;
   int _extraVisible = 0; // rows beyond the top 3, revealed by Show more (Batch 4B).
 
   @override
@@ -94,13 +96,35 @@ class _RankingsScreenState extends State<RankingsScreen> {
               ),
             ),
             const SizedBox(height: 10),
+            // Batch 8 (H-37): period dropdown — Today / This
+            // week / This month / All time.
             FadeSlideIn(
               index: 2,
               child: Row(
                 children: [
-                  Expanded(child: _smallPill(tr('rankings.thisWeek'), _period == 0, () => setState(() => _period = 0))),
-                  const SizedBox(width: 9),
-                  Expanded(child: _smallPill(tr('rankings.allTime'), _period == 1, () => setState(() => _period = 1))),
+                  Icon(Icons.calendar_month_outlined, size: 18, color: AppColors.textMuted),
+                  const SizedBox(width: 8),
+                  Text('Period', style: ts(13, FontWeight.w800, AppColors.textPrimary)),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(12)),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int>(
+                        value: _period,
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 19),
+                        style: ts(13, FontWeight.w800, AppColors.textPrimary),
+                        dropdownColor: AppColors.surface,
+                        items: [
+                          DropdownMenuItem(value: 0, child: Text(tr('rankings.today'))),
+                          DropdownMenuItem(value: 1, child: Text(tr('rankings.thisWeek'))),
+                          DropdownMenuItem(value: 2, child: Text(tr('rankings.thisMonth'))),
+                          DropdownMenuItem(value: 3, child: Text(tr('rankings.allTime'))),
+                        ],
+                        onChanged: (v) => setState(() => _period = v ?? 1),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -210,23 +234,6 @@ class _RankingsScreenState extends State<RankingsScreen> {
         ),
         alignment: Alignment.center,
         child: Text(label, style: ts(14, FontWeight.w800, active ? Colors.white : AppColors.textPrimary)),
-      ),
-    );
-  }
-
-  Widget _smallPill(String label, bool active, VoidCallback onTap) {
-    return Pressable(
-      onTap: onTap,
-      scaleTo: 0.98,
-      child: Container(
-        height: 38,
-        decoration: BoxDecoration(
-          color: active ? AppColors.primarySoft : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: active ? AppColors.primary : AppColors.border),
-        ),
-        alignment: Alignment.center,
-        child: Text(label, style: ts(12.5, FontWeight.w800, active ? AppColors.primaryText : AppColors.textSecondary)),
       ),
     );
   }

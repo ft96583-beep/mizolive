@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_config.dart';
-import '../data/catalog.dart';
 import '../services/api_service.dart';
 import '../data/vidlive.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'txn_history_screen.dart';
 
 /// Coin Market (Batch 4B — Boss, market rework).
 ///
@@ -27,75 +27,16 @@ class MarketScreen extends StatefulWidget {
 }
 
 class _MarketScreenState extends State<MarketScreen> {
-  /// Recent Transactions sheet (Batch 7, F-30): the wallet
-  /// ledger from GET /wallet/transactions — empty state until
-  /// the backend feeds it.
-  Future<void> _showRecentTransactions() async {
-    final r = await ApiService.getTransactions();
-    if (!mounted) return;
-    final txns = r.isSuccess ? (r.data ?? <Txn>[]) : <Txn>[];
-    final failed = !r.isSuccess;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (bctx) => Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.75),
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-              const SizedBox(height: 14),
-              Text('Recent Transactions', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
-              const SizedBox(height: 12),
-              if (failed)
-                Text('Could not load transactions right now — please try again later.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary, height: 1.4))
-              else if (txns.isEmpty)
-                Text('No transactions yet — your coin and diamond history will show here.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary, height: 1.4))
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: txns.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final t = txns[i];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(color: t.isDiamond ? const Color(0xFFE0F2FE) : AppColors.goldTint, borderRadius: BorderRadius.circular(11)),
-                              child: Icon(t.isDiamond ? Icons.diamond : Icons.monetization_on_outlined, size: 19, color: t.isDiamond ? AppColors.sky : AppColors.goldText),
-                            ),
-                            const SizedBox(width: 11),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(t.title, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  Text('${t.subtitle} • ${t.when}', style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                ],
-                              ),
-                            ),
-                            Text('${t.isCredit ? '+' : '−'}${t.amount}', style: ts(13.5, FontWeight.w900, t.isCredit ? const Color(0xFF16A34A) : AppColors.textPrimary)),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+  /// Recent Transactions (Batch 7, F-30; Batch 8, H-24): the
+  /// wallet ledger from GET /wallet/transactions now opens as a
+  /// PROPER PAGE ([TxnHistoryScreen]) — not a bottom sheet.
+  /// Empty state until the backend feeds it. (The garbled
+  /// "[matrix]" text Hamza read out in video #6 matches no
+  /// string anywhere in the app — nothing was removed for it;
+  /// see the Batch 8 report.)
+  void _openRecentTransactions() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const TxnHistoryScreen()),
     );
   }
 
@@ -154,7 +95,7 @@ class _MarketScreenState extends State<MarketScreen> {
                 FadeSlideIn(
                   index: 1,
                   child: Pressable(
-                    onTap: _showRecentTransactions,
+                    onTap: _openRecentTransactions,
                     child: SurfaceCard(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                       child: Row(

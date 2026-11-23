@@ -11,6 +11,7 @@ import 'cashout_screen.dart';
 import 'kyc_screen.dart';
 import 'manual_payment_screen.dart';
 import 'rewards_screen.dart';
+import 'txn_history_screen.dart';
 
 /// Wallet — REAL money flows only:
 ///  • Balances come from the server (ApiService.getWallet) and
@@ -33,32 +34,21 @@ class WalletScreen extends StatefulWidget {
 class _WalletScreenState extends State<WalletScreen> {
   int _selectedPkg = 2;
   bool _preparing = false;
-  List<Txn> _txns = [];
-  bool _txnLoading = true;
-  bool _txnFailed = false;
+
+  // Batch 8 (H-29): one distinct icon per coin pack.
+  static const _packIcons = [
+    Icons.monetization_on,
+    Icons.stars_rounded,
+    Icons.diamond_outlined,
+    Icons.workspace_premium_rounded,
+    Icons.emoji_events_rounded,
+    Icons.rocket_launch_rounded,
+  ];
 
   @override
   void initState() {
     super.initState();
-    _loadTxns();
     ApiService.getWallet();
-  }
-
-  Future<void> _loadTxns() async {
-    setState(() {
-      _txnLoading = true;
-      _txnFailed = false;
-    });
-    final r = await ApiService.getTransactions();
-    if (!mounted) return;
-    setState(() {
-      _txnLoading = false;
-      if (r.isSuccess) {
-        _txns = r.data ?? [];
-      } else {
-        _txnFailed = true;
-      }
-    });
   }
 
   Future<void> _recharge() async {
@@ -99,7 +89,6 @@ class _WalletScreenState extends State<WalletScreen> {
     if (!mounted) return;
     if (paid) {
       showAppSnack(context, 'Recharge confirmed — your balance is updated.');
-      _loadTxns();
     }
   }
 
@@ -229,60 +218,65 @@ class _WalletScreenState extends State<WalletScreen> {
                       index: i,
                       child: Pressable(
                         onTap: () => setState(() => _selectedPkg = i),
-                        child: AnimatedScale(
-                          scale: sel ? 1.04 : 1.0,
+                        // Batch 8 (H-29): NO scale on select any
+                        // more — the card never grows/shrinks, so
+                        // the grid never jumps. The selected card
+                        // is marked by its gold border + check only.
+                        child: AnimatedContainer(
                           duration: AppMotion.fast,
-                          curve: Curves.easeOutBack,
-                          child: AnimatedContainer(
-                            duration: AppMotion.fast,
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                            decoration: BoxDecoration(
-                              color: sel ? AppColors.goldTint : AppColors.surface,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: sel ? AppColors.gold : AppColors.border, width: sel ? 1.8 : 1),
-                              boxShadow: AppShadows.card,
-                            ),
-                            child: Stack(
-                              children: [
+                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: sel ? AppColors.goldTint : AppColors.surface,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: sel ? AppColors.gold : AppColors.border, width: sel ? 1.8 : 1),
+                            boxShadow: AppShadows.card,
+                          ),
+                          child: Stack(
+                            children: [
+                              if (sel)
                                 Positioned(
                                   top: 0,
                                   right: 2,
-                                  child: AnimatedScale(
-                                    scale: sel ? 1 : 0.3,
-                                    duration: AppMotion.med,
-                                    curve: Curves.easeOutBack,
-                                    child: Icon(Icons.check_circle, size: 17, color: AppColors.goldText),
+                                  child: Icon(Icons.check_circle, size: 17, color: AppColors.goldText),
+                                ),
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  // Batch 8 (H-29): the POPULAR slot
+                                  // is RESERVED on every card — a
+                                  // non-popular pack shows the same
+                                  // empty space, so all cards line up.
+                                  SizedBox(
+                                    height: 20,
+                                    child: p.popular
+                                        ? Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                            margin: const EdgeInsets.only(bottom: 5),
+                                            decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(7)),
+                                            child: Text('POPULAR', style: ts(8.5, FontWeight.w900, AppColors.premiumInk, spacing: 0.6)),
+                                          )
+                                        : null,
                                   ),
-                                ),
-                                Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (p.popular)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  margin: const EdgeInsets.only(bottom: 5),
-                                  decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(7)),
-                                  child: Text('POPULAR', style: ts(8.5, FontWeight.w900, AppColors.premiumInk, spacing: 0.6)),
-                                ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.monetization_on, size: 16, color: AppColors.goldText),
-                                    const SizedBox(width: 4),
-                                    Text('${p.coins}', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
-                                  ],
-                                ),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        // Batch 8 (H-29): every pack
+                                        // has its OWN icon now.
+                                        Icon(_packIcons[i % _packIcons.length], size: 16, color: AppColors.goldText),
+                                        const SizedBox(width: 4),
+                                        Text('${p.coins}', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+                                      ],
+                                    ),
+                                  ),
+                                  if (p.bonus > 0)
+                                    FittedBox(fit: BoxFit.scaleDown, child: Text('+${p.bonus} bonus', style: ts(10.5, FontWeight.w800, AppColors.primary))),
+                                  const SizedBox(height: 3),
+                                  FittedBox(fit: BoxFit.scaleDown, child: Text(AppConfig.money(p.priceRs), style: ts(12, FontWeight.w700, AppColors.textSecondary))),
+                                ],
                               ),
-                              if (p.bonus > 0)
-                                FittedBox(fit: BoxFit.scaleDown, child: Text('+${p.bonus} bonus', style: ts(10.5, FontWeight.w800, AppColors.primary))),
-                              const SizedBox(height: 3),
-                              FittedBox(fit: BoxFit.scaleDown, child: Text(AppConfig.money(p.priceRs), style: ts(12, FontWeight.w700, AppColors.textSecondary))),
                             ],
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                       ),
@@ -398,8 +392,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 // the inline section is gone; this opens CashoutScreen.
                 Pressable(
                   onTap: () async {
-                    final done = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => const CashoutScreen()));
-                    if (done == true && mounted) _loadTxns();
+                    await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => const CashoutScreen()));
                   },
                   child: SurfaceCard(
                     child: Row(
@@ -426,53 +419,70 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                 ),
                 const SizedBox(height: 22),
+                // Batch 8 (H-27): Recharge and Cash-out history
+                // are SEPARATE pages now — the inline list is gone.
                 SectionHeader(title: tr('wallet.history')),
                 const SizedBox(height: 10),
-                if (_txnLoading)
-                  const Padding(padding: EdgeInsets.symmetric(vertical: 26), child: Center(child: CircularProgressIndicator(color: AppColors.primary)))
-                else if (_txnFailed)
-                  EmptyStateView(icon: Icons.wifi_off_rounded, title: 'Could not load history', subtitle: 'Something went wrong. Please try again.', actionLabel: 'Retry', onAction: _loadTxns, iconSize: 52)
-                else if (_txns.isEmpty)
-                  const EmptyStateView(icon: Icons.receipt_long_outlined, title: 'No transactions yet', subtitle: 'Recharges, gifts and payouts will appear here with their real status.', iconSize: 52)
-                else
-                  Column(
-                    children: List.generate(_txns.length, (i) {
-                      final t = _txns[i];
-                      return FadeSlideIn(
-                        index: i,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 9),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(color: (t.isCredit ? AppColors.primary : AppColors.rose).withValues(alpha: 0.10), shape: BoxShape.circle),
-                                child: Icon(t.isDiamond ? Icons.diamond : Icons.monetization_on, size: 19, color: t.isCredit ? AppColors.primary : AppColors.rose),
-                              ),
-                              const SizedBox(width: 11),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(t.title, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                    Text('${t.subtitle} • ${t.when}', style: ts(11.5, FontWeight.w500, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  ],
-                                ),
-                              ),
-                              Text('${t.isCredit ? '+' : '−'}${t.amount}', style: ts(14, FontWeight.w900, t.isCredit ? AppColors.primary : AppColors.rose)),
-                            ],
+                FadeSlideIn(
+                  child: SurfaceCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Column(
+                      children: [
+                        _historyRow(
+                          Icons.arrow_downward_rounded,
+                          'Recharge history',
+                          'Coins you bought',
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const TxnHistoryScreen(filter: TxnHistoryFilter.recharge)),
                           ),
                         ),
-                      );
-                    }),
+                        const Divider(height: 1),
+                        _historyRow(
+                          Icons.arrow_upward_rounded,
+                          'Cash-out history',
+                          'Diamonds you cashed out',
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const TxnHistoryScreen(filter: TxnHistoryFilter.cashout)),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _historyRow(IconData icon, String title, String subtitle, VoidCallback onTap) {
+    return Pressable(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, size: 19, color: AppColors.primaryText),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: ts(14, FontWeight.w800, AppColors.textPrimary)),
+                  Text(subtitle, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                ],
+              ),
+            ),
+            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
+          ],
+        ),
       ),
     );
   }

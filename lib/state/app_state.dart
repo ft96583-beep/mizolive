@@ -82,6 +82,9 @@ class AppState extends ChangeNotifier {
   // Batch 3 — manual top-up requests (pending admin verification).
   static const _kTopUpRequests = 'pl_topup_requests';
   static const _kModerators = 'pl_moderators';
+  // Batch 8 (H-12 — Hamza video #6): per-moderator permissions
+  // (kick / block / pick guest), stored as JSON {name: [perms]}.
+  static const _kModPermissions = 'pl_moderator_permissions';
   // Batch 3 — VidLive (shop / market / ID transfer).
   static const _kOwnedShopItems = 'pl_owned_shop_items';
   static const _kEquippedFrame = 'pl_equipped_frame';
@@ -253,8 +256,56 @@ class AppState extends ChangeNotifier {
 
   void removeModerator(String name) {
     moderators.remove(name);
-    _persist((p) => p.setStringList(_kModerators, moderators.toList()));
+    moderatorPermissions.remove(name);
+    _persist((p) async {
+      await p.setStringList(_kModerators, moderators.toList());
+      await p.setString(_kModPermissions, _encodeModPermissions());
+    });
     notifyListeners();
+  }
+
+  /// Per-moderator permissions (Batch 8, H-12): 'kick' = can kick
+  /// a user, 'block' = can block a user, 'pick' = can pick someone
+  /// as a guest. Nothing is allowed by default — the host grants
+  /// each permission explicitly.
+  static const List<String> moderatorPermissionKeys = ['kick', 'block', 'pick'];
+  final Map<String, Set<String>> moderatorPermissions = {};
+
+  bool moderatorCan(String name, String perm) =>
+      moderatorPermissions[name]?.contains(perm) ?? false;
+
+  void setModeratorPermission(String name, String perm, bool allowed) {
+    if (!moderatorPermissionKeys.contains(perm)) return;
+    final set = moderatorPermissions.putIfAbsent(name, () => <String>{});
+    if (allowed) {
+      set.add(perm);
+    } else {
+      set.remove(perm);
+    }
+    _persist((p) => p.setString(_kModPermissions, _encodeModPermissions()));
+    notifyListeners();
+  }
+
+  String _encodeModPermissions() => jsonEncode(
+        moderatorPermissions.map((k, v) => MapEntry(k, v.toList())),
+      );
+
+  void _loadModPermissions(String? raw) {
+    moderatorPermissions.clear();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        decoded.forEach((k, v) {
+          if (v is List) {
+            moderatorPermissions['$k'] = v
+                .map((e) => '$e')
+                .where((e) => moderatorPermissionKeys.contains(e))
+                .toSet();
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   // --- Daily check-in ---
@@ -1131,6 +1182,7 @@ class AppState extends ChangeNotifier {
       moderators
         ..clear()
         ..addAll(prefs.getStringList(_kModerators) ?? const []);
+      _loadModPermissions(prefs.getString(_kModPermissions));
       // Batch 3 — VidLive: owned shop items, equipped frame,
       // market listings, reports and transfer history.
       ownedShopItemIds = (prefs.getStringList(_kOwnedShopItems) ?? const []).toSet();

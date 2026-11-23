@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../services/permissions_service.dart';
+import '../widgets/camera_effects.dart';
 import '../widgets/common.dart';
 import '../widgets/local_camera.dart';
 import 'live_approval_screen.dart';
@@ -32,26 +33,15 @@ class GoLiveScreen extends StatefulWidget {
   State<GoLiveScreen> createState() => _GoLiveScreenState();
 }
 
-class _Filter {
-  final String name;
-  final Color tint;
-  const _Filter(this.name, this.tint);
-}
-
-const _filters = [
-  _Filter('Natural', Colors.transparent),
-  _Filter('Warm', Color(0x26FF9E57)),
-  _Filter('Golden', Color(0x33F5B301)),
-  _Filter('Fresh', Color(0x2200B34D)),
-  _Filter('Cool', Color(0x220EA5C6)),
-];
-
 class _GoLiveScreenState extends State<GoLiveScreen> {
   final _title = TextEditingController();
   String _category = 'Chat';
   String _audience = 'Public';
   bool _audioOnly = true; // default: audio room — koi camera nahi chahiye
-  int _filter = 0;
+  // Batch 8 (H-07): the shared working-effects pipeline —
+  // Smooth beauty + colour effects with an intensity slider.
+  int _effectIndex = 0;
+  double _effectIntensity = 1.0;
   bool _starting = false;
   bool _cameraOn = false; // mounts the real camera preview (video mode)
   String? _permError;
@@ -172,11 +162,15 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (!_audioOnly && _cameraOn)
-                      LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'))
-                    else
-                      AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'),
-                    AnimatedContainer(duration: AppMotion.med, color: _filters[_filter].tint),
+                    // Batch 8 (H-07): the preview runs through the
+                    // shared effects pipeline (Smooth beauty etc.).
+                    CameraEffects.apply(
+                      effect: CameraEffects.all[_effectIndex],
+                      intensity: _effectIntensity,
+                      child: !_audioOnly && _cameraOn
+                          ? LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'))
+                          : AnimatedCover(seed: s.userSeed, watermark: s.userName.isNotEmpty ? s.userName.characters.first.toUpperCase() : 'P'),
+                    ),
                     Positioned(
                       top: 12,
                       left: 12,
@@ -237,41 +231,73 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            // ---- Filters ----
+            // ---- Effects (Batch 8, H-07) ----
+            // Working effects with an intensity slider — the
+            // preview above changes live. Saved media stays raw.
             FadeSlideIn(
               index: 2,
-              child: SizedBox(
-                height: 64,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _filters.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) {
-                    final f = _filters[i];
-                    final sel = i == _filter;
-                    return Pressable(
-                      onTap: () => setState(() => _filter = i),
-                      child: Column(
-                        children: [
-                          AnimatedContainer(
-                            duration: AppMotion.fast,
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(colors: AppColors.paletteFor(i + 2)),
-                              border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
-                              boxShadow: AppShadows.card,
-                            ),
-                            child: Container(decoration: BoxDecoration(shape: BoxShape.circle, color: f.tint)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 64,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: CameraEffects.all.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (context, i) {
+                        final f = CameraEffects.all[i];
+                        final sel = i == _effectIndex;
+                        return Pressable(
+                          onTap: () => setState(() => _effectIndex = i),
+                          child: Column(
+                            children: [
+                              AnimatedContainer(
+                                duration: AppMotion.fast,
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [f.swatch == Colors.transparent ? AppColors.surfaceAlt : f.swatch, f.swatch == Colors.transparent ? AppColors.surface : f.swatch.withValues(alpha: 0.55)],
+                                  ),
+                                  border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
+                                  boxShadow: AppShadows.card,
+                                ),
+                                child: f.name == 'Natural'
+                                    ? Icon(Icons.block_rounded, size: 17, color: AppColors.textMuted)
+                                    : f.isBeauty
+                                        ? const Icon(Icons.face_retouching_natural_rounded, size: 19, color: Colors.white)
+                                        : null,
+                              ),
+                              const SizedBox(height: 5),
+                              Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
+                            ],
                           ),
-                          const SizedBox(height: 5),
-                          Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
-                        ],
+                        );
+                      },
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Text('Intensity', style: ts(11.5, FontWeight.w800, AppColors.textSecondary)),
+                      Expanded(
+                        child: Slider(
+                          value: _effectIntensity,
+                          min: 0,
+                          max: 1,
+                          divisions: 20,
+                          activeColor: AppColors.primary,
+                          onChanged: (v) => setState(() => _effectIntensity = v),
+                        ),
                       ),
-                    );
-                  },
-                ),
+                      SizedBox(
+                        width: 38,
+                        child: Text('${(_effectIntensity * 100).round()}%', style: ts(11.5, FontWeight.w800, AppColors.primaryText), textAlign: TextAlign.right),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 6),
@@ -349,8 +375,14 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                   children: [
                     Text('Guest seats', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
                     const SizedBox(height: 9),
-                    Row(
-                      children: AppConfig.audioSeatOptions.map((n) {
+                    // Batch 8 (P0-1 — Hamza video #6): the seats row
+                    // ran off the right edge ("32" half-visible).
+                    // It scrolls horizontally now, so every option
+                    // is reachable on any phone width.
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: AppConfig.audioSeatOptions.map((n) {
                         final allowed = n <= _maxSeats;
                         final sel = n == _seatCount;
                         return Padding(
@@ -390,6 +422,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                           ),
                         );
                       }).toList(),
+                    ),
                     ),
                     const SizedBox(height: 7),
                     Text(

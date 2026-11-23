@@ -8,11 +8,13 @@ import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/post_video_thumb.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:simple_icons/simple_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/local_files.dart';
 import '../services/post_service.dart';
 import '../data/app_config.dart';
+import '../data/catalog.dart';
 import '../widgets/share_sheet.dart';
 import 'agency_screen.dart';
 import 'crop_photo_screen.dart';
@@ -21,7 +23,6 @@ import 'verification_screen.dart';
 import 'host_center_screen.dart';
 import 'wallet_screen.dart';
 import 'rewards_screen.dart';
-import 'rankings_screen.dart';
 import 'visitors_screen.dart';
 import 'shop_screen.dart';
 import 'market_screen.dart';
@@ -54,9 +55,9 @@ class ProfileScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // ---- Top row (Batch 6, V1-F1/F3/F15): "Profile"
-                // title + Share icon + Ranking (trophy) + Settings.
-                // Their menu rows below are gone — this is where
-                // they live now.
+                // title + Share icon + Settings. Batch 8 (H-33):
+                // the trophy (Rankings) is OUT of the top row —
+                // Rankings now lives on Home (H-01).
                 FadeSlideIn(
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -65,8 +66,6 @@ class ProfileScreen extends StatelessWidget {
                         Text('Profile', style: ts(22, FontWeight.w900, AppColors.textPrimary)),
                         const Spacer(),
                         _topIconButton(context, Icons.share_rounded, () => ShareSheet.show(context, title: 'Share your profile', link: AppConfig.profileLink(s.userId))),
-                        const SizedBox(width: 9),
-                        _topIconButton(context, Icons.emoji_events_outlined, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RankingsScreen()))),
                         const SizedBox(width: 9),
                         _topIconButton(context, Icons.settings_outlined, onOpenSettings),
                       ],
@@ -149,7 +148,9 @@ class ProfileScreen extends StatelessWidget {
                                     const SizedBox(height: 9),
                                     Row(
                                       children: [
-                                        if (s.whatsappNumber.isNotEmpty) _socialBtn('assets/brand/whatsapp.png', Icons.chat_bubble_rounded, () => _openLink(context, 'https://wa.me/${s.whatsappNumber.replaceAll(RegExp(r'[^0-9]'), '')}')),
+                                        // Batch 8 (H-17): the real WhatsApp
+                                        // brand mark, not the old PNG.
+                                        if (s.whatsappNumber.isNotEmpty) _socialBtn(null, Icons.chat_bubble_rounded, () => _openLink(context, 'https://wa.me/${s.whatsappNumber.replaceAll(RegExp(r'[^0-9]'), '')}'), brandIcon: Icon(SimpleIcons.whatsapp, size: 15, color: SimpleIconColors.whatsapp)),
                                         if (s.facebookUrl.isNotEmpty) _socialBtn(null, Icons.facebook, () => _openLink(context, s.facebookUrl)),
                                         if (s.instagramUrl.isNotEmpty) _socialBtn(null, Icons.camera_alt_outlined, () => _openLink(context, s.instagramUrl)),
                                         if (s.youtubeUrl.isNotEmpty) _socialBtn(null, Icons.play_circle_fill_rounded, () => _openLink(context, s.youtubeUrl)),
@@ -370,14 +371,18 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     child: Column(
                       children: [
-                        // Batch 7 (F-25): Wallet & payouts is OUT
-                        // of the menu — it lives in Host Center now.
+                        // Batch 8 (H-30 — REVERSAL, Boss-approved
+                        // 2026-11-23): "Wallet & payouts" is BACK
+                        // in the Profile menu AND in Host Center —
+                        // both open the same page.
+                        _menuRow(context, Icons.account_balance_wallet_outlined, 'Wallet & payouts', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen()))),
+                        const Divider(height: 1),
                         _menuRow(context, Icons.card_giftcard, tr('profile.rewards'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RewardsScreen()))),
                         const Divider(height: 1),
                         _menuRow(context, Icons.emoji_events_outlined, tr('profile.achievements'), () => showAppSnack(context, 'Achievements will appear here as you use Mizo Live.')),
                         const Divider(height: 1),
                         // Batch 6 (V1-F15): Rankings is OUT of the menu
-                        // — it lives in the top row (trophy icon).
+                        // — it lives on Home now (Batch 8, H-01).
                         _menuRow(context, Icons.groups_outlined, tr('profile.agency'), () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgencyScreen()))),
                         const Divider(height: 1),
                         // Batch 7 (F-28): Notifications is OUT of
@@ -683,53 +688,61 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
               if (mine.isEmpty)
                 Text('You have not posted anything yet — your posts will show here.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45))
               else
-                for (final post in mine.take(5)) ...[
-                  Pressable(
-                    onTap: widget.onOpenFeed,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: SizedBox(
-                              width: 52,
-                              height: 52,
-                              child: post.path.isEmpty
-                                  ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: post.isVideo ? '▶' : 'P')
-                                  // Batch 7 (P0-2): a video file cannot
-                                  // decode as an image — Image.file
-                                  // always showed a grey box. The
-                                  // real first frame comes from
-                                  // PostVideoThumb, like Discover.
-                                  : post.isVideo
-                                      ? PostVideoThumb(post: post, compact: true, onTogglePlay: widget.onOpenFeed)
-                                      : Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            post.isRemoteMedia
-                                                ? Image.network(post.path, fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P'))
-                                                : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')),
-                                          ],
-                                        ),
-                            ),
-                          ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(post.caption.isEmpty ? (post.isVideo ? 'My video' : 'My photo') : post.caption, style: ts(12.5, FontWeight.w700, AppColors.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
-                                const SizedBox(height: 3),
-                                Text('${post.likesCount} likes • ${post.commentsCount} comments • ${post.sharesCount} shares', style: ts(11, FontWeight.w600, AppColors.textMuted)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                // Batch 8 (H-36/P1-15): TikTok-style 3-column
+                // grid — square-ish portrait tiles, video badge +
+                // like count on each. Tap a tile to open the feed.
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 2,
+                    crossAxisSpacing: 2,
+                    childAspectRatio: 3 / 4,
                   ),
-                ],
+                  itemCount: mine.length > 6 ? 6 : mine.length,
+                  itemBuilder: (context, i) {
+                    final post = mine[i];
+                    return Pressable(
+                      onTap: widget.onOpenFeed,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            post.path.isEmpty
+                                ? AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: post.isVideo ? '▶' : 'P')
+                                : post.isVideo
+                                    ? PostVideoThumb(post: post, compact: true, onTogglePlay: widget.onOpenFeed)
+                                    : post.isRemoteMedia
+                                        ? Image.network(post.path, fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P'))
+                                        : Image.file(File(post.path), fit: BoxFit.cover, errorBuilder: (_, __, ___) => AnimatedCover(seed: post.authorName.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: 'P')),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(6, 10, 6, 5),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(colors: [Colors.transparent, Colors.black.withValues(alpha: 0.55)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+                                ),
+                                child: Row(
+                                  children: [
+                                    if (post.isVideo) ...[
+                                      const Icon(Icons.play_arrow_rounded, size: 14, color: Colors.white),
+                                      const SizedBox(width: 2),
+                                    ],
+                                    Text(AppData.formatCount(post.likesCount), style: ts(11, FontWeight.w800, Colors.white)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         );
@@ -738,7 +751,7 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
   }
 }
 
-  Widget _socialBtn(String? asset, IconData icon, VoidCallback onTap) {
+  Widget _socialBtn(String? asset, IconData icon, VoidCallback onTap, {Widget? brandIcon}) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Pressable(
@@ -748,9 +761,10 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
           height: 32,
           decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(10)),
           alignment: Alignment.center,
-          child: asset != null
-              ? ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.asset(asset, width: 20, height: 20, errorBuilder: (_, __, ___) => Icon(icon, size: 16, color: AppColors.primaryText)))
-              : Icon(icon, size: 17, color: AppColors.primaryText),
+          child: brandIcon ??
+              (asset != null
+                  ? ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.asset(asset, width: 20, height: 20, errorBuilder: (_, __, ___) => Icon(icon, size: 16, color: AppColors.primaryText)))
+                  : Icon(icon, size: 17, color: AppColors.primaryText)),
         ),
       ),
     );
@@ -841,13 +855,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       showAppSnack(context, 'Please enter a name of at least 3 characters.');
       return;
     }
-    // Batch 7 (F-15): WhatsApp number is REQUIRED — saving is
-    // blocked until it is filled in.
+    // Batch 8 (H-22 — REVERSAL, Boss-approved 2026-11-23):
+    // WhatsApp number is OPTIONAL now — saving is never blocked
+    // for a missing or short number.
     final whatsapp = _whatsapp.text.trim();
-    if (whatsapp.replaceAll(RegExp(r'[^0-9]'), '').length < 10) {
-      showAppSnack(context, 'Please enter your WhatsApp number — it is required.');
-      return;
-    }
     setState(() => _saving = true);
     AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
     final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
@@ -967,7 +978,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     TextField(
                       controller: _whatsapp,
                       keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(labelText: 'WhatsApp number *', hintText: 'e.g. 03001234567', helperText: 'Required — friends can reach you on WhatsApp.', prefixIcon: Icon(Icons.chat_bubble_outline_rounded, size: 20)),
+                      decoration: const InputDecoration(labelText: 'WhatsApp number', hintText: 'e.g. 03001234567', helperText: 'Optional — friends can reach you on WhatsApp.', prefixIcon: Icon(Icons.chat_bubble_outline_rounded, size: 20)),
                     ),
                     const SizedBox(height: 14),
                     TextField(controller: _facebook, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Facebook URL (optional)', hintText: 'https://facebook.com/yourname', prefixIcon: Icon(Icons.facebook, size: 20))),

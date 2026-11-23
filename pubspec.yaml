@@ -38,6 +38,7 @@ dependencies:
   # Batch 7: voice messages in chat (record + audioplayers).
   record: ^6.1.1
   audioplayers: ^6.4.0
+  simple_icons: ^16.23.0
 
 dev_dependencies:
   flutter_test:

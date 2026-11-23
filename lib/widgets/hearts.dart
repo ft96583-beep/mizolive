@@ -48,16 +48,23 @@ class _HeartsOverlayState extends State<HeartsOverlay> with SingleTickerProvider
   }
 
   void _spawn() {
-    for (var i = 0; i < 8; i++) {
+    // Batch 8 (H-13, TikTok-style): 5 hearts per tap (was 8),
+    // spread wider, rising FASTER, and travelling the FULL
+    // height of the room so they float away and disappear at the
+    // top instead of piling up and freezing mid-screen.
+    for (var i = 0; i < 5; i++) {
       _hearts.add(_Heart(
-        x: 0.78 + _rnd.nextDouble() * 0.18,
-        speed: 0.28 + _rnd.nextDouble() * 0.25,
+        x: 0.55 + _rnd.nextDouble() * 0.4,
+        speed: 0.45 + _rnd.nextDouble() * 0.35,
         swayPhase: _rnd.nextDouble() * math.pi * 2,
         size: 20 + _rnd.nextDouble() * 20,
         colors: _colorPairs[_rnd.nextInt(_colorPairs.length)],
         spin: (_rnd.nextDouble() - 0.5) * 0.9,
       ));
     }
+    // Hard cap: rapid tapping can never freeze the room with a
+    // backlog — the oldest hearts leave first.
+    if (_hearts.length > 40) _hearts.removeRange(0, _hearts.length - 40);
   }
 
   void _step() {
@@ -105,8 +112,11 @@ class _HeartsPainter extends CustomPainter {
     for (final h in hearts) {
       final sway = math.sin(h.y * 6 + h.swayPhase) * 14;
       final cx = h.x * size.width + sway;
-      final cy = size.height - h.y * size.height * 0.55 - 90;
-      final fade = (h.y < 0.75 ? 1.0 : (1.05 - h.y) / 0.3).clamp(0.0, 1.0);
+      // Batch 8 (H-13): full-height travel — the heart rises
+      // from just below the bottom edge to just above the top
+      // edge, then is removed. No mid-screen vanishing.
+      final cy = size.height + 40 - h.y * (size.height + 80);
+      final fade = (h.y < 0.9 ? 1.0 : (1.05 - h.y) / 0.15).clamp(0.0, 1.0);
       final path = _heartPath(h.size);
       canvas.save();
       canvas.translate(cx, cy);

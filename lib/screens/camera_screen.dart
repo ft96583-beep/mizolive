@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/local_files.dart';
 import '../theme/app_theme.dart';
+import '../widgets/camera_effects.dart';
 import '../widgets/common.dart';
 
 /// Media captured (or picked) in the in-app camera.
@@ -19,14 +20,21 @@ class CapturedMedia {
 /// In-app camera (Batch 6 — V3-F5, reference-style).
 ///
 /// Opens on the create/camera action: flip camera, flash on/off,
-/// effects (preview tints), gallery, zoom, "Tap for Photo · Hold
+/// effects (preview looks), gallery, zoom, "Tap for Photo · Hold
 /// for Video". Tap captures a photo; long-press records a video
 /// (max 3 minutes, the posts limit). The result pops back as a
 /// [CapturedMedia] — the caller (New Reel) posts it.
 ///
-/// Effects are PREVIEW tints (like the live-room filters): the
-/// saved file is the raw camera image — baking a tint into the
-/// JPEG needs an image pipeline the app does not have yet.
+/// Batch 8 (H-05): effects are the shared working-effects
+/// pipeline ([CameraEffects]) — Smooth beauty + brightness /
+/// warmth / vivid looks with a 0–100% intensity slider, applied
+/// live to the preview. They are still PREVIEW looks: the saved
+/// file is the raw camera image — baking a look into the JPEG
+/// needs an image pipeline the app does not have yet (see
+/// [CameraEffects]).
+///
+/// Batch 8 (H-04): zoom is a 1X / 2X / 3X tap system — no
+/// slider, no chips-and-slider mix.
 class CameraScreen extends StatefulWidget {
   const CameraScreen({super.key});
 
@@ -40,21 +48,15 @@ class CameraScreen extends StatefulWidget {
   State<CameraScreen> createState() => _CameraScreenState();
 }
 
-const _cameraFilters = [
-  (name: 'Normal', tint: Colors.transparent),
-  (name: 'Warm', tint: Color(0x26FF9E57)),
-  (name: 'Golden', tint: Color(0x33F5B301)),
-  (name: 'Fresh', tint: Color(0x2200B34D)),
-  (name: 'Cool', tint: Color(0x220EA5C6)),
-];
-
 class _CameraScreenState extends State<CameraScreen> {
   CameraController? _controller;
   bool _failed = false;
   String? _error;
   bool _front = true;
   FlashMode _flash = FlashMode.off;
-  int _filterIndex = 0;
+  // Batch 8 (H-05): the shared working-effects pipeline.
+  int _effectIndex = 0;
+  double _effectIntensity = 1.0;
   double _zoom = 1.0;
   double _maxZoom = 4.0;
   bool _recording = false;
@@ -306,13 +308,17 @@ class _CameraScreenState extends State<CameraScreen> {
                           child: SizedBox(
                             width: controller.value.previewSize?.height ?? 720,
                             height: controller.value.previewSize?.width ?? 1280,
-                            child: CameraPreview(controller),
+                            // Batch 8 (H-05): the working-effects
+                            // pipeline applies to the live preview.
+                            child: CameraEffects.apply(
+                              effect: CameraEffects.all[_effectIndex],
+                              intensity: _effectIntensity,
+                              child: CameraPreview(controller),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  // Effects tint (preview only).
-                  Positioned.fill(child: IgnorePointer(child: AnimatedContainer(duration: AppMotion.med, color: _cameraFilters[_filterIndex].tint))),
                   Positioned(
                     top: 10,
                     left: 12,
@@ -357,28 +363,22 @@ class _CameraScreenState extends State<CameraScreen> {
                       ],
                     ),
                   ),
-                  // Zoom slider (bottom of the preview).
+                  // Zoom (Batch 8, H-04): 1X / 2X / 3X tap system
+                  // — no slider any more. The value clamps to the
+                  // device's real max zoom in [_setZoom].
                   if (controller != null && controller.value.isInitialized && !_failed)
                     Positioned(
                       left: 18,
                       right: 18,
                       bottom: 12,
                       child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          _zoomChip('1x', () => _setZoom(1.0)),
+                          _zoomChip('1X', 1.0),
                           const SizedBox(width: 8),
-                          _zoomChip('2x', () => _setZoom(2.0)),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Slider(
-                              value: _zoom,
-                              min: 1.0,
-                              max: _maxZoom,
-                              activeColor: Colors.white,
-                              inactiveColor: Colors.white38,
-                              onChanged: (v) => _setZoom(v),
-                            ),
-                          ),
+                          _zoomChip('2X', 2.0),
+                          const SizedBox(width: 8),
+                          _zoomChip('3X', 3.0),
                         ],
                       ),
                     ),
@@ -396,11 +396,13 @@ class _CameraScreenState extends State<CameraScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // Batch 8 (H-06): the Gallery button was too
+                        // small to tap comfortably — 56×56 now.
                         Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-                          child: const Icon(Icons.photo_library_outlined, size: 21, color: Colors.white),
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                          child: const Icon(Icons.photo_library_outlined, size: 26, color: Colors.white),
                         ),
                         const SizedBox(height: 5),
                         Text('Gallery', style: ts(11, FontWeight.w700, Colors.white70)),
@@ -431,7 +433,7 @@ class _CameraScreenState extends State<CameraScreen> {
                         height: 44,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-                        child: Text(_cameraFilters[_filterIndex].name, style: ts(10, FontWeight.w800, Colors.white), textAlign: TextAlign.center),
+                        child: Text(CameraEffects.all[_effectIndex].name, style: ts(10, FontWeight.w800, Colors.white), textAlign: TextAlign.center),
                       ),
                       const SizedBox(height: 5),
                       Text('Effects', style: ts(11, FontWeight.w700, Colors.white70)),
@@ -462,68 +464,30 @@ class _CameraScreenState extends State<CameraScreen> {
     );
   }
 
-  Widget _zoomChip(String label, VoidCallback onTap) {
+  Widget _zoomChip(String label, double value) {
+    final sel = (_zoom - value).abs() < 0.01;
     return Pressable(
-      onTap: onTap,
+      onTap: () => _setZoom(value),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(9)),
-        child: Text(label, style: ts(11.5, FontWeight.w800, Colors.white)),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: sel ? Colors.white : Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(label, style: ts(12, FontWeight.w900, sel ? Colors.black : Colors.white)),
       ),
     );
   }
 
   void _showEffectsSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sctx) => Container(
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
-              const SizedBox(height: 14),
-              Text('Effects (preview)', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: List.generate(_cameraFilters.length, (i) {
-                  final f = _cameraFilters[i];
-                  final sel = i == _filterIndex;
-                  return Pressable(
-                    onTap: () {
-                      setState(() => _filterIndex = i);
-                      Navigator.of(sctx).pop();
-                    },
-                    child: Column(
-                      children: [
-                        AnimatedContainer(
-                          duration: AppMotion.fast,
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: AppColors.paletteFor(i + 2)),
-                            border: Border.all(color: sel ? AppColors.primary : Colors.white, width: sel ? 2.6 : 1.4),
-                          ),
-                          child: Container(decoration: BoxDecoration(shape: BoxShape.circle, color: f.tint)),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(f.name, style: ts(10.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textMuted)),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-            ],
-          ),
-        ),
-      ),
+    CameraEffects.showSheet(
+      context,
+      selected: _effectIndex,
+      intensity: _effectIntensity,
+      onChanged: (i, v) => setState(() {
+        _effectIndex = i;
+        _effectIntensity = v;
+      }),
     );
   }
 }
