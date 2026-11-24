@@ -71,10 +71,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   // Batch 8 (H-09): host can turn the camera off — the room then
   // shows the host's DP instead of video.
   bool _cameraOff = false;
-  // Batch 8 (H-15): live top-gifters leaderboard for THIS session
-  // — real coins gifted in this room only, ranked.
-  final Map<String, int> _roomGiftTotals = {};
-  final Map<String, String> _roomGiftNames = {};
   // Batch 6 (V1-F5/F6/F7): host camera flip + mic mute + PK
   // challenge + Fans Club.
   final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
@@ -343,11 +339,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
     setState(() {
       _chat.add(ChatMsg(user: AppState.instance.userName, text: '${gift.name} × $qty', seed: AppState.instance.userSeed, giftName: gift.name));
-      // Batch 8 (H-15): count this gift toward the live
-      // top-gifters leaderboard for this session.
-      final me = AppState.instance.userName;
-      _roomGiftTotals[me] = (_roomGiftTotals[me] ?? 0) + gift.coins * qty;
-      _roomGiftNames[me] = me;
       _animGift = gift;
       _animSender = AppState.instance.userName;
       if (_comboGift?.id == gift.id) {
@@ -500,6 +491,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 const Spacer(),
                 if (_pinnedMsg != null) _pinnedPill(),
                 _chatArea(),
+                if (!_iAmHost && _pkActive) _pkGiftBar(),
                 _composer(),
               ],
             ),
@@ -825,7 +817,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           ),
         );
 
-    // Batch 8 (H-15): top gifters of THIS live session.
+    // Batch 9 (FINAL PK design): plain fans list — the
+    // top-gifters leaderboard is gone (Boss, 2026-11-24).
     Widget fansBtn() => Pressable(
           onTap: _showFansSheet,
           child: GlassPill(
@@ -983,11 +976,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                               child: LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials)),
                             )
                       : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
-                  Positioned(
-                    bottom: 12,
-                    left: 10,
-                    child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('You • $_pkLeft pts', style: ts(12, FontWeight.w900, Colors.white))),
-                  ),
+                  // Batch 9 (visual check, web test): the
+                  // "You • X pts" corner pill used to sit at the
+                  // very bottom of the panel, half-hidden behind
+                  // the composer — the score already shows in the
+                  // PK BATTLE score row above, so no pill here.
                 ],
               ),
             ),
@@ -1022,19 +1015,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: Text('Opponent video connects with Agora', style: ts(11, FontWeight.w600, Colors.white70), textAlign: TextAlign.center),
                           ),
-                          const SizedBox(height: 8),
-                          GlassPill(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            child: Text('PK ends in $_pkClockLabel', style: ts(12.5, FontWeight.w900, Colors.white)),
-                          ),
+                          // Batch 9 (FINAL PK design, Boss
+                          // 2026-11-24): the "PK ends in" box is
+                          // gone — the countdown lives at the top
+                          // under the PK BATTLE badge (see [_pkBar]).
                         ],
                       ),
                     ),
-                    Positioned(
-                      top: 12,
-                      right: 10,
-                      child: GlassPill(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), child: Text('$_pkRight pts', style: ts(12, FontWeight.w900, Colors.white))),
-                    ),
+                    // Batch 9 (visual check, web test): the
+                    // "X pts" corner pill used to sit at the very
+                    // top of the opponent panel, clipped behind
+                    // the close button — the score already shows
+                    // in the PK BATTLE score row above.
                   ],
                 ),
               ),
@@ -1062,6 +1054,40 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       child: Column(
         children: [
+          // Batch 9 (FINAL PK design, Boss 2026-11-24): the PK
+          // countdown lives at the top, under the PK BATTLE
+          // badge — the old "PK ends in" box in the opponent
+          // panel is gone (see [_pkSplitView]).
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.emoji_events_outlined, size: 14, color: AppColors.premiumInk),
+                    const SizedBox(width: 4),
+                    Text('PK BATTLE', style: ts(11.5, FontWeight.w900, AppColors.premiumInk)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GlassPill(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.schedule_rounded, size: 13, color: AppColors.goldSoft),
+                    const SizedBox(width: 4),
+                    Text(_pkClockLabel, style: ts(12, FontWeight.w900, Colors.white)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               _pkScore(_host.name.split(' ').first, _pkLeft, AppColors.primary),
@@ -1288,11 +1314,95 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          // Batch 7 (P0-7/F-27): hidden from the host + new icon.
-          if (!_iAmHost) _roundBtn(Icons.redeem, _openGiftSheet, gradient: AppColors.giftGradient),
+          // Batch 9 (FINAL PK design): share sits in the bottom
+          // row for everyone, like the design.
+          _roundBtn(Icons.share_outlined, _shareLive),
           const SizedBox(width: 8),
-          _roundBtn(Icons.more_horiz_rounded, _openMoreSheet),
+          // Batch 9 (FINAL PK design): the host gets a VERTICAL
+          // three-dots button in the gift slot — it opens the
+          // same more sheet (old settings). Viewers keep the
+          // gift button; their more button lives in the PK gift
+          // bar during a PK, and in this row outside a PK.
+          if (_iAmHost)
+            _roundBtn(Icons.more_vert_rounded, _openMoreSheet)
+          else ...[
+            _roundBtn(Icons.redeem, _openGiftSheet, gradient: AppColors.giftGradient),
+            if (!_pkActive) ...[
+              const SizedBox(width: 8),
+              _roundBtn(Icons.more_horiz_rounded, _openMoreSheet),
+            ],
+          ],
         ],
+      ),
+    );
+  }
+
+  /// Share this live (Batch 9): the share button in the bottom
+  /// row opens the same full-page share sheet as the more
+  /// menu's "Share this live" row.
+  void _shareLive() {
+    ShareSheet.showAsPage(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
+  }
+
+  /// Viewer quick-gift bar (Batch 9, FINAL PK design — Boss's
+  /// screenshot): the four quick gifts + Gift + More, shown to
+  /// viewers only, during a PK. A tap sends that gift through
+  /// the same real send path as the gift sheet ([_sendGift]) —
+  /// server confirms first, then the animation plays. Prices
+  /// come from the admin catalogue
+  /// ([AppConfig.effectiveGifts]) — Boss picked the screenshot's
+  /// prices (Rose 1 / Car 10 / Crown 100 / Heart 5) as the live
+  /// catalogue defaults on 2026-11-24; the admin can still change
+  /// them later via /config.
+  Widget _pkGiftBar() {
+    final gifts = AppConfig.effectiveGifts();
+    GiftItem? byName(String name) {
+      for (final g in gifts) {
+        if (g.name.toLowerCase() == name.toLowerCase()) return g;
+      }
+      return null;
+    }
+    final quick = <GiftItem>[
+      if (byName('Rose') != null) byName('Rose')!,
+      if (byName('Sports Car') != null) byName('Sports Car')!,
+      if (byName('Crown') != null) byName('Crown')!,
+      if (byName('Heart') != null) byName('Heart')!,
+    ];
+    // Admin catalogue changed shape — fall back to its first
+    // four gifts rather than showing an empty bar.
+    final shown = quick.isEmpty ? gifts.take(4).toList() : quick;
+    String label(GiftItem g) => g.name == 'Sports Car' ? 'Car' : g.name;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+      child: Row(
+        children: [
+          _giftChip(icon: Icons.card_giftcard, name: 'Gift', sub: ' ', onTap: _openGiftSheet),
+          for (final g in shown)
+            _giftChip(icon: g.icon, name: label(g), sub: '${AppData.formatCount(g.coins)} Coins', onTap: () => _sendGift(g, 1), tint: g.colors.first),
+          _giftChip(icon: Icons.more_horiz_rounded, name: 'More', sub: ' ', onTap: _openMoreSheet),
+        ],
+      ),
+    );
+  }
+
+  Widget _giftChip({required IconData icon, required String name, required String sub, required VoidCallback onTap, Color? tint}) {
+    return Expanded(
+      child: Pressable(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), shape: BoxShape.circle),
+              child: Icon(icon, size: 20, color: tint ?? Colors.white),
+            ),
+            const SizedBox(height: 3),
+            Text(name, style: ts(10.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(sub, style: ts(9, FontWeight.w600, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ],
+        ),
       ),
     );
   }
@@ -1610,6 +1720,20 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// people in this room — host, seated guests, and me — rebuilt
   /// from [RoomGuestController] whenever a seat changes. No more
   /// static "Viewer list is empty".
+  /// People in this room right now (host + seated guests + me,
+  /// watching) — shared by the Viewers and Fans sheets. Batch 9
+  /// (FINAL PK design, Boss 2026-11-24): the Fans sheet lists
+  /// these same people with NO gift ranking — the top-gifters
+  /// leaderboard is gone.
+  List<({Host? host, bool isMe, String name, String sub})> _roomPeople() {
+    return [
+      (host: _host, isMe: false, name: _host.name, sub: 'Host'),
+      for (final seat in _guests.seats)
+        if (seat.guest != null) (host: seat.guest, isMe: false, name: seat.guest!.name, sub: 'Guest • Seat ${seat.index + 1}'),
+      if (!_iAmHost && _guests.mySeat == null) (host: null, isMe: true, name: 'You', sub: 'Watching'),
+    ];
+  }
+
   void _showViewersSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1622,12 +1746,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         child: AnimatedBuilder(
           animation: _guests,
           builder: (context, _) {
-            final entries = <({Host? host, bool isMe, String name, String sub})>[
-              (host: _host, isMe: false, name: _host.name, sub: 'Host'),
-              for (final seat in _guests.seats)
-                if (seat.guest != null) (host: seat.guest, isMe: false, name: seat.guest!.name, sub: 'Guest • Seat ${seat.index + 1}'),
-              if (!_iAmHost && _guests.mySeat == null) (host: null, isMe: true, name: 'You', sub: 'Watching'),
-            ];
+            final entries = _roomPeople();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1671,10 +1790,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
-  /// Fans sheet (Batch 8, H-15): the LIVE top-gifters
-  /// leaderboard for THIS session — ranked by real coins gifted
-  /// in this room ([_roomGiftTotals]). Empty until the first
-  /// gift lands; no demo names are invented.
+  /// Fans sheet (Batch 9, FINAL PK design — Boss 2026-11-24):
+  /// a PLAIN list of the fans in this live — no ranks, no coin
+  /// amounts, no leaderboard. The Batch 8 top-gifters
+  /// leaderboard is removed entirely.
   void _showFansSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1684,45 +1803,39 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+            Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
             const SizedBox(height: 14),
-            const SectionHeader(title: 'Top fans — this live'),
+            const SectionHeader(title: 'Fans in this live'),
+            const SizedBox(height: 4),
+            Text('People in this live.', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+            const SizedBox(height: 10),
             Expanded(
-              child: _roomGiftTotals.isEmpty
-                  ? const EmptyStateView(icon: Icons.emoji_events_outlined, title: 'No gifts in this live yet', subtitle: 'The first gift sets the #1 spot on the leaderboard.', iconSize: 50)
-                  : ListView(
+              child: ListView.builder(
+                itemCount: _roomPeople().length,
+                itemBuilder: (context, i) {
+                  final e = _roomPeople()[i];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
                       children: [
-                        const SizedBox(height: 6),
-                        for (final entry in (_roomGiftTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).asMap().entries)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 7),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 30,
-                                  height: 30,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: entry.key == 0
-                                        ? AppColors.goldTint
-                                        : entry.key == 1
-                                            ? const Color(0xFFE8E8E8)
-                                            : entry.key == 2
-                                                ? const Color(0xFFF3D9C8)
-                                                : AppColors.surfaceAlt,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text('#${entry.key + 1}', style: ts(11, FontWeight.w900, AppColors.textPrimary)),
-                                ),
-                                const SizedBox(width: 11),
-                                Expanded(child: Text(_roomGiftNames[entry.value.key] ?? entry.value.key, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                Text('${AppData.formatCount(entry.value.value)} coins', style: ts(12.5, FontWeight.w800, AppColors.goldText)),
-                              ],
-                            ),
+                        if (e.isMe) const UserAvatar(size: 38) else AvatarCircle(host: e.host!, size: 38),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(e.name, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(e.sub, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                            ],
                           ),
+                        ),
                       ],
                     ),
+                  );
+                },
+              ),
             ),
           ],
         ),

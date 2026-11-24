@@ -329,14 +329,14 @@ class AppData {
   ];
 
   static const List<GiftItem> gifts = [
-    GiftItem(id: 'g1', name: 'Rose', coins: 10, icon: Icons.local_florist, colors: [Color(0xFFF43F5E), Color(0xFFFB7185)], tier: GiftTier.classic),
-    GiftItem(id: 'g2', name: 'Heart', coins: 25, icon: Icons.favorite, colors: [Color(0xFFEC4899), Color(0xFFF43F5E)], tier: GiftTier.classic),
+    GiftItem(id: 'g1', name: 'Rose', coins: 1, icon: Icons.local_florist, colors: [Color(0xFFF43F5E), Color(0xFFFB7185)], tier: GiftTier.classic),
+    GiftItem(id: 'g2', name: 'Heart', coins: 5, icon: Icons.favorite, colors: [Color(0xFFEC4899), Color(0xFFF43F5E)], tier: GiftTier.classic),
     GiftItem(id: 'g3', name: 'Star', coins: 50, icon: Icons.star, colors: [Color(0xFFF5B301), Color(0xFFFFD34D)], tier: GiftTier.classic),
     GiftItem(id: 'g4', name: 'Teddy', coins: 99, icon: Icons.smart_toy, colors: [Color(0xFF8D6E63), Color(0xFFBCAAA4)], tier: GiftTier.classic),
     GiftItem(id: 'g5', name: 'Perfume', coins: 199, icon: Icons.spa, colors: [Color(0xFF06B6D4), Color(0xFF0FA47A)], tier: GiftTier.grand),
     GiftItem(id: 'g6', name: 'Diamond', coins: 499, icon: Icons.diamond, colors: [Color(0xFF67E8F9), Color(0xFF2563EB)], tier: GiftTier.grand),
-    GiftItem(id: 'g7', name: 'Crown', coins: 999, icon: Icons.workspace_premium, colors: [Color(0xFFF5B301), Color(0xFFF59E0B)], tier: GiftTier.grand),
-    GiftItem(id: 'g8', name: 'Sports Car', coins: 2999, icon: Icons.directions_car, colors: [Color(0xFFF43F5E), Color(0xFFF59E0B)], tier: GiftTier.luxury),
+    GiftItem(id: 'g7', name: 'Crown', coins: 100, icon: Icons.workspace_premium, colors: [Color(0xFFF5B301), Color(0xFFF59E0B)], tier: GiftTier.grand),
+    GiftItem(id: 'g8', name: 'Sports Car', coins: 10, icon: Icons.directions_car, colors: [Color(0xFFF43F5E), Color(0xFFF59E0B)], tier: GiftTier.luxury),
     GiftItem(id: 'g9', name: 'Rocket', coins: 4999, icon: Icons.rocket_launch, colors: [Color(0xFFF59E0B), Color(0xFFE5484D)], tier: GiftTier.luxury),
     GiftItem(id: 'g10', name: 'Castle', coins: 9999, icon: Icons.castle, colors: [Color(0xFFEC4899), Color(0xFFF5B301)], tier: GiftTier.luxury),
     GiftItem(id: 'g11', name: 'Yacht', coins: 7499, icon: Icons.sailing, colors: [Color(0xFF06B6D4), Color(0xFF00B34D)], tier: GiftTier.luxury),
