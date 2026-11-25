@@ -481,6 +481,28 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               children: [
                 _topBar(state),
                 if (widget.room.isPk || _pkOpponentName != null) _pkBar(),
+                // Batch 10 (design picture): green LIVE pill at
+                // the top-left of the video, just under the score
+                // bar, during a PK.
+                if (_pkActive)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(gradient: AppColors.liveGradient, borderRadius: BorderRadius.circular(8)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(width: 7, height: 7, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+                            const SizedBox(width: 5),
+                            Text('LIVE', style: ts(11, FontWeight.w900, Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (!_iAmHost) _fansClubPill(),
                 if (_iAmHost && _guests.pendingRequests.isNotEmpty)
                   SeatRequestBanner(
@@ -727,6 +749,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   Widget _topBar(AppState state) {
+    // Batch 10 (FINAL PK design — Boss's picture): during a PK
+    // the header is the brand header — green M mark with crown +
+    // "MIZO LIVE" + watching count on the left, green-outline
+    // Viewers / Fans / End pills on the right. Outside a PK the
+    // old header below is unchanged.
+    if (_pkActive) return _pkHeader();
+
     final following = state.isFollowingHost(_host.id);
 
     Widget hostPill() => GlassPill(
@@ -905,6 +934,91 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// Batch 10 — PK header from Boss's final design picture:
+  /// left = crown + green "M" mark, "MIZO LIVE", eye + watching
+  /// count; right = green-outline pills — Viewers (gold trophy),
+  /// Fans (eye), End (red square, host) / close (viewer).
+  Widget _pkHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Row(
+        children: [
+          _brandMark(),
+          const SizedBox(width: 7),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('MIZO', style: ts(15, FontWeight.w900, Colors.white)),
+                  Text(' LIVE', style: ts(15, FontWeight.w900, AppColors.pakGreen)),
+                ],
+              ),
+              const SizedBox(height: 1),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.visibility_outlined, size: 12, color: AppColors.onMediaMuted),
+                  const SizedBox(width: 4),
+                  Text('${AppData.formatCount(_viewers)} Watching', style: ts(10.5, FontWeight.w600, AppColors.onMediaMuted)),
+                ],
+              ),
+            ],
+          ),
+          const Spacer(),
+          _pkHeaderPill(icon: Icons.emoji_events_outlined, iconColor: AppColors.goldSoft, label: 'Viewers', onTap: _showViewersSheet),
+          const SizedBox(width: 5),
+          _pkHeaderPill(icon: Icons.visibility_outlined, iconColor: Colors.white, label: 'Fans', onTap: _showFansSheet),
+          const SizedBox(width: 5),
+          if (_iAmHost)
+            _pkHeaderPill(icon: Icons.stop_rounded, iconColor: AppColors.rose, label: 'End', onTap: _endLive)
+          else
+            _pkHeaderPill(icon: Icons.close_rounded, iconColor: Colors.white, label: '', onTap: () => Navigator.of(context).pop()),
+        ],
+      ),
+    );
+  }
+
+  /// Green-outline pill button in the PK header (picture style).
+  Widget _pkHeaderPill({required IconData icon, required Color iconColor, required String label, required VoidCallback onTap}) {
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 8 : 9, vertical: 7),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.28), borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.pakGreen, width: 1.4)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: iconColor),
+            if (label.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(label, style: ts(11.5, FontWeight.w800, Colors.white)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Brand mark from the design picture: gold crown over a bold
+  /// green "M". (The bundled `assets/logo.png` is a white app
+  /// icon — it would render as a white square here, not the
+  /// picture's bare green M mark — so the mark is drawn.)
+  Widget _brandMark() {
+    return SizedBox(
+      width: 30,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const _CrownIcon(size: 13),
+          Text('M', style: ts(23, FontWeight.w900, AppColors.pakGreen)),
+        ],
+      ),
+    );
+  }
+
   /// Starts (or restarts) the 2-minute PK countdown. At zero the
   /// demo PK ends; a PK room starts the next round.
   void _startPkTimer() {
@@ -987,14 +1101,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             Expanded(
               child: Container(
                 decoration: const BoxDecoration(
-                  gradient: LinearGradient(colors: [Color(0xFF3B1D2E), Color(0xFF1B2436)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  // Batch 10 (design picture): dark green panel,
+                  // not maroon/navy.
+                  gradient: LinearGradient(colors: [Color(0xFF0C2E26), Color(0xFF071814)], begin: Alignment.topLeft, end: Alignment.bottomRight),
                 ),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    AnimatedCover(seed: opponent.codeUnits.fold<int>(0, (a, b) => a + b) % 12, watermark: opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P'),
-                    Container(color: Colors.black.withValues(alpha: 0.35)),
-                    Center(
+                    // Batch 10 (design picture): the opponent side
+                    // is a plain dark-green panel — no seed cover
+                    // art (its orange/brown gradient read wrong
+                    // against the picture). The placeholder avatar
+                    // + name + "connects with Agora" text stay on
+                    // top; no fake video is shown. The content is
+                    // centred on the VISIBLE video strip (above
+                    // the pinned pill), not on the whole screen —
+                    // centred at 50% it collided with the pill.
+                    Align(
+                      alignment: const Alignment(0, -0.3),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1033,111 +1157,138 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             ),
           ],
         ),
-        // VS badge dead-centre, TikTok-style.
-        Center(
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.goldGradient, border: Border.all(color: Colors.white, width: 2)),
-            alignment: Alignment.center,
-            child: Text('VS', style: ts(13, FontWeight.w900, AppColors.premiumInk)),
+        // VS badge, TikTok-style. Batch 10 (design picture):
+        // bigger, with a gold glow — and centred on the VISIBLE
+        // video strip (below the score bar, above the pinned
+        // pill), not on the whole screen.
+        Positioned(
+          top: MediaQuery.of(context).size.height * 0.36 - 24,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AppColors.goldGradient,
+                border: Border.all(color: Colors.white, width: 2),
+                boxShadow: [BoxShadow(color: AppColors.gold.withValues(alpha: 0.5), blurRadius: 16, spreadRadius: 2)],
+              ),
+              alignment: Alignment.center,
+              child: Text('VS', style: ts(15, FontWeight.w900, AppColors.premiumInk)),
+            ),
           ),
         ),
       ],
     );
   }
 
+  /// Batch 10 (FINAL PK design, Boss 2026-11-25 — "PIC JASA UI
+  /// BANA"): the header, score bar, badge, timer, pinned pill,
+  /// chat rows and composer now match Boss's final design picture
+  /// pixel-for-pixel as far as Flutter allows. PK LOGIC is
+  /// untouched — 2-min countdown, scores, winner, no "PK ends in"
+  /// box, no top gifters, host never sees a gift-send button.
   Widget _pkBar() {
-    final total = _pkLeft + _pkRight;
-    final leftShare = total == 0 ? 0.5 : _pkLeft / total;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-      child: Column(
-        children: [
-          // Batch 9 (FINAL PK design, Boss 2026-11-24): the PK
-          // countdown lives at the top, under the PK BATTLE
-          // badge — the old "PK ends in" box in the opponent
-          // panel is gone (see [_pkSplitView]).
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(gradient: AppColors.goldGradient, borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.emoji_events_outlined, size: 14, color: AppColors.premiumInk),
-                    const SizedBox(width: 4),
-                    Text('PK BATTLE', style: ts(11.5, FontWeight.w900, AppColors.premiumInk)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              GlassPill(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.schedule_rounded, size: 13, color: AppColors.goldSoft),
-                    const SizedBox(width: 4),
-                    Text(_pkClockLabel, style: ts(12, FontWeight.w900, Colors.white)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _pkScore(_host.name.split(' ').first, _pkLeft, AppColors.primary),
-              const SizedBox(width: 8),
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(gradient: AppColors.goldGradient, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.6)),
-                child: Center(child: Text('VS', style: ts(11, FontWeight.w900, AppColors.premiumInk))),
-              ),
-              const SizedBox(width: 8),
-              _pkScore(_pkOpponentName ?? 'Opponent', _pkRight, AppColors.rose, alignRight: true),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(7),
-            child: Container(
-              height: 12,
-              color: Colors.black.withValues(alpha: 0.35),
-              child: Row(
-                children: [
-                  AnimatedContainer(
-                    duration: AppMotion.slow,
-                    curve: AppMotion.enter,
-                    width: (MediaQuery.of(context).size.width - 28) * leftShare,
-                    decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
-                  ),
-                  Expanded(child: Container(decoration: const BoxDecoration(gradient: AppColors.giftGradient))),
-                ],
-              ),
-            ),
-          ),
-        ],
+      // Batch 10 (design picture): the score bar is full-bleed,
+      // edge to edge — the avatar circles sit on its far ends.
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 0),
+      child: SizedBox(
+        height: 96,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Score bar: blue gradient (host) vs pink/red gradient
+            // (opponent), avatars at the far ends.
+            Positioned(top: 14, left: 0, right: 0, child: _pkScoreBar()),
+            // Gold PK BATTLE badge + crown, centred, overlapping
+            // the bar — like the picture.
+            const Positioned(top: 6, left: 0, right: 0, child: Center(child: _PkBattleBadge())),
+            // Timer pill under the badge (gold clock + time).
+            Positioned(top: 64, left: 0, right: 0, child: Center(child: _pkTimerPill())),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _pkScore(String name, int score, Color color, {bool alignRight = false}) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.55))),
-        child: Column(
-          crossAxisAlignment: alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            Text(name, style: ts(11.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(AppData.formatCount(score), style: ts(13, FontWeight.w900, color == AppColors.primary ? AppColors.primaryBright : AppColors.coral)),
-          ],
+  /// Picture score bar: one rounded bar, blue left half (host
+  /// score) and pink/red right half (opponent score), avatar
+  /// circles sitting on the far ends.
+  Widget _pkScoreBar() {
+    Widget half({required bool left}) {
+      final score = left ? _pkLeft : _pkRight;
+      return Expanded(
+        child: Container(
+          height: 38,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: left
+                  ? const [Color(0xFF0B84FF), Color(0xFF00BFFF)]
+                  : const [Color(0xFFFF2E63), Color(0xFFFF6B9D)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.horizontal(left: left ? const Radius.circular(19) : Radius.zero, right: left ? Radius.zero : const Radius.circular(19)),
+          ),
+          padding: EdgeInsets.only(left: left ? 42 : 10, right: left ? 10 : 42),
+          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+          child: Text(AppData.formatCount(score), style: ts(15, FontWeight.w900, Colors.white)),
         ),
+      );
+    }
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Row(children: [half(left: true), half(left: false)]),
+        // Host avatar on the far left end.
+        Positioned(left: 2, top: 2, child: _pkAvatar(_host.seed, _host.initials)),
+        // Opponent avatar on the far right end.
+        Positioned(
+          right: 2,
+          top: 2,
+          child: _pkAvatar(
+            (_pkOpponentName ?? 'Opponent').codeUnits.fold<int>(0, (a, b) => a + b) % 12,
+            (_pkOpponentName ?? 'O').isNotEmpty ? (_pkOpponentName ?? 'O').characters.first.toUpperCase() : 'P',
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Avatar circle used on the PK score bar ends (picture: white
+  /// ring, gradient initials).
+  Widget _pkAvatar(int seed, String initial) {
+    final colors = AppColors.paletteFor(seed);
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      alignment: Alignment.center,
+      child: Text(initial, style: ts(13, FontWeight.w900, Colors.white)),
+    );
+  }
+
+  /// Gold countdown pill under the PK BATTLE badge (picture:
+  /// black pill, gold clock + gold time).
+  Widget _pkTimerPill() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.schedule_rounded, size: 14, color: AppColors.goldSoft),
+          const SizedBox(width: 5),
+          Text(_pkClockLabel, style: ts(13, FontWeight.w900, AppColors.goldSoft)),
+        ],
       ),
     );
   }
@@ -1181,29 +1332,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// Batch 10 (design picture): gold-bordered pill, gold pin +
+  /// gold message text (the room's real pinned message — never
+  /// hardcoded). During a PK the guest rail is hidden, so the
+  /// pill spans the full width.
   Widget _pinnedPill() {
     final msg = _pinnedMsg!;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 90, 0),
+      padding: EdgeInsets.fromLTRB(14, 10, _pkActive ? 14 : 90, 0),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: GlassPill(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gold.withValues(alpha: 0.75), width: 1.2)),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.push_pin, size: 13, color: AppColors.goldSoft),
               const SizedBox(width: 6),
               Flexible(
-                child: RichText(
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  text: TextSpan(
-                    children: [
-                      TextSpan(text: '${msg.user}: ', style: ts(11.5, FontWeight.w800, AppColors.goldSoft)),
-                      TextSpan(text: msg.text, style: ts(11.5, FontWeight.w600, Colors.white)),
-                    ],
-                  ),
-                ),
+                child: Text(msg.text, style: ts(12, FontWeight.w800, AppColors.goldSoft), maxLines: 2, overflow: TextOverflow.ellipsis),
               ),
               const SizedBox(width: 4),
               if (_iAmHost)
@@ -1225,8 +1373,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Widget _chatArea() {
     return Container(
-      height: 168,
-      padding: const EdgeInsets.fromLTRB(14, 8, 88, 4),
+      // Batch 10 (design picture): during a PK the chat section
+      // is tall — the pinned pill sits just above it at about
+      // half the screen, with room for several rows, like the
+      // picture. Outside a PK the old height stays.
+      height: _pkActive ? 300 : 168,
+      // Batch 10: during a PK the guest rail is hidden, so chat
+      // spans the full width like the picture.
+      padding: EdgeInsets.fromLTRB(14, 8, _pkActive ? 14 : 88, 4),
       child: _chat.isEmpty
           ? Align(
               alignment: Alignment.bottomLeft,
@@ -1250,28 +1404,90 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       alignment: Alignment.centerLeft,
                       child: GestureDetector(
                         onLongPress: () => _showMessageActions(i),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            gradient: m.isGift ? AppColors.giftGradient : null,
-                            color: m.isGift ? null : Colors.black.withValues(alpha: 0.32),
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: RichText(
-                            text: TextSpan(
-                              children: [
-                                TextSpan(text: '${m.user}  ', style: ts(11.5, FontWeight.w800, m.isGift ? Colors.white : AppColors.goldSoft)),
-                                TextSpan(text: m.text, style: ts(12, FontWeight.w500, Colors.white)),
-                              ],
-                            ),
-                          ),
-                        ),
+                        // Batch 10 (design picture): during a PK
+                        // chat rows are avatar + name + message,
+                        // no bubble. Outside a PK the old bubble
+                        // stays.
+                        child: _pkActive ? _pkChatRow(m) : _chatBubble(m),
                       ),
                     ),
                   ),
                 );
               },
             ),
+    );
+  }
+
+  /// Chat bubble (non-PK rooms — unchanged).
+  Widget _chatBubble(ChatMsg m) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        gradient: m.isGift ? AppColors.giftGradient : null,
+        color: m.isGift ? null : Colors.black.withValues(alpha: 0.32),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: RichText(
+        text: TextSpan(
+          children: [
+            TextSpan(text: '${m.user}  ', style: ts(11.5, FontWeight.w800, m.isGift ? Colors.white : AppColors.goldSoft)),
+            TextSpan(text: m.text, style: ts(12, FontWeight.w500, Colors.white)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Chat row from Boss's design picture (PK only): avatar circle
+  /// on the left, name (grey) + reaction icon + level badge on
+  /// the first line, message (white, bold) on the second. The
+  /// reaction icon is picked deterministically from the sender's
+  /// seed — it is decoration from the mockup, not a live count.
+  Widget _pkChatRow(ChatMsg m) {
+    const reactions = <({IconData icon, Color color})>[
+      (icon: Icons.favorite, color: Color(0xFFEC4899)),
+      (icon: Icons.diamond, color: Color(0xFF38BDF8)),
+      (icon: Icons.favorite, color: AppColors.pakGreen),
+      (icon: Icons.favorite, color: AppColors.rose),
+    ];
+    final reaction = m.isGift ? (icon: Icons.card_giftcard, color: AppColors.goldSoft) : reactions[m.seed % reactions.length];
+    final colors = AppColors.paletteFor(m.seed);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+          alignment: Alignment.center,
+          child: Text(m.user.isNotEmpty ? m.user.characters.first.toUpperCase() : 'P', style: ts(13, FontWeight.w900, Colors.white)),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(child: Text(m.user, style: ts(11.5, FontWeight.w700, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 5),
+                  Icon(reaction.icon, size: 12, color: reaction.color),
+                  if (m.level >= 10) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(color: const Color(0xFF8B5CF6), borderRadius: BorderRadius.circular(6)),
+                      child: Text('Lv.${m.level}', style: ts(9, FontWeight.w800, Colors.white)),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 1),
+              Text(m.text, style: ts(13, FontWeight.w700, Colors.white), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1297,7 +1513,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   filled: false,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                  // Batch 10 (design picture): smiley inside the
+                  // input, on the left.
+                  prefixIcon: const Icon(Icons.emoji_emotions_outlined, size: 21, color: AppColors.onMediaMuted),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
                 ),
               ),
             ),
@@ -1323,8 +1543,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           // same more sheet (old settings). Viewers keep the
           // gift button; their more button lives in the PK gift
           // bar during a PK, and in this row outside a PK.
+          // Batch 10 (design picture): the host's three-dots sit
+          // in a GREEN-outlined circle.
           if (_iAmHost)
-            _roundBtn(Icons.more_vert_rounded, _openMoreSheet)
+            _roundBtn(Icons.more_vert_rounded, _openMoreSheet, outlineGreen: true)
           else ...[
             _roundBtn(Icons.redeem, _openGiftSheet, gradient: AppColors.giftGradient),
             if (!_pkActive) ...[
@@ -1407,7 +1629,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
-  Widget _roundBtn(IconData icon, VoidCallback onTap, {Gradient? gradient, Color? color, String? badge}) {
+  Widget _roundBtn(IconData icon, VoidCallback onTap, {Gradient? gradient, Color? color, String? badge, bool outlineGreen = false}) {
     return Pressable(
       onTap: onTap,
       child: Stack(
@@ -1416,7 +1638,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           Container(
             width: 46,
             height: 46,
-            decoration: BoxDecoration(gradient: gradient, color: gradient == null ? (color ?? Colors.black.withValues(alpha: 0.38)) : null, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              gradient: gradient,
+              color: gradient == null ? (color ?? Colors.black.withValues(alpha: 0.38)) : null,
+              shape: BoxShape.circle,
+              // Batch 10 (design picture): dark round buttons
+              // carry a thin light rim; the host's three-dots
+              // get the green outline instead.
+              border: Border.all(color: outlineGreen ? AppColors.pakGreen : Colors.white.withValues(alpha: 0.22), width: outlineGreen ? 1.5 : 1),
+            ),
             child: Icon(icon, size: 21, color: Colors.white),
           ),
           if (badge != null)
@@ -1842,4 +2072,81 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       ),
     );
   }
+}
+
+/// Gold PK BATTLE badge with a crown on top (Batch 10 — matches
+/// Boss's final design picture: big gold circle, "PK" over
+/// "BATTLE", crown overlapping the top edge, gold glow).
+class _PkBattleBadge extends StatelessWidget {
+  const _PkBattleBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: AppColors.goldGradient,
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: [BoxShadow(color: AppColors.gold.withValues(alpha: 0.55), blurRadius: 14, spreadRadius: 2)],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('PK', style: ts(18, FontWeight.w900, AppColors.premiumInk)),
+              Text('BATTLE', style: ts(8, FontWeight.w900, AppColors.premiumInk)),
+            ],
+          ),
+        ),
+        const Positioned(top: -8, child: _CrownIcon(size: 22)),
+      ],
+    );
+  }
+}
+
+/// Small gold crown (Batch 10): drawn with a [CustomPainter] —
+/// there is no crown icon in the Material icon set. Used on the
+/// PK BATTLE badge and on the "M" brand mark in the PK header.
+class _CrownIcon extends StatelessWidget {
+  final double size;
+  const _CrownIcon({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(size: Size(size, size * 0.62), painter: _CrownPainter());
+  }
+}
+
+class _CrownPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()
+      ..color = AppColors.gold
+      ..style = PaintingStyle.fill;
+    final path = Path()
+      ..moveTo(0, h * 0.74)
+      ..lineTo(0, h * 0.4)
+      ..lineTo(w * 0.24, h * 0.6)
+      ..lineTo(w * 0.5, h * 0.08)
+      ..lineTo(w * 0.76, h * 0.6)
+      ..lineTo(w, h * 0.4)
+      ..lineTo(w, h * 0.74)
+      ..close();
+    canvas.drawPath(path, paint);
+    // Jewels on the three spike tips + one red jewel centre.
+    canvas.drawCircle(Offset(0, h * 0.32), w * 0.07, paint);
+    canvas.drawCircle(Offset(w * 0.5, 0), w * 0.07, paint);
+    canvas.drawCircle(Offset(w, h * 0.32), w * 0.07, paint);
+    canvas.drawCircle(Offset(w * 0.5, h * 0.58), w * 0.06, Paint()..color = const Color(0xFFE5484D));
+  }
+
+  @override
+  bool shouldRepaint(covariant _CrownPainter old) => false;
 }
