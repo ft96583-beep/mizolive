@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 
 import '../services/local_files.dart';
 import '../services/post_service.dart';
+import '../services/security.dart';
 import '../theme/app_theme.dart';
 import 'camera_screen.dart';
 import '../widgets/common.dart';
@@ -529,9 +530,15 @@ class _ReelVideoPreviewState extends State<_ReelVideoPreview> {
 
   Future<void> _init() async {
     try {
-      final c = widget.path.startsWith('http')
+      // Batch 11: a remote preview loads only over https; anything
+      // else is treated as a local file (the old behaviour for
+      // gallery picks) — never an arbitrary URL fetch.
+      final c = SafeLinks.isSafeMediaUrl(widget.path)
           ? VideoPlayerController.networkUrl(Uri.parse(widget.path))
-          : VideoPlayerController.file(File(widget.path));
+          : widget.path.startsWith('http')
+              ? null
+              : VideoPlayerController.file(File(widget.path));
+      if (c == null) return;
       await c.initialize();
       if (!mounted) {
         await c.dispose();

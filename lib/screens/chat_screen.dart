@@ -675,6 +675,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       controller: _input,
                       enabled: !_composerLocked,
                       textInputAction: TextInputAction.send,
+                      // Batch 11: one message caps at 2000 chars.
+                      inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
                         hintText: _composerHint,

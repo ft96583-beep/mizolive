@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../data/app_config.dart';
@@ -5,6 +7,7 @@ import '../data/catalog.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
+import '../services/security.dart';
 import '../widgets/common.dart';
 import '../widgets/payment_flow.dart';
 import 'cashout_screen.dart';
@@ -48,7 +51,16 @@ class _WalletScreenState extends State<WalletScreen> {
   @override
   void initState() {
     super.initState();
+    // Batch 11: no screenshots / screen recording while balances
+    // are on screen.
+    unawaited(ScreenSecurity.setSecure(true));
     ApiService.getWallet();
+  }
+
+  @override
+  void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
+    super.dispose();
   }
 
   Future<void> _recharge() async {

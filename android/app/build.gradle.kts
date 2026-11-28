@@ -61,6 +61,15 @@ android {
             // Batch 3: sign with the fixed release keystore when
             // key.properties exists (CI); debug keys otherwise.
             signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Batch 11 (APK hardening): R8 minification + resource
+            // shrinking — dead code, debug symbols and unused
+            // resources are stripped from the release APK, and
+            // class/method names are obfuscated. Plugin consumer
+            // ProGuard rules still apply; app-specific keeps live
+            // in proguard-rules.pro. Verify on the next CI build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

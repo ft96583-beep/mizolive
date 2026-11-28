@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../data/app_config.dart';
 import '../services/localization.dart';
+import '../services/security.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -235,6 +236,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final uri = Uri.parse('mailto:$email?subject=Mizo%20Live%20—%20Report%20a%20Problem');
+    // Batch 11: the support address comes from admin config —
+    // never launch a malformed mailto.
+    if (!SafeLinks.isValidMailto(uri.toString())) {
+      showAppSnack(context, 'The support email looks wrong — please tell the admin.');
+      return;
+    }
     if (!await launchUrl(uri)) {
       if (mounted) showAppSnack(context, 'Could not open the mail app — the support email is $email.');
     }

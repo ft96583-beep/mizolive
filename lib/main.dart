@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'services/local_files.dart';
 import 'data/app_config.dart';
 import 'services/api_service.dart';
 import 'services/localization.dart';
+import 'services/security.dart';
 import 'theme/app_theme.dart';
 import 'services/notification_service.dart';
 import 'state/app_state.dart';
@@ -28,6 +30,10 @@ Future<void> main() async {
   // dark-mode users.
   await AppState.instance.loadPrefs();
   await NotificationService.instance.load();
+  // Batch 11 (APK hardening): restore the saved session token
+  // from secure storage (never SharedPreferences) before the
+  // first frame, so a signed-in user stays signed in.
+  await ApiService.init();
   // Batch 4B (Boss: the app closed when adding a profile photo):
   // Android can kill the app while the gallery/cropper is in
   // front. Recover here, before the first frame.
@@ -86,6 +92,32 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Batch 11 (APK hardening): rooted-device check, once per
+    // cold start. Advisory only — the app warns, it never locks
+    // the user out. Normal phones see nothing at all.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _warnIfRooted());
+  }
+
+  Future<void> _warnIfRooted() async {
+    if (!mounted) return;
+    final rooted = await ScreenSecurity.isRooted();
+    if (!rooted || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Security warning'),
+        content: const Text(
+          'This phone looks rooted. Rooted phones can expose app data to other apps. '
+          'Avoid signing in on this device with an account that holds money, and never share your password or OTP with anyone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(),
+            child: const Text('I understand'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -141,6 +173,9 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
             _Stage.onboarding => OnboardingScreen(onDone: () => setState(() => _stage = _Stage.home)),
             _Stage.home => MainShell(
                 onLogout: () {
+                  // Batch 11: sign out forgets the session token in
+                  // memory AND in secure storage.
+                  unawaited(ApiService.signOut());
                   AppState.instance.clearSignedIn();
                   AppState.instance.resetSession();
                   setState(() => _stage = _Stage.auth);

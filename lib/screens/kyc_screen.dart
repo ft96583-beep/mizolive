@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
 import '../services/localization.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -43,7 +45,16 @@ class _KycScreenState extends State<KycScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // Batch 11: no screenshots / screen recording while CNIC
+    // documents are on screen.
+    unawaited(ScreenSecurity.setSecure(true));
+  }
+
+  @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _cnic.dispose();
     super.dispose();
   }

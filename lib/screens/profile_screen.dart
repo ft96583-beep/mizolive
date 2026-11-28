@@ -9,10 +9,10 @@ import '../widgets/common.dart';
 import '../widgets/post_video_thumb.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:simple_icons/simple_icons.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/local_files.dart';
 import '../services/post_service.dart';
+import '../services/security.dart';
 import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../widgets/share_sheet.dart';
@@ -771,11 +771,10 @@ class _MyPostsSectionState extends State<_MyPostsSection> {
   }
 
   Future<void> _openLink(BuildContext context, String url) async {
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null) return;
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) showAppSnack(context, 'Could not open the link.');
-    }
+    // Batch 11: only https links on allowlisted hosts open.
+    // A crafted profile URL (e.g. intent:/file: or a lookalike
+    // host) is blocked instead of handed to the OS.
+    await SafeLinks.openSafeLink(context, url);
   }
 
 /// Edit profile: photo (from the gallery, cropped square),
@@ -859,9 +858,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     // WhatsApp number is OPTIONAL now — saving is never blocked
     // for a missing or short number.
     final whatsapp = _whatsapp.text.trim();
+    // Batch 11: social links must be https + Facebook / Instagram
+    // / YouTube only — anything else is rejected at save time so
+    // it can never be opened from someone else's profile.
+    final facebook = _facebook.text.trim();
+    final instagram = _instagram.text.trim();
+    final youtube = _youtube.text.trim();
+    if (!SafeLinks.isValidSocialUrl(facebook) || !SafeLinks.isValidSocialUrl(instagram) || !SafeLinks.isValidSocialUrl(youtube)) {
+      showAppSnack(context, 'Social links must be https Facebook, Instagram or YouTube links.');
+      return;
+    }
     setState(() => _saving = true);
-    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
-    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: _facebook.text.trim(), instagramUrl: _instagram.text.trim(), youtubeUrl: _youtube.text.trim());
+    AppState.instance.updateProfile(name, handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: facebook, instagramUrl: instagram, youtubeUrl: youtube);
+    final r = await ApiService.updateProfile(name: name, handle: handle, bio: _bio.text.trim(), gender: _gender, whatsappNumber: whatsapp, facebookUrl: facebook, instagramUrl: instagram, youtubeUrl: youtube);
     if (!mounted) return;
     setState(() => _saving = false);
     if (r.isError) {
@@ -978,14 +987,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     TextField(
                       controller: _whatsapp,
                       keyboardType: TextInputType.phone,
+                      // Batch 11: digits only, max 15 (E.164).
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(15)],
                       decoration: const InputDecoration(labelText: 'WhatsApp number', hintText: 'e.g. 03001234567', helperText: 'Optional — friends can reach you on WhatsApp.', prefixIcon: Icon(Icons.chat_bubble_outline_rounded, size: 20)),
                     ),
                     const SizedBox(height: 14),
-                    TextField(controller: _facebook, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Facebook URL (optional)', hintText: 'https://facebook.com/yourname', prefixIcon: Icon(Icons.facebook, size: 20))),
+                    TextField(controller: _facebook, keyboardType: TextInputType.url, autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(200)], decoration: const InputDecoration(labelText: 'Facebook URL (optional)', hintText: 'https://facebook.com/yourname', prefixIcon: Icon(Icons.facebook, size: 20))),
                     const SizedBox(height: 14),
-                    TextField(controller: _instagram, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Instagram URL (optional)', hintText: 'https://instagram.com/yourname', prefixIcon: Icon(Icons.camera_alt_outlined, size: 20))),
+                    TextField(controller: _instagram, keyboardType: TextInputType.url, autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(200)], decoration: const InputDecoration(labelText: 'Instagram URL (optional)', hintText: 'https://instagram.com/yourname', prefixIcon: Icon(Icons.camera_alt_outlined, size: 20))),
                     const SizedBox(height: 14),
-                    TextField(controller: _youtube, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'YouTube URL (optional)', hintText: 'https://youtube.com/@yourname', prefixIcon: Icon(Icons.play_circle_fill_rounded, size: 20))),
+                    TextField(controller: _youtube, keyboardType: TextInputType.url, autocorrect: false, enableSuggestions: false, inputFormatters: [LengthLimitingTextInputFormatter(200)], decoration: const InputDecoration(labelText: 'YouTube URL (optional)', hintText: 'https://youtube.com/@yourname', prefixIcon: Icon(Icons.play_circle_fill_rounded, size: 20))),
                     const SizedBox(height: 18),
                     GradientButton(label: 'Save changes', loading: _saving, onTap: _saving ? null : _save),
                   ],

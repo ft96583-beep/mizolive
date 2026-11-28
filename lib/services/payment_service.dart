@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'api_service.dart';
+import 'security.dart';
 
 /// ============================================================
 ///  PAYMENT GATEWAY CONFIG  (merchant keys ki jagah)
@@ -72,7 +73,12 @@ class PaymentService {
 
   /// Opens the gateway payment page outside the app.
   /// Returns false when the platform could not open it.
+  /// Batch 11: the URL is allowlisted first (https + gateway /
+  /// own hosts) — a tampered paymentUrl never reaches the OS,
+  /// and the native channel checks it again.
   static Future<bool> openPaymentPage(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || !SafeLinks.isSafeExternalUrl(uri)) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('openUrl', {'url': url});
       return ok ?? false;

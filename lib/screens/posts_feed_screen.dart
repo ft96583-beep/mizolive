@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../services/post_service.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/comments_sheet.dart';
@@ -550,7 +551,10 @@ class _PostVideoPlayerState extends State<_PostVideoPlayer> {
 
   Future<void> _initVideoPlayer() async {
     try {
-      final controller = widget.post.isRemoteMedia
+      // Batch 11: a remote post video loads only over https.
+      final isRemote = widget.post.isRemoteMedia && SafeLinks.isSafeMediaUrl(widget.post.path);
+      if (widget.post.isRemoteMedia && !isRemote) return;
+      final controller = isRemote
           ? VideoPlayerController.networkUrl(Uri.parse(widget.post.path))
           : VideoPlayerController.file(File(widget.post.path));
       await controller.initialize();

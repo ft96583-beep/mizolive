@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/catalog.dart';
 import '../services/api_service.dart';
 import '../services/post_service.dart';
+import '../services/security.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 
@@ -136,6 +137,20 @@ class _ShareContent extends StatelessWidget {
   }
 
   Future<void> _openExternal(BuildContext context, Uri uri, String fallback) async {
+    // Batch 11: only allowlisted external targets open (https on
+    // an allowlisted host, or the share sheet's own sms:). The
+    // link itself is app-generated, but the gate stays — a
+    // tampered link must never reach the OS.
+    final allowed = uri.scheme == 'sms' || SafeLinks.isSafeExternalUrl(uri);
+    if (!allowed) {
+      await Clipboard.setData(ClipboardData(text: link));
+      await _countShare(context);
+      if (context.mounted) {
+        Navigator.of(context).pop();
+        showAppSnack(context, 'That link was blocked for safety — it was copied instead.');
+      }
+      return;
+    }
     if (await canLaunchUrl(uri)) {
       await _countShare(context);
       await launchUrl(uri, mode: LaunchMode.externalApplication);

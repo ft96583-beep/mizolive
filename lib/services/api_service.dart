@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
@@ -30,6 +32,15 @@ class ApiConfig {
 
   /// Optional bearer/API key the backend may require.
   static const String apiKey = '';
+
+  /// Certificate pinning (Batch 11, APK hardening): PEM of the
+  /// backend server certificate (or its CA) to pin to. EMPTY =
+  /// pinning off — the platform's default trust store validates
+  /// the chain. When Boss supplies the backend certificate, paste
+  /// its PEM here and the app trusts ONLY that certificate (any
+  /// other chain, even a "valid" one, is rejected). NEVER paste a
+  /// fake or example PEM — an unmatched pin bricks every call.
+  static const String pinnedCertificatePem = '';
 
   /// Client ka testing usool: jab tak backend connect nahi,
   /// OTP screen koi bhi mukammal 4-digit code qabool karti hai
@@ -72,6 +83,44 @@ abstract class AuthTokenStore {
   Future<void> clear();
 }
 
+/// Batch 11 — the production token store: flutter_secure_storage
+/// (Android: EncryptedSharedPreferences, AES-256-GCM, key in the
+/// Android Keystore; iOS: Keychain). The session token lives ONLY
+/// here — never in SharedPreferences, never in a log.
+class SecureTokenStore implements AuthTokenStore {
+  static const _key = 'mizolive_session_token';
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  @override
+  Future<void> save(String token) async {
+    try {
+      await _storage.write(key: _key, value: token);
+    } catch (_) {
+      // Secure storage unavailable (web harness / emulator without
+      // a keystore) — the in-memory token still works for the
+      // session; it simply does not survive a restart.
+    }
+  }
+
+  @override
+  Future<String?> read() async {
+    try {
+      return await _storage.read(key: _key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    try {
+      await _storage.delete(key: _key);
+    } catch (_) {}
+  }
+}
+
 /// The single API layer for the whole app. Every screen's data
 /// flows through here — no screen talks to the network directly
 /// and no screen invents its own data.
@@ -83,13 +132,67 @@ class ApiService {
   ApiService._();
 
   static String? _sessionToken;
+  static final AuthTokenStore _tokenStore = SecureTokenStore();
+
+  /// Batch 11 — restore the saved session at startup (called from
+  /// main() before the first frame). No token = signed out.
+  static Future<void> init() async {
+    _sessionToken = await _tokenStore.read();
+  }
+
+  /// Batch 11 — sign out: forget the token in memory AND in
+  /// secure storage. Called from the logout path (main.dart).
+  static Future<void> signOut() async {
+    _sessionToken = null;
+    await _tokenStore.clear();
+  }
+
+  /// Single place a token is ever set: memory + secure storage.
+  /// Fire-and-forget on purpose — login must not fail because
+  /// the keystore is briefly busy; the memory token still works
+  /// for this session.
+  static void _setToken(String token) {
+    _sessionToken = token;
+    unawaited(_tokenStore.save(token));
+  }
+
+  /// Batch 11 — the backend address must be HTTPS. A plain-http
+  /// base URL is refused before any request (and before any token
+  /// could travel over it). Empty = not configured (demo mode).
+  static bool _baseUrlOk() {
+    if (!ApiConfig.isConfigured) return true;
+    final base = Uri.tryParse(ApiConfig.baseUrl);
+    return base != null && base.scheme == 'https' && base.host.isNotEmpty;
+  }
+
+  /// Batch 11 — certificate pinning (see [ApiConfig.pinnedCertificatePem]).
+  /// No pin configured → the platform default trust store (normal
+  /// validation). Pin configured → a context trusting ONLY that
+  /// certificate, and every other chain is rejected outright.
+  static SecurityContext? _pinnedContext() {
+    final pem = ApiConfig.pinnedCertificatePem;
+    if (pem.isEmpty) return null;
+    final ctx = SecurityContext(withTrustedRoots: false);
+    ctx.setTrustedCertificatesBytes(utf8.encode(pem));
+    return ctx;
+  }
+
+  static HttpClient _newClient() {
+    final client = HttpClient(context: _pinnedContext())..connectionTimeout = ApiConfig.timeout;
+    if (ApiConfig.pinnedCertificatePem.isNotEmpty) {
+      // With a pin, an untrusted chain is never acceptable.
+      client.badCertificateCallback = (_, __, ___) => false;
+    }
+    return client;
+  }
 
   // ---------------------------------------------------------------
   // Transport (dart:io HttpClient — zero third-party packages)
   // ---------------------------------------------------------------
   static Future<ApiResult<dynamic>> _request(String method, String path, {Map<String, dynamic>? body}) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
-    final client = HttpClient()..connectionTimeout = ApiConfig.timeout;
+    if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
+    final client = _newClient();
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
       final req = switch (method) {
@@ -141,8 +244,9 @@ class ApiService {
     Map<String, String> files,
   ) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
+    if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
     final boundary = '----mizolive${DateTime.now().microsecondsSinceEpoch}';
-    final client = HttpClient()..connectionTimeout = ApiConfig.timeout;
+    final client = _newClient();
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
       final req = await client.postUrl(uri);
@@ -208,7 +312,7 @@ class ApiService {
     final r = await _request('POST', '/auth/verify-otp', body: {'target': target, 'code': code});
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
-    if (data is Map && data['token'] != null) _sessionToken = '${data['token']}';
+    if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
 
@@ -230,7 +334,7 @@ class ApiService {
     final r = await _request('POST', '/auth/login', body: {'identifier': identifier.trim(), 'password': password});
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
-    if (data is Map && data['token'] != null) _sessionToken = '${data['token']}';
+    if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
 
@@ -255,7 +359,7 @@ class ApiService {
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
-    if (data is Map && data['token'] != null) _sessionToken = '${data['token']}';
+    if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
 

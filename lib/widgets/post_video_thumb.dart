@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../services/post_service.dart';
+import '../services/security.dart';
 import 'common.dart';
 
 /// A video post's thumbnail (Batch 6, V3-I2).
@@ -45,9 +46,19 @@ class _PostVideoThumbState extends State<PostVideoThumb> {
     // and used to render a black box). The placeholder covers it.
     if (widget.post.path.isEmpty) return;
     try {
-      final controller = widget.post.isRemoteMedia
+      // Batch 11: a remote post video loads only over https.
+      // Anything else shows the designed placeholder instead of
+      // fetching an arbitrary URL.
+      final isRemote = widget.post.isRemoteMedia && SafeLinks.isSafeMediaUrl(widget.post.path);
+      final controller = isRemote
           ? VideoPlayerController.networkUrl(Uri.parse(widget.post.path))
-          : VideoPlayerController.file(File(widget.post.path));
+          : widget.post.isRemoteMedia
+              ? null
+              : VideoPlayerController.file(File(widget.post.path));
+      if (controller == null) {
+        if (mounted) setState(() => _failed = true);
+        return;
+      }
       await controller.initialize();
       if (!mounted) {
         await controller.dispose();

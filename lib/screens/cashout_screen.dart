@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../data/app_config.dart';
 import '../services/api_service.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -62,7 +66,16 @@ class _CashoutScreenState extends State<CashoutScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    // Batch 11: no screenshots / screen recording while payout
+    // details are on screen.
+    unawaited(ScreenSecurity.setSecure(true));
+  }
+
+  @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _diamonds.dispose();
     _name.dispose();
     _number.dispose();
@@ -178,9 +191,26 @@ class _CashoutScreenState extends State<CashoutScreen> {
       showAppSnack(context, 'Please enter the account holder name.');
       return;
     }
-    if (_number.text.trim().length < 10) {
-      showAppSnack(context, 'Please enter your phone number.');
+    // Batch 11: phone = digits only, 10–15 digits.
+    final phoneDigits = _number.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      showAppSnack(context, 'Please enter a valid phone number.');
       return;
+    }
+    // Batch 11: bank → IBAN must be PK + 22 alphanumerics
+    // (24 chars); wallet → account number, digits only, 10–15.
+    final account = _account.text.trim().toUpperCase();
+    if (_isBank) {
+      if (!RegExp(r'^PK[0-9]{2}[A-Z0-9]{20}$').hasMatch(account)) {
+        showAppSnack(context, 'Please enter a valid IBAN (PK followed by 22 letters or numbers).');
+        return;
+      }
+    } else {
+      final digits = account.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 10 || digits.length > 15 || digits != account) {
+        showAppSnack(context, 'Please enter a valid account number (digits only).');
+        return;
+      }
     }
     if (_account.text.trim().isEmpty) {
       showAppSnack(context, _isBank ? 'Please enter your IBAN.' : 'Please enter your account number.');
@@ -382,7 +412,7 @@ class _CashoutScreenState extends State<CashoutScreen> {
                     ),
                     if (_bankName == 'Other') ...[
                       const SizedBox(height: 14),
-                      TextField(controller: _customBank, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Your bank name', hintText: 'e.g. Bank of Khyber', prefixIcon: Icon(Icons.account_balance_outlined, size: 20))),
+                      TextField(controller: _customBank, textCapitalization: TextCapitalization.words, inputFormatters: [LengthLimitingTextInputFormatter(60)], decoration: const InputDecoration(labelText: 'Your bank name', hintText: 'e.g. Bank of Khyber', prefixIcon: Icon(Icons.account_balance_outlined, size: 20))),
                     ],
                   ] else
                     Container(
@@ -401,12 +431,21 @@ class _CashoutScreenState extends State<CashoutScreen> {
                 ],
                 // Batch 8 (H-25): "Account holder name" /
                 // "Account number" (banks: "IBAN").
-                TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Account holder name', prefixIcon: Icon(Icons.person_outline, size: 20))),
+                TextField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  // Batch 11: holder name caps at 100 characters.
+                  inputFormatters: [LengthLimitingTextInputFormatter(100)],
+                  decoration: const InputDecoration(labelText: 'Account holder name', prefixIcon: Icon(Icons.person_outline, size: 20)),
+                ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: _account,
                   keyboardType: TextInputType.text,
                   textCapitalization: TextCapitalization.characters,
+                  // Batch 11: IBAN is at most 34 chars; wallet
+                  // numbers are digits only (validated on submit).
+                  inputFormatters: [LengthLimitingTextInputFormatter(34)],
                   decoration: InputDecoration(
                     labelText: _isBank ? 'IBAN' : 'Account number',
                     hintText: _isBank ? 'e.g. PK36SCBL0000001123456702' : 'e.g. 03001234567',
@@ -414,7 +453,7 @@ class _CashoutScreenState extends State<CashoutScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                TextField(controller: _number, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number', hintText: 'e.g. 03001234567', prefixIcon: Icon(Icons.phone_outlined, size: 20))),
+                TextField(controller: _number, keyboardType: TextInputType.phone, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(15)], decoration: const InputDecoration(labelText: 'Phone number', hintText: 'e.g. 03001234567', prefixIcon: Icon(Icons.phone_outlined, size: 20))),
                 const SizedBox(height: 8),
                 Text(
                   'Your request goes to the admin for review — nothing is paid until they confirm it.',

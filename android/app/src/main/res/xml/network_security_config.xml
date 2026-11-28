@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mizo Live — network security (Batch 11, APK hardening).
+     Cleartext (http) traffic is forbidden everywhere; the app
+     only talks to https endpoints (see ApiService._baseUrlOk,
+     which refuses a non-https backend address).
+     Certificate pinning: once ApiConfig.baseUrl is set, add a
+     <domain-config> for that host here with the backend
+     certificate's SHA-256 pin, e.g.:
+       <domain-config cleartextTrafficPermitted="false">
+         <domain includeSubdomains="true">api.mizolive.app</domain>
+         <pin-set>
+           <pin digest="SHA-256">PASTE_BASE64_SHA256_PIN_HERE</pin>
+         </pin-set>
+       </domain-config>
+     Never paste a fake pin — an unmatched pin blocks every call. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>

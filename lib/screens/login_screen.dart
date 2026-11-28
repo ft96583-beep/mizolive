@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../services/notification_service.dart';
+import '../services/security.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
 import 'register_screen.dart';
@@ -31,8 +34,21 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pw = TextEditingController();
   String? _error;
 
+  /// Batch 11 (APK hardening): 5 failed sign-ins → 60-second
+  /// lockout. The server is the real gate once the backend is
+  /// connected; this only slows local guessing.
+  final _throttle = AttemptThrottle();
+
+  @override
+  void initState() {
+    super.initState();
+    // Batch 11: no screenshots / screen recording while signing in.
+    unawaited(ScreenSecurity.setSecure(true));
+  }
+
   @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _id.dispose();
     _pw.dispose();
     super.dispose();
@@ -51,6 +67,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _loginPassword() async {
+    // Batch 11: locked out after repeated failures.
+    if (_throttle.isLocked) {
+      setState(() => _error = 'Too many failed sign-ins. Try again in ${_throttle.lockoutSecondsLeft} seconds.');
+      return;
+    }
     final problem = _validate();
     if (problem != null) {
       setState(() => _error = problem);
@@ -68,9 +89,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     if (r.isError) {
+      _throttle.recordFailure();
       setState(() => _error = r.message);
       return;
     }
+    _throttle.reset();
     HapticFeedback.mediumImpact();
     NotificationService.instance.add(
       title: 'Signed in',
@@ -143,6 +166,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextField(
                           controller: _id,
                           textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          // Batch 11: identifier caps at the longest
+                          // real email (254). No counter UI — the
+                          // formatter just stops extra input.
+                          inputFormatters: [LengthLimitingTextInputFormatter(254)],
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(hintText: 'username or you@example.com', prefixIcon: Icon(Icons.account_circle_outlined, size: 20), labelText: tr('auth.usernameOrEmail')),
                         ),
@@ -151,6 +180,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _pw,
                           obscureText: !_showPw,
                           textInputAction: TextInputAction.done,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          // Batch 11: keyboards must never learn a
+                          // password; cap at 128 characters.
+                          inputFormatters: [LengthLimitingTextInputFormatter(128)],
                           onSubmitted: (_) => _loginPassword(),
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(

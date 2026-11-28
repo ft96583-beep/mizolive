@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/security.dart';
 import '../widgets/common.dart';
 
 /// Email OTP verification — TikTok style (video @learnwithhassan313,
@@ -90,14 +92,26 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   bool _done = false;
   String? _error;
 
+  /// Batch 11 (APK hardening): 5 wrong codes → 60-second
+  /// lockout; at most 5 resends per 10 minutes. The server is
+  /// the real gate once the backend is connected; this only
+  /// slows local guessing. The Resend link stays visible (no
+  /// countdown UI) — over-limit taps just show a message.
+  final _throttle = AttemptThrottle();
+  final List<DateTime> _resendTimes = [];
+
   @override
   void initState() {
     super.initState();
+    // Batch 11: no screenshots / screen recording while the OTP
+    // code is on screen.
+    unawaited(ScreenSecurity.setSecure(true));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
   }
 
   @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _controller.dispose();
     _focusNode.dispose();
     _shake.dispose();
@@ -136,6 +150,11 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   /// Verify button on this screen by design (TikTok video).
   Future<void> _verify() async {
     if (_code.length < _codeLength || _verifying || _done) return;
+    // Batch 11: locked out after repeated wrong codes.
+    if (_throttle.isLocked) {
+      setState(() => _error = 'Too many wrong codes. Try again in ${_throttle.lockoutSecondsLeft} seconds.');
+      return;
+    }
     setState(() {
       _verifying = true;
       _error = null;
@@ -143,6 +162,7 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
     final r = await ApiService.verifyOtp(widget.target, _code);
     if (!mounted) return;
     if (r.isSuccess) {
+      _throttle.reset();
       // Batch 4 (video): the keyboard stayed open on the
       // "Email Verified!" screen — dismiss it at once.
       _focusNode.unfocus();
@@ -162,9 +182,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
       return;
     }
     setState(() => _verifying = false);
+    _throttle.recordFailure();
     _shake.forward(from: 0);
     HapticFeedback.vibrate();
-    setState(() => _error = r.message);
+    setState(() => _error = _throttle.isLocked ? 'Too many wrong codes. Try again in ${_throttle.lockoutSecondsLeft} seconds.' : r.message);
   }
 
   /// Resend has NO countdown (TikTok video: the link is always
@@ -172,6 +193,14 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   /// spam requests; the server rate-limits once the backend is live.
   Future<void> _resend() async {
     if (_resending || _done) return;
+    // Batch 11: at most 5 resends per 10 minutes.
+    final now = DateTime.now();
+    _resendTimes.removeWhere((t) => now.difference(t) > const Duration(minutes: 10));
+    if (_resendTimes.length >= 5) {
+      showAppSnack(context, 'Too many resends — please wait a few minutes and try again.');
+      return;
+    }
+    _resendTimes.add(now);
     setState(() => _resending = true);
     final r = await ApiService.requestOtp(widget.target);
     if (!mounted) return;
