@@ -26,6 +26,14 @@
 # flutter_secure_storage / EncryptedSharedPreferences internals.
 -keep class androidx.security.crypto.** { *; }
 
+# Play Core — referenced by Flutter's embedding (deferred-components /
+# Play Store split code) but the library is not on the classpath and
+# the app never uses it: the Batch 10 APK's dex has zero Play Core
+# refs. Batch 11 fix: R8 run #115 failed with "Missing classes
+# detected" on these 11 classes; -dontwarn is what R8's own
+# missing_rules.txt prescribes. Do NOT add the Play Core dependency.
+-dontwarn com.google.android.play.core.**
+
 # Gson-style model classes are not used, but keep any
 # Serializable/Parcelable payload the engine may cross.
 -keepclassmembers class * implements android.os.Parcelable {
