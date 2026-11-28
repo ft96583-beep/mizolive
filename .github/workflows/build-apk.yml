@@ -62,3 +62,4 @@ jobs:
           tag_name: batch11-apk
           name: Mizo Live APK — Batch 11
           files: build/app/outputs/flutter-apk/*.apk
+# Batch 11 R8 fix applied — trigger rebuild
