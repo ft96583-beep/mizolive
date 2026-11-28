@@ -1,0 +1,25 @@
+name: Temp Unzip
+on:
+  push:
+    paths: [batch11-push.zip]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit Batch 11
+        run: |
+          if [ ! -f batch11-push.zip ]; then
+            echo "No zip found, nothing to do."
+            exit 0
+          fi
+          unzip -o batch11-push.zip
+          git rm batch11-push.zip
+          git add android/app/build.gradle.kts android/app/proguard-rules.pro android/app/src/main/AndroidManifest.xml android/app/src/main/kotlin/com/mizolive/app/MainActivity.kt android/app/src/main/res/xml/network_security_config.xml lib/main.dart lib/screens/cashout_screen.dart lib/screens/chat_screen.dart lib/screens/kyc_screen.dart lib/screens/login_screen.dart lib/screens/new_reel_screen.dart lib/screens/otp_screen.dart lib/screens/posts_feed_screen.dart lib/screens/profile_screen.dart lib/screens/register_screen.dart lib/screens/settings_screen.dart lib/screens/wallet_screen.dart lib/services/api_service.dart lib/services/payment_service.dart lib/services/security.dart lib/widgets/post_video_thumb.dart lib/widgets/share_sheet.dart pubspec.lock pubspec.yaml
+          git add -f android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "Batch 11: APK security hardening"
+          git push
