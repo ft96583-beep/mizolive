@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -55,7 +57,8 @@ jobs:
           EOF
       - name: Build release APK (split per ABI, smaller install size)
         run: flutter build apk --release --split-per-abi
-      - uses: actions/upload-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
-          name: mizolive-app-release
-          path: build/app/outputs/flutter-apk/*.apk
+          tag_name: batch11-apk
+          name: Mizo Live APK — Batch 11
+          files: build/app/outputs/flutter-apk/*.apk
