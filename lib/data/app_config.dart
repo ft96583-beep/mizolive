@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/certificate_pinning.dart';
 import 'catalog.dart';
 import 'vidlive.dart';
 
@@ -458,6 +459,49 @@ class AppConfig {
   static String logoUrl = '';
 
   // ---------------------------------------------------------------
+  // Agora RTC (Batch 13) — GET /config -> `agora_app_id`.
+  // ---------------------------------------------------------------
+
+  /// The ACTIVE Agora App ID (GET /config -> `agora_app_id`).
+  /// Empty = Agora is not configured — the app stays in
+  /// local-preview demo mode and never tries to join a channel.
+  /// The App ID comes ONLY from the backend (it follows credential
+  /// rotation with no app update); the certificate is NEVER sent
+  /// to the app — tokens come from POST /agora/token.
+  static String agoraAppId = '';
+
+  // ---------------------------------------------------------------
+  // APK integrity (Batch 14) — GET /config keys.
+  // ---------------------------------------------------------------
+
+  /// Expected APK signing-certificate SHA-256 fingerprint
+  /// (GET /config -> `expected_apk_signature_sha256`, hex, 64
+  /// chars). Empty = signature check skipped (e.g. before the
+  /// fixed release keystore exists). When set, DeviceIntegrity
+  /// compares the running APK's signature with this value — a
+  /// re-signed / tampered APK counts as compromised and money
+  /// actions are refused.
+  static String expectedApkSignatureSha256 = '';
+
+  // ---------------------------------------------------------------
+  // Admin block (Batch 12) — demo/test flags, server-driven live.
+  // ---------------------------------------------------------------
+
+  /// Demo/test flag: true = is account ko admin ne block kar diya
+  /// hai (GET /config -> `demo_account_blocked`). Live mein block
+  /// GET /users/me ke `status: 'blocked'` (ya 403 +
+  /// error_code 'account_blocked') se aata hai — ye flag sirf
+  /// demo/testing ke liye hai taake block flow backend ke baghair
+  /// bhi check ho sake. Admin isay false kar ke unblock bhi kar
+  /// sakta hai.
+  static bool accountBlockedDemo = false;
+
+  /// Demo/test: PK opponents jinhein admin ne block kiya hai
+  /// (GET /config -> `demo_blocked_opponents`, user IDs ki list).
+  /// Live mein PK block GET /rooms/:id se aata hai.
+  static List<String> demoBlockedOpponentIds = [];
+
+  // ---------------------------------------------------------------
   // Share links (Batch 6 — Boss FINAL 2026-11-21).
   // ---------------------------------------------------------------
 
@@ -754,6 +798,30 @@ class AppConfig {
   static void applyFromJson(Map<String, dynamic> j) {
     final logo = j['logo_url'];
     if (logo is String && logo.trim().isNotEmpty) logoUrl = logo.trim();
+    // Batch 13 — Agora App ID (active credential from the
+    // backend). The key is always present in /config; only assign
+    // when present so an old backend never wipes a known value.
+    if (j.containsKey('agora_app_id')) {
+      final agId = j['agora_app_id'];
+      if (agId is String) agoraAppId = agId.trim();
+    }
+    // Batch 14 — certificate pin + expected APK signature.
+    // The pin PEM is learned here too (idempotent — ApiService
+    // also learns it from the same map) so every config path
+    // bootstraps pinning. `ssl_cert_pem` = the live leaf
+    // certificate PEM from the Hostinger cert (admin-set).
+    CertificatePinner.learnPin(j['ssl_cert_pem']?.toString());
+    final expSig = j['expected_apk_signature_sha256'];
+    if (expSig is String) expectedApkSignatureSha256 = expSig.trim();
+    // Batch 12 — admin block demo flags (live block /users/me ke
+    // `status` se aata hai; ye flags sirf demo/testing ke liye
+    // hain taake block flow backend ke baghair bhi check ho sake).
+    final demoBlock = j['demo_account_blocked'];
+    if (demoBlock is bool) accountBlockedDemo = demoBlock;
+    final demoBlockedOpps = j['demo_blocked_opponents'];
+    if (demoBlockedOpps is List) {
+      demoBlockedOpponentIds = demoBlockedOpps.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
+    }
     // Batch 6 — share-links base (admin-changeable).
     final base = j['share_base_url'] ?? j['links_base_url'];
     if (base is String && base.trim().isNotEmpty) {

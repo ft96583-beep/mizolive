@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
+import '../services/connectivity_service.dart';
+import '../services/device_integrity.dart';
+import '../services/security.dart';
 import '../widgets/common.dart';
 import 'otp_screen.dart';
 
@@ -36,7 +41,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // Batch 14: no screenshots / screen recording while the
+    // password fields are on screen.
+    unawaited(ScreenSecurity.setSecure(true));
+    // Batch 12 — screen khulte hi internet check: offline ho to
+    // foran popup.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ConnectivityService.instance.gateOnOpen(context));
+    });
+  }
+
+  @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _name.dispose();
     _username.dispose();
     _email.dispose();
@@ -65,6 +84,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _submit() async {
+    // Batch 12 — offline gate: internet nahi hai to popup,
+    // request bheji hi na jaye.
+    if (!await ConnectivityService.instance.requireOnline(context)) return;
+    if (!mounted) return;
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): account creation is refused; the app
+    // itself keeps working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Account creation')) return;
+    if (!mounted) return;
     final problem = _validate();
     if (problem != null) {
       setState(() => _error = problem);

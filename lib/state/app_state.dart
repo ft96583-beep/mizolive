@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../data/vidlive.dart';
 import '../data/groups.dart';
 import '../data/chat_request.dart';
 import '../services/notification_service.dart';
+import '../services/secure_store.dart';
 import '../theme/app_theme.dart';
 
 /// First-time live approval (Batch 2, system 2). The admin
@@ -237,8 +239,15 @@ class AppState extends ChangeNotifier {
 
   void addTopUpRequest(TopUpRequest r) {
     pendingTopUps = [r, ...pendingTopUps];
-    _persist((p) => p.setString(_kTopUpRequests, jsonEncode(pendingTopUps.map((e) => e.toJson()).toList())));
+    // Batch 14 — top-up requests carry the user's transaction
+    // IDs: they live in secure storage (Keystore-encrypted),
+    // never in plaintext SharedPreferences.
+    unawaited(_persistTopUpsSecure());
     notifyListeners();
+  }
+
+  Future<void> _persistTopUpsSecure() async {
+    await SecureLocalStore.write(_kTopUpRequests, jsonEncode(pendingTopUps.map((e) => e.toJson()).toList()));
   }
 
   /// Host-appointed moderators for this user's rooms (video issue
@@ -1168,7 +1177,11 @@ class AppState extends ChangeNotifier {
       referredBy = prefs.getString(_kReferredBy);
       final dobRaw = prefs.getString(_kDob);
       dateOfBirth = dobRaw == null ? null : DateTime.tryParse(dobRaw);
-      final topUpsRaw = prefs.getString(_kTopUpRequests);
+      // Batch 14 — top-up requests (transaction IDs) live in
+      // secure storage now. One-time migration: an old plaintext
+      // SharedPreferences copy is read once, moved to secure
+      // storage, then deleted from prefs.
+      final topUpsRaw = await SecureLocalStore.read(_kTopUpRequests) ?? prefs.getString(_kTopUpRequests);
       if (topUpsRaw != null && topUpsRaw.isNotEmpty) {
         try {
           final decoded = jsonDecode(topUpsRaw);
@@ -1178,6 +1191,8 @@ class AppState extends ChangeNotifier {
         } catch (_) {
           pendingTopUps = [];
         }
+        await _persistTopUpsSecure();
+        await prefs.remove(_kTopUpRequests);
       }
       moderators
         ..clear()
@@ -1338,6 +1353,14 @@ class AppState extends ChangeNotifier {
     if (diamonds != null) this.diamonds = diamonds;
     notifyListeners();
   }
+
+  /// Batch 12 — remote config re-applied (reconnect auto-sync):
+  /// /config dobara fetch ho kar AppConfig mein lag gaya; har
+  /// listener ko rebuild karo taake naya logo / banners / prices /
+  /// gifts / payment methods foran dikhen — app restart nahi
+  /// chahiye. AppConfig ke fields static hain, is liye sirf ye
+  /// notify unhein dobara parhne par majboor karta hai.
+  void refreshRemoteConfig() => notifyListeners();
 
   /// Marks Premium active with the plan the server confirmed.
   void applyServerPremium(String planName) {

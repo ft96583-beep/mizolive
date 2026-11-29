@@ -120,7 +120,15 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
     }
     HapticFeedback.heavyImpact();
     AppState.instance.recordLiveHosted();
-    final room = LiveRoom(id: 'my-room', host: _me, title: title, category: _category, viewers: 0, seed: AppState.instance.userSeed, isAudio: _audioOnly);
+    // Batch 13 — the room id AND channel come from the server
+    // (POST /rooms returns `roomId` + `channel` = the room's
+    // `agora_channel`). A hard-coded id would put EVERY host in
+    // one channel. Demo mode returns roomId 'preview' and no
+    // channel — the room then falls back to its own id.
+    final created = r.data ?? const {};
+    final roomId = '${created['roomId'] ?? 'my-room'}';
+    final channel = '${created['channel'] ?? roomId}';
+    final room = LiveRoom(id: roomId, channel: channel, host: _me, title: title, category: _category, viewers: 0, seed: AppState.instance.userSeed, isAudio: _audioOnly);
     // Release the setup camera before the room opens its own.
     setState(() => _cameraOn = false);
     await Navigator.of(context).push(MaterialPageRoute<void>(

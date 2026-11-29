@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/connectivity_service.dart';
+import '../services/device_integrity.dart';
 import '../services/localization.dart';
 import '../services/notification_service.dart';
 import '../services/security.dart';
@@ -44,6 +46,11 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     // Batch 11: no screenshots / screen recording while signing in.
     unawaited(ScreenSecurity.setSecure(true));
+    // Batch 12 — app khulte hi internet check: offline ho to
+    // foran popup (aage kuch nahi hoga jab tak internet na aaye).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ConnectivityService.instance.gateOnOpen(context));
+    });
   }
 
   @override
@@ -67,6 +74,15 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _loginPassword() async {
+    // Batch 12 — offline gate: internet nahi hai to popup,
+    // request bheji hi na jaye (demo login bhi nahi).
+    if (!await ConnectivityService.instance.requireOnline(context)) return;
+    if (!mounted) return;
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): sign-in is refused; the app itself keeps
+    // working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Sign-in')) return;
+    if (!mounted) return;
     // Batch 11: locked out after repeated failures.
     if (_throttle.isLocked) {
       setState(() => _error = 'Too many failed sign-ins. Try again in ${_throttle.lockoutSecondsLeft} seconds.');

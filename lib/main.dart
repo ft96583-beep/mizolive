@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'services/local_files.dart';
 import 'data/app_config.dart';
 import 'services/api_service.dart';
+import 'services/connectivity_service.dart';
 import 'services/localization.dart';
 import 'services/security.dart';
 import 'theme/app_theme.dart';
@@ -79,6 +80,13 @@ Future<void> _recoverAvatar() async {
 class MizoLiveApp extends StatefulWidget {
   const MizoLiveApp({super.key});
 
+  /// Batch 12 — global navigator key. Dialogs that must fire
+  /// from outside any screen (e.g. the admin-block popup from
+  /// ApiService.onAccountBlocked) use this context — the State's
+  /// own context sits ABOVE MaterialApp, so it has no Navigator
+  /// and showDialog would throw there.
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   State<MizoLiveApp> createState() => _MizoLiveAppState();
 }
@@ -88,6 +96,11 @@ enum _Stage { splash, auth, profileSetup, onboarding, home }
 class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
 
+  /// Batch 12 — admin block: once per app run (a second block
+  /// signal while the popup is already up is ignored).
+  bool _blockDialogShowing = false;
+  bool _accountBlockHandled = false;
+
   @override
   void initState() {
     super.initState();
@@ -96,6 +109,81 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     // cold start. Advisory only — the app warns, it never locks
     // the user out. Normal phones see nothing at all.
     WidgetsBinding.instance.addPostFrameCallback((_) => _warnIfRooted());
+    // Batch 12 — admin block: any server response that marks this
+    // account blocked signs the user out at once + popup.
+    ApiService.onAccountBlocked = _handleAccountBlocked;
+    // Batch 12 — config auto-sync: internet wapas aate hi /config
+    // dobara fetch ho (logo, banners, prices, gifts, payment
+    // methods foran update hon — restart/update nahi chahiye).
+    ConnectivityService.instance.onReconnected = () {
+      unawaited(_resyncConfig());
+    };
+    ConnectivityService.instance.startListening();
+    // Batch 12 — startup block check: signed-in session ke saath
+    // app khule to foran server se status lo (demo mein /config
+    // ka demo_account_blocked flag). Sign-in ke baad bhi yehi
+    // check onSignedIn/onRegistered se chalta hai — warna block
+    // kabhi pakra hi na jata (getMe app mein kahin aur call nahi
+    // hota).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAccountStatus());
+  }
+
+  /// Batch 12 — account status check (GET /users/me). Blocked
+  /// ho to ApiService.onAccountBlocked chalta hai (sign-out +
+  /// popup). Demo mein /config ka demo_account_blocked flag.
+  void _checkAccountStatus() {
+    if (AppState.instance.isSignedIn) unawaited(ApiService.getMe());
+  }
+
+  /// Batch 12 — /config dobara fetch + apply (reconnect par).
+  /// Sirf tab jab backend connected hai; demo mein getAppConfig
+  /// khaali {} deta hai aur kuch nahi badalta.
+  Future<void> _resyncConfig() async {
+    final config = await ApiService.getAppConfig();
+    if (config.isSuccess && config.data != null) {
+      AppConfig.applyFromJson(config.data!);
+      AppState.instance.refreshRemoteConfig();
+    }
+    // Config ke saath aaya demo block flag bhi foran laagu ho.
+    if (AppConfig.accountBlockedDemo) ApiService.onAccountBlocked?.call();
+  }
+
+  /// Batch 12 — admin ne account block kar diya: foran sign-out
+  /// (token memory + secure storage dono se khatam), login screen
+  /// par wapas, aur popup "Aap ka account block kar diya gaya
+  /// hai". Popup navigator key se dikhta hai (State ka context
+  /// MaterialApp se upar hai — wahan Navigator nahi hota).
+  Future<void> _handleAccountBlocked() async {
+    if (_blockDialogShowing || _accountBlockHandled) return;
+    _blockDialogShowing = true;
+    _accountBlockHandled = true;
+    unawaited(ApiService.signOut());
+    AppState.instance.clearSignedIn();
+    AppState.instance.resetSession();
+    if (mounted) setState(() => _stage = _Stage.auth);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final navContext = MizoLiveApp.navigatorKey.currentContext;
+    if (navContext != null && mounted) {
+      await showDialog<void>(
+        context: navContext,
+        barrierDismissible: false,
+        builder: (dctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Account Block Hai', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          content: const Text(
+            'Aap ka account admin ne block kar diya hai. Madad ke liye support se rabta karein.',
+            style: TextStyle(fontSize: 14, height: 1.5),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dctx).pop(),
+              child: const Text('Theek hai'),
+            ),
+          ],
+        ),
+      );
+    }
+    _blockDialogShowing = false;
   }
 
   Future<void> _warnIfRooted() async {
@@ -141,6 +229,9 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
         return MaterialApp(
           title: 'Mizo Live',
           debugShowCheckedModeBanner: false,
+          // Batch 12 — global navigator key (admin-block popup
+          // jaise screen-bahar dialogs ke liye).
+          navigatorKey: MizoLiveApp.navigatorKey,
           // Batch 2, system 6 — language applies immediately:
           // AppState notifies on setLanguage, this AnimatedBuilder
           // rebuilds MaterialApp with the new locale (no restart).
@@ -160,6 +251,9 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
                 onSignedIn: () async {
                   await AppState.instance.markSignedIn();
                   if (mounted) setState(() => _stage = _Stage.home);
+                  // Batch 12 — sign-in ke foran baad account status
+                  // check (admin block foran pakra jaye).
+                  _checkAccountStatus();
                 },
                 onRegistered: () async {
                   await AppState.instance.markSignedIn();
@@ -167,6 +261,9 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
                   // (photo + date of birth + gender, 15+ gate)
                   // before the category page.
                   if (mounted) setState(() => _stage = _Stage.profileSetup);
+                  // Batch 12 — sign-in ke foran baad account status
+                  // check (admin block foran pakra jaye).
+                  _checkAccountStatus();
                 },
               ),
             _Stage.profileSetup => ProfileSetupScreen(onDone: () => setState(() => _stage = _Stage.onboarding)),

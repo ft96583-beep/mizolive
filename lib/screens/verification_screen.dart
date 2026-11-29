@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/device_integrity.dart';
 import '../services/localization.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -37,7 +41,16 @@ class _VerificationScreenState extends State<VerificationScreen> {
   @override
   void initState() {
     super.initState();
+    // Batch 14: paid-plan purchase details must never appear
+    // in a screenshot / screen recording.
+    unawaited(ScreenSecurity.setSecure(true));
     AppState.instance.checkVerificationExpiry();
+  }
+
+  @override
+  void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
+    super.dispose();
   }
 
   Future<void> _requestGrant() async {
@@ -46,6 +59,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
       showAppSnack(context, 'Complete KYC verification first — the blue tick unlocks once KYC is approved.');
       return;
     }
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): money-moving actions are refused; the app
+    // itself keeps working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Blue tick request')) return;
+    if (!mounted) return;
     setState(() => _requesting = true);
     final r = await ApiService.requestVerificationGrant();
     if (!mounted) return;

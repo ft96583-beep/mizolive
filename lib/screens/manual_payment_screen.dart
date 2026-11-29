@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,8 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import '../data/app_config.dart';
 import '../data/topup_request.dart';
 import '../services/api_service.dart';
+import '../services/device_integrity.dart';
 import '../services/local_files.dart';
 import '../services/localization.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -63,7 +66,16 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
   TopUpRequest? _sent;
 
   @override
+  void initState() {
+    super.initState();
+    // Batch 14: payment account numbers + transaction IDs must
+    // never appear in a screenshot / screen recording.
+    unawaited(ScreenSecurity.setSecure(true));
+  }
+
+  @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _tid.dispose();
     super.dispose();
   }
@@ -78,6 +90,11 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
   }
 
   Future<void> _submit() async {
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): money-moving actions are refused; the app
+    // itself keeps working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Top-up')) return;
+    if (!mounted) return;
     final tid = _tid.text.trim();
     if (tid.length < 4) {
       setState(() => _error = tr('pay.tidTooShort'));
@@ -124,7 +141,9 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
         amountRs: widget.amountRs,
         coins: widget.coins,
         transactionId: tid,
-        hasScreenshot: _proofPath != null,
+        // P14 (2026-11-29): the screenshot goes as a real file now
+        // — the backend rejects the request (400) without it.
+        screenshotPath: _proofPath,
         purpose: widget.kind,
         itemTitle: widget.itemTitle,
       );

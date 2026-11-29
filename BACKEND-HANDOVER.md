@@ -555,3 +555,213 @@ CREATE TABLE post_saves (
   it). Nothing is credited until the admin verifies the payment
   + screenshot. This settles the V4 video question: screenshot
   is mandatory, not optional.
+- **2026-11-29 CHANGE (security-audit fix P14, backend only — app code
+  change baad mein):** POST /topup-request ab screenshot **FILE**
+  lazmi mangta hai — `has_screenshot` flag par bharosa khatam. Request
+  **multipart/form-data** honi chahiye, field naam `screenshot`
+  (image file: JPG/PNG/WebP, real MIME check + size cap server par).
+  File na ho to server **400** reject karta hai. Baqi fields
+  (method_id, amount_rs, coins, transaction_id) waisi hi hain.
+  App ko top-up flow mein screenshot file attach karni hogi — sirf
+  `has_screenshot: true` bhejna ab kaafi nahi hai.
+
+## Support Tickets (2026-11-29 — app-facing contract, backend only)
+
+User APK se support contact kare → ticket admin panel queue mein aaye.
+App-side screen is being built by ANOTHER agent — the endpoints below
+are its contract and must work exactly as specified here.
+
+### 1. Endpoints (api/support_tickets.php — NEW; index.php glob-loads api/*.php, no wiring)
+
+Base: `/v1` prefix is stripped by index.php, so the app calls
+`{baseUrl}/support/tickets…`. All responses are the standard
+`{ok, data}` / `{ok:false, error}` envelope (`Resp::ok` / `Resp::err`).
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/support/tickets` | user (`Auth::requireUser`) | Open a ticket |
+| GET | `/support/tickets/mine` | user | My tickets, newest first |
+| GET | `/support/tickets/mine/:id` | user | My ticket + thread |
+| GET | `/support/tickets` | admin, perm `support.tickets` | Queue (`?status=&category=&q=&assigned_to=&limit=&offset=`) |
+| GET | `/support/tickets/:id` | admin, perm `support.tickets` | Ticket + thread |
+| POST | `/support/tickets/:id/reply` | admin, perm `support.tickets`, write roles | Reply in the thread |
+| PATCH | `/support/tickets/:id` | admin, perm `support.tickets`, write roles | Status and/or assignment |
+
+Admin permission: `Auth::requireAdminPerm('support.tickets', …)` —
+read roles `super_admin, finance_manager, user_manager, host_manager,
+moderator, support`; write roles (reply + PATCH) `super_admin,
+user_manager`. These are the SAME permission and role fallbacks as
+the x4 ticket routes (api/admin_ops4.php) — no `support.tickets` row
+exists in the `admin_role_permissions` seed, so the code fallbacks
+decide. Written out literally in support_tickets.php so the file
+never depends on another file's load order.
+
+### 2. Request / response shapes
+
+POST /support/tickets — body `{category, subject, message}`:
+```json
+{"category": "payment", "subject": "Top-up not credited", "message": "I paid Rs 500 but no coins arrived."}
+```
+→ `201 {"ticket_id": 3, "status": "open"}`.
+Validation (all 400): `category` must be one of `general, payment,
+account, live, gift, vip, technical, other`; `subject` 1–200 chars;
+`message` 1–2000 chars (strict `Val::str` + lengths, never silently
+truncated). No token → 401; banned/suspended user → 403
+(`Auth::requireUser`).
+
+GET /support/tickets/mine → `200 {"items": […], "limit": 20,
+"offset": 0, "total": 1}` (own tickets only, newest first).
+GET /support/tickets/mine/:id → `200 {"ticket": {…}, "messages": [{id,
+ticket_id, sender_type, sender_id, sender_username, body,
+created_at}, …]}` chronological.
+
+GET /support/tickets → `200 {"items": [{id, user_id, subject,
+category, priority, status, assigned_to, created_at, updated_at,
+user_public_id, username, name, assigned_username, messages_count,
+last_message_at}, …], "limit", "offset", "total"}`.
+Filters: `?status=` (see §3), `?category=` (same 8 values, invalid →
+400), `?q=` (subject substring, or numeric id — `?q=3` matches id 3
+or subjects containing "3"; max 200 chars), `?assigned_to=0`
+(unassigned only) or an admin id. Pagination `Val::page()` (limit
+max 50, default 20).
+
+GET /support/tickets/:id → `200 {"ticket": {…}, "messages": […]}`.
+Missing ticket → 404.
+
+POST /support/tickets/:id/reply — body `{message}` (1–2000 chars;
+field `body` also accepted) → `201 {"replied": true, "message_id":
+12}`. Missing ticket → 404; empty message → 400; replying to a
+resolved ticket → 400 (re-open it with PATCH first). A reply to an
+open ticket moves it to `in-progress` (same as x4 §874) and always
+bumps `updated_at`.
+
+PATCH /support/tickets/:id — body `{status?, assigned_to?}` (at
+least one field, else 400):
+```json
+{"status": "resolved", "assigned_to": 1}
+```
+→ `200 {"updated": true, "id": 3, "status": "resolved",
+"assigned_to": 1}`. `status` must be `open | in-progress |
+resolved` (legacy `in_progress` / `closed` also accepted, see §3);
+anything else → 400. `assigned_to`: `0` = unassigned, otherwise an
+existing ACTIVE admin id — nonexistent/inactive → 400. Missing
+ticket → 404.
+
+### 3. Status enum — wire vs DB (jaan-boojh kar)
+
+Wire (app + admin UI + this contract): `open | in-progress |
+resolved`. DB column `support_tickets.status` keeps the older
+admin-expansion spellings `open | in_progress | closed` that
+`/admin/x4/tickets` already uses. support_tickets.php translates
+both ways at the boundary (`mizo_ticket_to_wire` /
+`mizo_ticket_to_db`, `mizo_ticket_norm_status`) and NEVER stores the
+hyphenated spelling — otherwise the x4 list filter (`status =
+'in_progress'`) and the x4 unassigned queue (`status <> 'closed'`)
+would miss these tickets. Input accepts either spelling; output is
+always the wire spelling.
+
+### 4. First-message seeding rule
+
+Creating a ticket inserts BOTH rows in one transaction
+(`Database::begin/commit/rollback`): the `support_tickets` row
+(`status 'open'`, `priority 'normal'`, `assigned_to 0`) AND the first
+`support_ticket_messages` row (`sender_type 'user'`, `sender_id` =
+the authed user's INTERNAL integer id, `body` = message). A ticket
+without its opening message can never exist (same seeding pattern as
+chat threads). Admin replies insert `sender_type 'admin'`,
+`sender_id` = admin id.
+
+### 5. Rate limits
+
+POST /support/tickets: 5 tickets/hour/user, FAIL-CLOSED —
+`RateLimit::checkOrFailStrict('user-write:support-ticket:<userId>',
+5, 3600)`. 6th ticket in the hour → 429; a broken limiter → 503,
+never silently unlimited. The limit is checked AFTER auth and
+BEFORE validation, so failed-validation attempts also count.
+
+### 6. User isolation rule
+
+`/mine` routes scope every query by `user_id = <authed user>`. A
+user asking for another user's ticket gets 404 — NEVER 403 — so
+existence is not leaked. The admin list is the only place that sees
+all users' tickets, and it requires the admin permission above.
+
+### 7. support_email
+
+Default is now `support@mizolive.store` in BOTH places:
+`api/config_api.php` `$defaults['support_email']` and the
+`schema.sql` seed row (was `""` in both). The seed change affects
+fresh installs only — a live DB that already has a `support_email`
+row keeps its stored value; the admin can change it in Settings →
+Content. GET /v1/config returns it; the admin UI Support Tickets →
+Contact tab reads it from there. `tests/test_api.sh` does not assert
+on the old empty default (only test_admin_ops.sh sets the key via
+/admin/config, unaffected).
+
+### 8. Admin UI (admin-ui/views-support.js — NEW)
+
+NAV group `Support` + entry id `support-tickets`, label `Support
+Tickets`. (ID NOTE: `support` / `Support Queue` are already taken by
+app.js `VIEWS.support` — KYC queue + market reports — and
+`support-deep` by views-x4.js; reusing either id would overwrite
+that view. Do NOT rename this entry to `support`.)
+Tabs: Queue (columns id, subject, category, status, priority,
+assigned, msgs, opened; filters status + category + search box),
+Unassigned (status=open + assigned_to=0 presets), Contact (support
+email from GET /v1/config). Row detail (modal): ticket fields + full
+message thread + reply box + status buttons (Open / In progress /
+Resolved) + assign dropdown (GET /admin/admins, best-effort —
+user_manager gets 403 there, so a numeric-ID field is the fallback)
++ row actions Reply / Set status / Assign (write roles only).
+Parent integration step (index.html is NOT edited in this slice):
+add `<script src="views-support.js"></script>` after the
+views-x9.js line.
+
+### 9. Relationship to the existing x4 ticket surface (NOT replaced)
+
+`api/admin_ops4.php` §60 (pages 863–877) + `admin-ui/views-x4.js`
+`support-deep` already existed: GET /admin/x4/tickets (+ /stats,
+/unassigned, /by-user/:userId, :id, :id/messages, :id/summary) and
+POST create/reply/assign/close/reopen. They are untouched. What was
+missing — and what this slice adds — is the USER-facing half
+(create + my-tickets reads) and the PATCH update route. The two
+surfaces share the `support_tickets` + `support_ticket_messages`
+tables (already in schema.sql, NOT created here) and the same
+permission. Differences to know: x4 reply/assign also move open →
+in_progress; this slice's PATCH does NOT auto-move status on assign
+(only what the body says); x4 close/reopen are separate POSTs,
+here they are PATCH status values.
+
+### 10. PATCH plumbing note
+
+`lib/Router.php` has no `patch()` helper, so the route is
+registered with `Router::add('PATCH', '/support/tickets/:id', …)`
+(dispatch matches the method string, and `AdminWriteLimits`
+already lists PATCH as a write method). Two things NOT changed in
+this slice (out of scope): index.php's CORS `Access-Control-Allow-
+Methods` list has no PATCH, and its JSON-only guard lists
+POST/PUT/DELETE but not PATCH. Both are harmless here — the admin
+panel is same-origin and the Flutter app is not a browser — but if
+a browser client ever calls PATCH cross-origin, add PATCH to both
+lists in index.php.
+
+### 11. Tests
+
+`tests/test_tickets.sh` — 47/47 pass (own port 8094, own DB file
+/tmp/mizolive-tickets-test.sqlite, shadow docroot copy under
+/tmp/mizolive-tickets-backend; the real config/config.php checksum
+is verified unchanged after the run, and the shadow copy + DB are
+removed by the trap). Covers: create → 201 + row + seeded first
+message + audit; bad category / empty message / empty subject /
+over-long message → 400; no token → 401; 5 tickets/hour ok, 6th →
+429 (fresh user); user B `mine/:id` of A's ticket → 404 and B's
+`mine` list excludes it; admin list + status/category/search/
+assigned_to filters; admin detail; reply → 201 + message appended
++ `updated_at` bumped + open→in_progress + audit; PATCH invalid
+status / nonexistent admin / empty body → 400; PATCH missing → 404;
+PATCH valid → 200 + audit with old→new values; reply to resolved
+→ 400; legacy alias `closed` accepted; GET /v1/config
+support_email = support@mizolive.store. `php -l`
+api/support_tickets.php clean; `node --check`
+admin-ui/views-support.js clean. Shared suites were NOT run (this
+slice only runs its own script).

@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../widgets/common.dart';
 import 'language_screen.dart';
 import 'legal_screen.dart';
+import 'support_screen.dart';
 
 /// Settings: notification & privacy preferences (local device
 /// preferences — honestly local), account info from the session,
@@ -123,6 +124,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _linkRow('Help Centre', _showHelpCentre),
                 const Divider(height: 1),
                 _linkRow('Report a Problem', _reportProblem),
+                const Divider(height: 1),
+                // Batch 12+13 build (2026-11-29): Support — tickets
+                // go to the admin's Support Queue, plus email.
+                _linkRow('Support', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen()))),
                 const Divider(height: 1),
                 _linkRow(tr('settings.appVersion'), null, trailing: '1.2.0'),
               ],

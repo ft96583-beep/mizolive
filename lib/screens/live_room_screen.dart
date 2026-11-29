@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
+import '../services/agora_service.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../data/app_config.dart';
@@ -76,6 +78,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
   bool _micMuted = false;
   String? _pkOpponentName;
+  // Batch 13 — Agora RTC. [_agoraLive] = the engine confirmed the
+  // join and the room is REALLY streaming; false = the honest
+  // local-preview fallback (demo mode, or the join failed). The
+  // local video controller is created once per live join and
+  // disposed when the room closes; remote controllers are owned
+  // one-per-uid and disposed when the uid leaves.
+  bool _agoraLive = false;
+  String? _agoraError;
+  VideoViewController? _localVideo;
+  final Map<int, VideoViewController> _remoteVideos = {};
   GiftItem? _animGift;
   String? _animSender;
   GiftItem? _comboGift;
@@ -99,11 +111,83 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     ApiService.joinRoom(widget.room.id);
     if (!_iAmHost) AppState.instance.recordRoomWatched();
     _guests.addListener(_onGuestsChanged);
+    AgoraService.instance.status.addListener(_onAgoraStatus);
+    AgoraService.instance.remoteUids.addListener(_onAgoraRemoteUids);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _elapsed++);
     });
     // Batch 7 (F-01): PK rooms open with the countdown running.
     if (widget.room.isPk) _startPkTimer();
+    // Batch 13 — Agora: join the room's channel when live
+    // streaming is available (backend + App ID). Otherwise the
+    // room keeps its honest local preview — nothing here blocks
+    // on the join, and a failed join never crashes the room.
+    unawaited(_tryAgoraJoin());
+  }
+
+  /// Join the room's Agora channel (host = broadcaster, viewer =
+  /// audience). Returns silently in demo mode — there is nothing
+  /// to join. A failed join leaves the local preview in place and
+  /// records the reason for the DEMO label.
+  Future<void> _tryAgoraJoin() async {
+    if (!AgoraService.isAvailable) return;
+    final ok = await AgoraService.instance.join(
+      channel: AgoraService.channelFor(widget.room),
+      asHost: _iAmHost,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _agoraError = AgoraService.instance.lastError);
+      if (AgoraService.instance.lastError != null) {
+        showAppSnack(context, 'Live streaming could not start — showing local preview. ${AgoraService.instance.lastError!}');
+      }
+    }
+  }
+
+  /// Engine state -> screen state. A live join swaps the local
+  /// preview for the RTC stream; a drop mid-room falls back to
+  /// the preview instead of a frozen frame.
+  void _onAgoraStatus() {
+    if (!mounted) return;
+    final live = AgoraService.instance.isLive;
+    if (live == _agoraLive) return;
+    setState(() {
+      _agoraLive = live;
+      if (live && _iAmHost) {
+        _localVideo ??= AgoraService.instance.buildLocalVideoController();
+      } else if (!live) {
+        _localVideo?.dispose();
+        _localVideo = null;
+        for (final c in _remoteVideos.values) {
+          c.dispose();
+        }
+        _remoteVideos.clear();
+      }
+    });
+  }
+
+  /// Remote uids -> one video controller each (created once,
+  /// disposed when the uid leaves). The first remote uid is the
+  /// opponent's video during a PK, and the host's video for a
+  /// viewer in a normal room.
+  void _onAgoraRemoteUids() {
+    if (!mounted) return;
+    final engine = AgoraService.instance.engine;
+    final channel = AgoraService.instance.channel;
+    if (engine == null || channel == null) return;
+    final live = AgoraService.instance.remoteUids.value;
+    setState(() {
+      final gone = _remoteVideos.keys.where((u) => !live.contains(u)).toList();
+      for (final u in gone) {
+        _remoteVideos.remove(u)?.dispose();
+      }
+      for (final uid in live) {
+        _remoteVideos.putIfAbsent(
+          uid,
+          () => AgoraService.instance.buildRemoteVideoController(uid) ?? VideoViewController(rtcEngine: engine, canvas: VideoCanvas(uid: uid)),
+        );
+      }
+    });
   }
 
   void _onGuestsChanged() {
@@ -113,6 +197,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   @override
   void dispose() {
     _guests.removeListener(_onGuestsChanged);
+    AgoraService.instance.status.removeListener(_onAgoraStatus);
+    AgoraService.instance.remoteUids.removeListener(_onAgoraRemoteUids);
+    _localVideo?.dispose();
+    for (final c in _remoteVideos.values) {
+      c.dispose();
+    }
+    _remoteVideos.clear();
+    unawaited(AgoraService.instance.leave());
     _clock?.cancel();
     _comboTimer?.cancel();
     _pkTimer?.cancel();
@@ -449,17 +541,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               onTap: _like,
               // Batch 7 (F-01): PK shows both hosts. Batch 8
               // (H-16): side by side, not top-bottom.
-              child: _pkActive
-                  ? _pkSplitView()
-                  : _iAmHost
-                      ? _cameraOff
-                          ? _cameraOffView()
-                          : CameraEffects.apply(
-                              effect: CameraEffects.all[_effectIndex],
-                              intensity: _effectIntensity,
-                              child: LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials)),
-                            )
-                      : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+              // Batch 13: the RTC stream replaces the on-device
+              // preview when live — the camera is never opened
+              // twice (see [_mainVideo]).
+              child: _pkActive ? _pkSplitView() : _mainVideo(),
             ),
           ),
           Positioned.fill(
@@ -480,6 +565,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Column(
               children: [
                 _topBar(state),
+                // Batch 13 — honest DEMO label: the host's camera
+                // is local-only until the Agora engine is live.
+                // Outside a PK only (the Batch 10 PK layout is
+                // pixel-fixed and the bar already shows LIVE).
+                if (_iAmHost && !_agoraLive && !_pkActive) _demoPreviewPill(),
                 if (widget.room.isPk || _pkOpponentName != null) _pkBar(),
                 // Batch 10 (design picture): green LIVE pill at
                 // the top-left of the video, just under the score
@@ -588,6 +678,68 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  /// The room's main video (Batch 13). When the Agora engine is
+  /// live the RTC stream replaces the on-device preview — the
+  /// camera is never opened twice. Otherwise the honest local
+  /// preview stays (host) / the host's cover stays (viewer).
+  Widget _mainVideo() {
+    if (_iAmHost) {
+      if (_cameraOff) return _cameraOffView();
+      final local = _agoraLive ? _localVideo : null;
+      final child = local != null
+          ? AgoraVideoView(controller: local)
+          : LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials));
+      return CameraEffects.apply(
+        effect: CameraEffects.all[_effectIndex],
+        intensity: _effectIntensity,
+        child: child,
+      );
+    }
+    // Viewer: the host's RTC stream when live, else the cover —
+    // never a fake video.
+    if (_agoraLive && _remoteVideos.isNotEmpty) {
+      return AgoraVideoView(controller: _remoteVideos.values.first);
+    }
+    return AnimatedCover(seed: widget.room.seed, watermark: _host.initials);
+  }
+
+  /// Batch 13 — honest label: the host's camera is local-only
+  /// until the Agora engine is live (demo mode, or the join
+  /// failed — the reason is in [_agoraError]).
+  Widget _demoPreviewPill() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: GlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Text(
+            _agoraError == null ? 'DEMO preview — local camera only' : 'DEMO preview — live streaming unavailable',
+            style: ts(11, FontWeight.w800, Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The PK opponent's video (Batch 13). In a live PK the
+  /// opponent is a broadcaster in the SAME channel, so their
+  /// video arrives as a remote uid: for the host that is the only
+  /// remote uid; for a viewer the host joined first and the
+  /// opponent second, so the opponent is the last remote uid.
+  /// Anything else (not live yet, opponent not joined) keeps the
+  /// labelled placeholder — never a fake video.
+  Widget? _pkOpponentVideo() {
+    if (!_agoraLive || _remoteVideos.isEmpty) return null;
+    final int? opponentUid = _iAmHost
+        ? _remoteVideos.keys.first
+        : (_remoteVideos.length > 1 ? _remoteVideos.keys.last : null);
+    if (opponentUid == null) return null;
+    final controller = _remoteVideos[opponentUid];
+    if (controller == null) return null;
+    return AgoraVideoView(controller: controller);
+  }
+
   /// What the room shows when the host turns the camera off
   /// (Batch 8, H-09): the host's DP, big and centred, with a
   /// "Camera off" pill — never a black video box.
@@ -642,6 +794,44 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// Host control rail (Batch 6, V1-F5): camera flip + mic mute.
   /// Batch 7 (P0-4): the rail sits BELOW the PK bar while a PK
   /// is active — at top 132 it covered the host's name box.
+  /// Batch 13 — the rail drives the RTC stream when live (the
+  /// local camera preview is not mounted then), otherwise the
+  /// local preview controls. The mute badge + camera-off view
+  /// always follow the local flags.
+  Future<void> _flipCamera() async {
+    if (_agoraLive) {
+      final ok = await AgoraService.instance.switchCamera();
+      if (!mounted) return;
+      if (!ok) {
+        showAppSnack(context, 'Could not switch camera.');
+        return;
+      }
+      // The RTC engine owns the lens now — keep the local flag in
+      // sync so a later fallback shows the same lens.
+      _useFront.value = !_useFront.value;
+      showAppSnack(context, _useFront.value ? 'Front camera' : 'Back camera');
+      return;
+    }
+    _useFront.value = !_useFront.value;
+    showAppSnack(context, _useFront.value ? 'Front camera' : 'Back camera');
+  }
+
+  Future<void> _toggleMic() async {
+    final muted = !_micMuted;
+    setState(() => _micMuted = muted);
+    if (_agoraLive) {
+      await AgoraService.instance.setMicrophoneMuted(muted);
+    }
+  }
+
+  Future<void> _toggleCameraOff() async {
+    final off = !_cameraOff;
+    setState(() => _cameraOff = off);
+    if (_agoraLive) {
+      await AgoraService.instance.setVideoEnabled(!off);
+    }
+  }
+
   Widget _hostControlRail() {
     return Positioned(
       left: 12,
@@ -649,16 +839,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _roundBtn(Icons.flip_camera_ios_rounded, () {
-            _useFront.value = !_useFront.value;
-            showAppSnack(context, _useFront.value ? 'Front camera' : 'Back camera');
-          }),
+          _roundBtn(Icons.flip_camera_ios_rounded, () => unawaited(_flipCamera())),
           const SizedBox(height: 10),
-          _roundBtn(_micMuted ? Icons.mic_off_rounded : Icons.mic_rounded, () => setState(() => _micMuted = !_micMuted)),
+          _roundBtn(_micMuted ? Icons.mic_off_rounded : Icons.mic_rounded, () => unawaited(_toggleMic())),
           const SizedBox(height: 10),
           // Batch 8 (H-09): camera on/off — when off the room
           // shows the host's DP instead of video.
-          _roundBtn(_cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded, () => setState(() => _cameraOff = !_cameraOff)),
+          _roundBtn(_cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded, () => unawaited(_toggleCameraOff())),
         ],
       ),
     );
@@ -732,20 +919,55 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               const SizedBox(height: 12),
               for (final h in opponents)
                 _sheetRow(Icons.person_outline_rounded, h.name, () {
-                  Navigator.of(sctx).pop();
-                  setState(() {
-                    _pkOpponentName = h.name;
-                    _pkLeft = 0;
-                    _pkRight = 0;
-                  });
-                  _startPkTimer();
-                  showAppSnack(context, 'PK challenge sent to ${h.name} (DEMO).');
+                  unawaited(_challengePk(h, sctx));
                 }),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// Batch 12 — PK challenge with admin-block check. Host ya
+  /// opponent block ho to PK shuru hi na ho (snack ke saath).
+  /// Mid-PK block ki asal waqt par enforcement ko Agora RTC +
+  /// server push chahiye — ye check PK shuru hone se pehle hota
+  /// hai. Blocked opponent ki list demo mein /config ke
+  /// `demo_blocked_opponents` se aati hai.
+  Future<void> _challengePk(Host h, BuildContext sctx) async {
+    final blocked = await ApiService.checkPkBlocked(roomId: widget.room.id, opponentId: h.id);
+    if (!mounted) return;
+    Navigator.of(sctx).pop();
+    if (blocked.isSuccess && blocked.data == true) {
+      showAppSnack(context, 'PK nahi ho sakta — ${h.name} ko admin ne block kar diya hai.');
+      return;
+    }
+    if (blocked.isError) {
+      showAppSnack(context, blocked.message);
+      return;
+    }
+    // Batch 13 — a REAL opponent (not a `seed-*` demo host) gets
+    // a real server challenge (POST /pk/challenge). The battle
+    // runs in THIS room's channel: when the opponent accepts on
+    // their side they join the same channel as a broadcaster and
+    // their video arrives as a remote uid (see
+    // [_pkOpponentVideo]). Demo opponents keep the local demo PK.
+    final isRealOpponent = ApiConfig.isConfigured && !h.id.startsWith('seed-');
+    if (isRealOpponent) {
+      final challenge = await ApiService.challengePk(roomId: widget.room.id, opponentId: h.id);
+      if (!mounted) return;
+      if (!challenge.isSuccess) {
+        showAppSnack(context, challenge.message);
+        return;
+      }
+    }
+    setState(() {
+      _pkOpponentName = h.name;
+      _pkLeft = 0;
+      _pkRight = 0;
+    });
+    _startPkTimer();
+    showAppSnack(context, isRealOpponent ? 'PK challenge sent to ${h.name}.' : 'PK challenge sent to ${h.name} (DEMO).');
   }
 
   Widget _topBar(AppState state) {
@@ -1081,15 +1303,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _iAmHost
-                      ? _cameraOff
-                          ? _cameraOffView()
-                          : CameraEffects.apply(
-                              effect: CameraEffects.all[_effectIndex],
-                              intensity: _effectIntensity,
-                              child: LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials)),
-                            )
-                      : AnimatedCover(seed: widget.room.seed, watermark: _host.initials),
+                  // Batch 13: same video as the normal room —
+                  // RTC stream when live, local preview otherwise.
+                  _mainVideo(),
                   // Batch 9 (visual check, web test): the
                   // "You • X pts" corner pill used to sit at the
                   // very bottom of the panel, half-hidden behind
@@ -1099,14 +1315,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ),
             ),
             Expanded(
-              child: Container(
-                decoration: const BoxDecoration(
-                  // Batch 10 (design picture): dark green panel,
-                  // not maroon/navy.
-                  gradient: LinearGradient(colors: [Color(0xFF0C2E26), Color(0xFF071814)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
+              // Batch 13: the opponent's RTC video when live
+              // (same channel, second broadcaster); otherwise the
+              // labelled placeholder — never a fake video.
+              child: _pkOpponentVideo() ??
+                  Container(
+                    decoration: const BoxDecoration(
+                      // Batch 10 (design picture): dark green panel,
+                      // not maroon/navy.
+                      gradient: LinearGradient(colors: [Color(0xFF0C2E26), Color(0xFF071814)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
                   children: [
                     // Batch 10 (design picture): the opponent side
                     // is a plain dark-green panel — no seed cover

@@ -14,10 +14,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  permission_handler: ^11.3.1
+  permission_handler: ^13.0.2
   image_picker: ^1.1.2
-  image_cropper: ^12.0.0
-  camera: ^0.11.1
+  image_cropper: ^14.0.0
+  camera: ^0.12.2
   shared_preferences: ^2.3.3
   # Batch 3: picked photos/posts are copied into the app documents
   # dir so they survive cache cleanups (path_provider, first-party).
@@ -34,12 +34,17 @@ dependencies:
   # Batch 6: share sheet — WhatsApp/SMS deep links (url_launcher)
   # and the system share sheet (share_plus), both first-party.
   url_launcher: ^6.3.1
-  share_plus: ^10.1.4
+  share_plus: ^13.3.1
   # Batch 7: voice messages in chat (record + audioplayers).
-  record: ^6.1.1
+  record: ^7.2.0
   audioplayers: ^6.4.0
   simple_icons: ^16.23.0
-  flutter_secure_storage: ^10.3.4
+  flutter_secure_storage: ^11.2.0
+  connectivity_plus: ^7.3.2
+  agora_rtc_engine: ^6.6.4
+  # Batch 14: SHA-256 fingerprints (certificate pinning docs,
+  # integrity helpers). Pure Dart, no native code.
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/app_config.dart';
+import '../services/device_integrity.dart';
+import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -37,7 +41,16 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    // Batch 14: coin-transfer amounts + recipients must never
+    // appear in a screenshot / screen recording.
+    unawaited(ScreenSecurity.setSecure(true));
+  }
+
+  @override
   void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
     _recipient.dispose();
     _amount.dispose();
     super.dispose();
@@ -59,6 +72,11 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
       showAppSnack(context, 'Please enter the coins to send.');
       return;
     }
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): money-moving actions are refused; the app
+    // itself keeps working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Coin transfer')) return;
+    if (!mounted) return;
     final to = _recipient.text.trim();
     final confirm = await showDialog<bool>(
       context: context,

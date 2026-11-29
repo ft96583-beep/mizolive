@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/connectivity_service.dart';
 import '../services/security.dart';
 import '../widgets/common.dart';
 
@@ -107,6 +108,11 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
     // code is on screen.
     unawaited(ScreenSecurity.setSecure(true));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
+    // Batch 12 — screen khulte hi internet check: offline ho to
+    // foran popup (demo OTP bhi offline accept nahi hota).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ConnectivityService.instance.gateOnOpen(context));
+    });
   }
 
   @override
@@ -150,6 +156,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   /// Verify button on this screen by design (TikTok video).
   Future<void> _verify() async {
     if (_code.length < _codeLength || _verifying || _done) return;
+    // Batch 12 — offline gate: internet nahi hai to popup, code
+    // verify hi na ho (demo OTP bhi offline accept nahi hota).
+    if (!await ConnectivityService.instance.requireOnline(context)) return;
+    if (!mounted) return;
     // Batch 11: locked out after repeated wrong codes.
     if (_throttle.isLocked) {
       setState(() => _error = 'Too many wrong codes. Try again in ${_throttle.lockoutSecondsLeft} seconds.');
@@ -193,6 +203,10 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
   /// spam requests; the server rate-limits once the backend is live.
   Future<void> _resend() async {
     if (_resending || _done) return;
+    // Batch 12 — offline gate: internet nahi hai to popup, resend
+    // request bheji hi na jaye.
+    if (!await ConnectivityService.instance.requireOnline(context)) return;
+    if (!mounted) return;
     // Batch 11: at most 5 resends per 10 minutes.
     final now = DateTime.now();
     _resendTimes.removeWhere((t) => now.difference(t) > const Duration(minutes: 10));

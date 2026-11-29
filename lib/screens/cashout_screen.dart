@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/app_config.dart';
 import '../services/api_service.dart';
+import '../services/device_integrity.dart';
 import '../services/security.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -146,6 +147,11 @@ class _CashoutScreenState extends State<CashoutScreen> {
   }
 
   Future<void> _requestPayout() async {
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): cash-out is refused; the app itself keeps
+    // working.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Cash-out')) return;
+    if (!mounted) return;
     // KYC gate (same rule as the old inline flow): payouts need
     // KYC approved — anything else stops here with a clear path.
     if (AppState.instance.kycStatus != KycStatus.approved) {

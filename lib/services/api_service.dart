@@ -7,6 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
+import 'certificate_pinning.dart';
+import 'security.dart';
 
 /// ============================================================
 ///  PAK LIVE — API CONFIGURATION  (the ONLY place to connect)
@@ -21,14 +23,13 @@ import '../state/app_state.dart';
 class ApiConfig {
   ApiConfig._();
 
-  /// Backend base URL, e.g. 'https://api.mizolive.app/v1'.
-  /// EMPTY = backend abhi connect nahi hua. Is surat mein:
-  ///  • content endpoints khali data dete hain (screens honest
-  ///    empty states dikhati hain),
-  ///  • payment / paisay walay tamam flows "unavailable" dete
-  ///    hain — jhoota success KABHI nahi,
-  ///  • auth review-mode mein chalta hai (neeche dekho).
-  static const String baseUrl = '';
+  /// Backend base URL (Batch 12+13 build, 2026-11-29): Hostinger
+  /// backend LIVE at https://mizolive.store (verified — /v1/config
+  /// returns real JSON). The front controller strips an optional
+  /// /v1 prefix, so the root host is the correct base here; all
+  /// API paths below are appended as-is. Setting this ALSO turns
+  /// demo auth off — verification is always server-side now.
+  static const String baseUrl = 'https://mizolive.store';
 
   /// Optional bearer/API key the backend may require.
   static const String apiKey = '';
@@ -74,6 +75,29 @@ class ApiResult<T> {
   bool get isError => status == ApiStatus.error;
 }
 
+/// One Agora RTC token from the token endpoint (Batch 13).
+/// The token is short-lived (server `expires_in`, default 3600s)
+/// and bound to one channel + the signed-in user's own uid.
+/// `appId` comes from the same response — the app NEVER hard-codes
+/// an Agora App ID; it always uses the backend's active credential.
+class AgoraToken {
+  final String token;
+  final String channel;
+  final int uid;
+  final String appId;
+  final int expiresIn;
+  const AgoraToken({required this.token, required this.channel, required this.uid, required this.appId, required this.expiresIn});
+
+  static AgoraToken? fromJson(Map<String, dynamic> j) {
+    final token = '${j['token'] ?? ''}'.trim();
+    final channel = '${j['channel'] ?? ''}'.trim();
+    final appId = '${j['app_id'] ?? ''}'.trim();
+    final uid = (j['uid'] as num?)?.toInt();
+    if (token.isEmpty || channel.isEmpty || appId.isEmpty || uid == null) return null;
+    return AgoraToken(token: token, channel: channel, uid: uid, appId: appId, expiresIn: (j['expires_in'] as num?)?.toInt() ?? 3600);
+  }
+}
+
 /// Abstraction for session-token persistence. The token must NOT be
 /// kept in plain shared preferences; the production implementation
 /// (platform secure storage) arrives with the backend phase.
@@ -84,14 +108,15 @@ abstract class AuthTokenStore {
 }
 
 /// Batch 11 — the production token store: flutter_secure_storage
-/// (Android: EncryptedSharedPreferences, AES-256-GCM, key in the
-/// Android Keystore; iOS: Keychain). The session token lives ONLY
-/// here — never in SharedPreferences, never in a log.
+/// (Android: custom cipher storage, AES-256-GCM, key in the Android
+/// Keystore; iOS: Keychain). The session token lives ONLY here —
+/// never in SharedPreferences, never in a log.
+/// (flutter_secure_storage 11 removed the encryptedSharedPreferences
+/// option — the Jetpack backend is gone; cipher storage is now the
+/// only Android backend, so default options are correct.)
 class SecureTokenStore implements AuthTokenStore {
   static const _key = 'mizolive_session_token';
-  final FlutterSecureStorage _storage = const FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   @override
   Future<void> save(String token) async {
@@ -134,10 +159,46 @@ class ApiService {
   static String? _sessionToken;
   static final AuthTokenStore _tokenStore = SecureTokenStore();
 
+  /// Batch 12 — admin block hook. Set by main.dart: jab bhi koi
+  /// server response bataye ke is account ko admin ne block kar
+  /// diya hai (GET /users/me `status: 'blocked'`, login/OTP
+  /// response ke user `status`, ya 403 + error_code
+  /// 'account_blocked'), ye callback chalta hai — main.dart foran
+  /// sign-out kar ke "Aap ka account block kar diya gaya hai"
+  /// popup dikhata hai. Demo mein ye flag /config ke
+  /// `demo_account_blocked` se aata hai.
+  static void Function()? onAccountBlocked;
+
+  /// True when a decoded server payload marks the account blocked.
+  /// Accepts `status` / `account_status` == 'blocked' (or
+  /// 'banned' / 'suspended') on the payload itself or on a nested
+  /// `user` object (login / OTP responses).
+  static bool _isBlockedPayload(Map<String, dynamic> d) {
+    bool blockedValue(Object? v) {
+      final s = '${v ?? ''}'.trim().toLowerCase();
+      return s == 'blocked' || s == 'banned' || s == 'suspended';
+    }
+
+    if (blockedValue(d['status']) || blockedValue(d['account_status'])) return true;
+    final user = d['user'];
+    if (user is Map) {
+      final u = user.cast<String, dynamic>();
+      if (blockedValue(u['status']) || blockedValue(u['account_status'])) return true;
+    }
+    return false;
+  }
+
+  static void _reportBlockedIfAny(Map<String, dynamic> d) {
+    if (_isBlockedPayload(d)) onAccountBlocked?.call();
+  }
+
   /// Batch 11 — restore the saved session at startup (called from
   /// main() before the first frame). No token = signed out.
+  /// Batch 14 — also restores a previously learned certificate
+  /// pin (TOFU) so pinning is active from the first call.
   static Future<void> init() async {
     _sessionToken = await _tokenStore.read();
+    await CertificatePinner.loadStoredPin();
   }
 
   /// Batch 11 — sign out: forget the token in memory AND in
@@ -169,17 +230,30 @@ class ApiService {
   /// No pin configured → the platform default trust store (normal
   /// validation). Pin configured → a context trusting ONLY that
   /// certificate, and every other chain is rejected outright.
+  /// Batch 14 — the pin is the compile-time PEM when set, else
+  /// the PEM learned from /config (`ssl_cert_pem`, TOFU — see
+  /// CertificatePinner). Either way, a fake/example PEM is never
+  /// pasted: an unmatched pin bricks every call.
   static SecurityContext? _pinnedContext() {
-    final pem = ApiConfig.pinnedCertificatePem;
+    final pem = ApiConfig.pinnedCertificatePem.isNotEmpty ? ApiConfig.pinnedCertificatePem : CertificatePinner.pinnedPem;
     if (pem.isEmpty) return null;
     final ctx = SecurityContext(withTrustedRoots: false);
     ctx.setTrustedCertificatesBytes(utf8.encode(pem));
     return ctx;
   }
 
+  /// Batch 14 — true when any certificate pin is active
+  /// (compile-time PEM or learned PEM).
+  static bool get _pinActive => ApiConfig.pinnedCertificatePem.isNotEmpty || CertificatePinner.hasPin;
+
+  /// Batch 14 — money calls fail CLOSED while the backend is
+  /// configured but no certificate pin has been learned yet
+  /// (see CertificatePinner.moneyCallAllowed).
+  static bool get _moneyAllowed => CertificatePinner.moneyCallAllowed(backendConfigured: ApiConfig.isConfigured, pinKnown: _pinActive);
+
   static HttpClient _newClient() {
     final client = HttpClient(context: _pinnedContext())..connectionTimeout = ApiConfig.timeout;
-    if (ApiConfig.pinnedCertificatePem.isNotEmpty) {
+    if (_pinActive) {
       // With a pin, an untrusted chain is never acceptable.
       client.badCertificateCallback = (_, __, ___) => false;
     }
@@ -189,9 +263,11 @@ class ApiService {
   // ---------------------------------------------------------------
   // Transport (dart:io HttpClient — zero third-party packages)
   // ---------------------------------------------------------------
-  static Future<ApiResult<dynamic>> _request(String method, String path, {Map<String, dynamic>? body}) async {
+  static Future<ApiResult<dynamic>> _request(String method, String path, {Map<String, dynamic>? body, bool money = false}) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
     if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
+    // Batch 14 — fail-closed: money calls need a learned pin.
+    if (money && !_moneyAllowed) return ApiResult.error(CertificatePinner.pinMissingMessage);
     final client = _newClient();
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
@@ -212,6 +288,9 @@ class ApiService {
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
+        // Batch 12 — admin block: 403 + error_code
+        // 'account_blocked' bhi block hai, chahe `ok` false ho.
+        if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
         if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
         return ApiResult.error('${decoded['error'] ?? 'Request failed.'}');
       }
@@ -241,10 +320,13 @@ class ApiService {
   static Future<ApiResult<dynamic>> _multipart(
     String path,
     Map<String, String> fields,
-    Map<String, String> files,
-  ) async {
+    Map<String, String> files, {
+    bool money = false,
+  }) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
     if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
+    // Batch 14 — fail-closed: money calls need a learned pin.
+    if (money && !_moneyAllowed) return ApiResult.error(CertificatePinner.pinMissingMessage);
     final boundary = '----mizolive${DateTime.now().microsecondsSinceEpoch}';
     final client = _newClient();
     try {
@@ -312,6 +394,7 @@ class ApiService {
     final r = await _request('POST', '/auth/verify-otp', body: {'target': target, 'code': code});
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
+    if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
     if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
@@ -334,6 +417,7 @@ class ApiService {
     final r = await _request('POST', '/auth/login', body: {'identifier': identifier.trim(), 'password': password});
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
+    if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
     if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
@@ -359,6 +443,7 @@ class ApiService {
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
+    if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
     if (data is Map && data['token'] != null) _setToken('${data['token']}');
     return ApiResult.success(true);
   }
@@ -366,33 +451,39 @@ class ApiService {
   // ---------------------------------------------------------------
   // Profile — GET /users/me
   // ---------------------------------------------------------------
+  /// POST (money endpoint, path obfuscated — see
+  /// SecureEndpoints). The user paid in their banking app and
+  /// submits the transaction ID (numbers only) + required
+  /// screenshot; the admin verifies it.
   // ---------------------------------------------------------------
-  // Manual top-up request — POST /wallet/topup-requests
-  // (Batch 3). The user paid in their banking app and submits the
-  // transaction ID (numbers only) + required screenshot; the admin verifies it.
-  // Unconnected: the request is stored locally (pending) instead.
+  // Manual top-up request (Batch 3).
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> submitTopUpRequest({
     required String methodId,
     required int amountRs,
     required int coins,
     required String transactionId,
-    required bool hasScreenshot,
+    required String? screenshotPath,
     String purpose = 'recharge',
     String itemTitle = '',
   }) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Top-up service is not connected yet.');
-    final r = await _request('POST', '/wallet/topup-requests', body: {
+    // P14 (2026-11-29): the backend REQUIRES the payment screenshot
+    // as a real multipart FILE (field `screenshot`) — the old
+    // has_screenshot flag alone gets HTTP 400. No file, no request.
+    if (screenshotPath == null || screenshotPath.isEmpty) {
+      return ApiResult.error('Payment screenshot is required.');
+    }
+    final r = await _multipart(SecureEndpoints.topUpPath, {
       'method_id': methodId,
-      'amount_rs': amountRs,
-      'coins': coins,
+      'amount_rs': amountRs.toString(),
+      'coins': coins.toString(),
       'transaction_id': transactionId.trim(),
-      'has_screenshot': hasScreenshot,
-      // Batch 5: what the payment is for — 'recharge' | 'vip' |
-      // 'blue-tick' — so the admin sees the item, not just an amount.
       'purpose': purpose,
       if (itemTitle.isNotEmpty) 'item_title': itemTitle,
-    });
+    }, {
+      'screenshot': screenshotPath,
+    }, money: true);
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
   }
@@ -410,6 +501,38 @@ class ApiService {
     });
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(true);
+  }
+
+  // ---------------------------------------------------------------
+  // Support tickets (Batch 12+13 build, 2026-11-29). The user
+  // files a ticket from the Support screen; the admin answers it
+  // in the panel's Support Queue. NOTE: the backend endpoints
+  // (POST /support/tickets, GET /support/tickets/mine) do NOT
+  // exist yet — they are pending backend-side. Until they land,
+  // these calls fail honestly with the server's 404 (never a fake
+  // "ticket sent"). Contract: POST {category, subject, message}
+  // -> data {id}; GET /mine -> data = list of ticket maps.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<Map<String, dynamic>>> createSupportTicket({
+    required String category,
+    required String subject,
+    required String message,
+  }) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Support service is not connected yet.');
+    final r = await _request('POST', '/support/tickets', body: {
+      'category': category,
+      'subject': subject.trim(),
+      'message': message.trim(),
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  static Future<ApiResult<List<Map<String, dynamic>>>> getMySupportTickets() async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Support service is not connected yet.');
+    final r = await _request('GET', '/support/tickets/mine');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(_listOf(r.data));
   }
 
   // ---------------------------------------------------------------
@@ -435,7 +558,14 @@ class ApiService {
     if (!ApiConfig.isConfigured) return ApiResult.success(const {});
     final r = await _request('GET', '/config');
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    final data = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    // Batch 14 — TOFU pin bootstrap: /config itself is the one
+    // call that runs on platform trust; its `ssl_cert_pem`
+    // (when the admin set it) becomes the pin for every later
+    // call. No pin in the config = money calls stay fail-closed
+    // until the admin sets it.
+    CertificatePinner.learnPin(data['ssl_cert_pem']?.toString());
+    return ApiResult.success(data);
   }
 
   // ---------------------------------------------------------------
@@ -443,12 +573,23 @@ class ApiService {
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> getMe() async {
     if (!ApiConfig.isConfigured) {
+      // Batch 12 — demo block test: /config ka
+      // `demo_account_blocked` flag (admin isay true/false kar
+      // sakta hai). Live mein block `status` se aata hai.
+      if (AppConfig.accountBlockedDemo) onAccountBlocked?.call();
       final s = AppState.instance;
       return ApiResult.success({'name': s.userName, 'handle': s.userHandle, 'id': s.userId, 'level': s.userLevel, 'coins': s.coins, 'diamonds': s.diamonds});
     }
     final r = await _request('GET', '/users/me');
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    // Batch 12 — admin block: server ke `status: 'blocked'` par
+    // foran sign-out + popup (callback main.dart mein hai).
+    // NOTE (backend): user_me_json mein `status` field abhi nahi
+    // hai — backend ko aik line add karni hai
+    // (`'status' => $u['status']`) taake ye live chale.
+    _reportBlockedIfAny(d);
+    return ApiResult.success(d);
   }
 
   /// POST /users/me — profile edits (name, username, bio, avatar).
@@ -578,6 +719,65 @@ class ApiService {
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
+  // ---------------------------------------------------------------
+  // Agora RTC — token endpoint (path obfuscated — see
+  // SecureEndpoints) {channel, role}.
+  // The token is minted by the backend from the ACTIVE admin
+  // credential (rotation); the certificate NEVER reaches the app.
+  // The uid is ALWAYS the signed-in user's own id — the server
+  // ignores any client-sent uid (no RTC impersonation). 503 =
+  // Agora is not configured yet (admin must add credentials).
+  // ---------------------------------------------------------------
+  static Future<ApiResult<AgoraToken>> fetchAgoraToken({required String channel, required bool publisher}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Live streaming is not connected yet.');
+    final r = await _request('POST', SecureEndpoints.agoraTokenPath, body: {'channel': channel, 'role': publisher ? 'publisher' : 'subscriber'});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final t = AgoraToken.fromJson((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    if (t == null) return ApiResult.error('The server did not return a streaming token.');
+    return ApiResult.success(t);
+  }
+
+  /// POST /pk/challenge {room_id, opponent_id} — room host only.
+  /// Returns the battle id on success. Demo opponents (seed ids)
+  /// never reach here — the screen keeps the local demo PK for
+  /// them; this is only for real opponents once live.
+  static Future<ApiResult<String>> challengePk({required String roomId, required String opponentId}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('PK needs the live backend.');
+    final r = await _request('POST', '/pk/challenge', body: {'room_id': roomId, 'opponent_id': opponentId});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    return ApiResult.success('${d['id'] ?? ''}');
+  }
+
+  /// Batch 12 — PK block check. Returns success(true) = PK nahi
+  /// ho sakta (host ya opponent block hai), success(false) = clear.
+  /// Demo: /config ka `demo_blocked_opponents` (user IDs) check
+  /// hota hai. Live: GET /rooms/:id se host/opponent ka block
+  /// state dekha jata hai (`host_blocked` / `opponent_blocked` /
+  /// `host_status` / `opponent_status` == 'blocked'). NOTE
+  /// (backend): rooms serializer mein ye fields abhi nahi hain —
+  /// backend ko add karne hain taake ye live chale. Asal waqt par
+  /// (mid-PK) block ki enforcement ko Agora RTC + server push
+  /// chahiye — app-side check PK shuru hone se pehle hota hai.
+  static Future<ApiResult<bool>> checkPkBlocked({required String roomId, required String opponentId}) async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.success(AppConfig.demoBlockedOpponentIds.contains(opponentId));
+    }
+    final r = await _request('GET', '/rooms/$roomId');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    bool blockedValue(Object? v) {
+      final s = '${v ?? ''}'.trim().toLowerCase();
+      return s == 'blocked' || s == 'banned' || s == 'suspended';
+    }
+
+    final blocked = d['host_blocked'] == true ||
+        d['opponent_blocked'] == true ||
+        blockedValue(d['host_status']) ||
+        blockedValue(d['opponent_status']);
+    return ApiResult.success(blocked);
+  }
+
   /// POST /rooms — publishes a live room (requires the streaming
   /// backend; without it the room runs as an on-device preview so
   /// the host UI can be reviewed honestly with zero audience).
@@ -589,7 +789,7 @@ class ApiService {
   }
 
   // ---------------------------------------------------------------
-  // Gifts — GET /gifts, POST /gifts/send
+  // Gifts — GET /gifts, POST gift send (money endpoint).
   // A gift is sent ONLY when the server confirms it. There is no
   // local coin deduction path anywhere in the app.
   // ---------------------------------------------------------------
@@ -597,7 +797,7 @@ class ApiService {
 
   static Future<ApiResult<Map<String, dynamic>>> sendGift({required String roomId, required String giftId, required int qty}) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Gifting will be available as soon as the service is connected.');
-    final r = await _request('POST', '/gifts/send', body: {'roomId': roomId, 'giftId': giftId, 'qty': qty});
+    final r = await _request('POST', '/gifts/send', money: true, body: {'roomId': roomId, 'giftId': giftId, 'qty': qty});
     if (!r.isSuccess) return ApiResult.error(r.message);
     // Server confirms the send AND returns the new wallet balance;
     // only then does the app apply it.
@@ -608,7 +808,8 @@ class ApiService {
 
   // ---------------------------------------------------------------
   // Wallet — GET /wallet, GET /wallet/transactions,
-  // POST /wallet/payout-request
+  // POST payout (money endpoint, path obfuscated — see
+  // SecureEndpoints)
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> getWallet() async {
     if (!ApiConfig.isConfigured) {
@@ -633,7 +834,7 @@ class ApiService {
 
   static Future<ApiResult<bool>> requestPayout(int diamonds, String method) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payouts will be available as soon as the service is connected.');
-    final r = await _request('POST', '/wallet/payout-request', body: {'diamonds': diamonds, 'method': method});
+    final r = await _request('POST', SecureEndpoints.payoutPath, money: true, body: {'diamonds': diamonds, 'method': method});
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
@@ -652,7 +853,7 @@ class ApiService {
     required String gateway,
   }) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payments are not live yet.');
-    final r = await _request('POST', '/payments/orders', body: {'kind': kind, 'refId': refId, 'amountRs': amountRs, 'gateway': gateway});
+    final r = await _request('POST', '/payments/orders', money: true, body: {'kind': kind, 'refId': refId, 'amountRs': amountRs, 'gateway': gateway});
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
   }
@@ -751,8 +952,9 @@ class ApiService {
     );
   }
 
-  /// POST /kyc/submit (multipart: cnic_number, cnic_front,
-  /// cnic_back, selfie). Success here means SUBMITTED, not
+  /// KYC submit (multipart: cnic_number, cnic_front,
+  /// cnic_back, selfie — money endpoint, path obfuscated, see
+  /// SecureEndpoints). Success here means SUBMITTED, not
   /// verified — the admin verifies manually. Demo: stored
   /// locally as pending (only the last 4 CNIC digits are kept
   /// on the device; the full number goes to the server only).
@@ -768,11 +970,11 @@ class ApiService {
       AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
       return ApiResult.success(true);
     }
-    final r = await _multipart('/kyc/submit', {'cnic_number': digits}, {
+    final r = await _multipart(SecureEndpoints.kycSubmitPath, {'cnic_number': digits}, {
       'cnic_front': frontPath,
       'cnic_back': backPath,
       'selfie': selfiePath,
-    });
+    }, money: true);
     if (!r.isSuccess) return ApiResult.error(r.message);
     AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
     return ApiResult.success(true);
@@ -806,7 +1008,8 @@ class ApiService {
     return ApiResult.success(_listOf(r.data));
   }
 
-  /// POST /verification/buy { plan } — blue-tick purchase.
+  /// Verification buy (money endpoint, path obfuscated — see
+  /// SecureEndpoints) { plan } — blue-tick purchase.
   /// Demo: payments are NOT live, so this is always
   /// "unavailable" — a purchase is never faked. Connected: the
   /// server confirms the payment and returns the active plan.
@@ -814,7 +1017,7 @@ class ApiService {
     if (!ApiConfig.isConfigured) {
       return ApiResult.unavailable('Blue tick purchase will be available once payments are connected. Your request has not been charged.');
     }
-    final r = await _request('POST', '/verification/buy', body: {'plan': planId});
+    final r = await _request('POST', SecureEndpoints.verificationBuyPath, money: true, body: {'plan': planId});
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     _applyVerificationJson(d);

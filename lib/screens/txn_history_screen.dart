@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/catalog.dart';
 import '../services/api_service.dart';
+import '../services/security.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
@@ -30,7 +33,16 @@ class _TxnHistoryScreenState extends State<TxnHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    // Batch 14: financial records must never appear in a
+    // screenshot / screen recording.
+    unawaited(ScreenSecurity.setSecure(true));
     _load();
+  }
+
+  @override
+  void dispose() {
+    unawaited(ScreenSecurity.setSecure(false));
+    super.dispose();
   }
 
   Future<void> _load() async {

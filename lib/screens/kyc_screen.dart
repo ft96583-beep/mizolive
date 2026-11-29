@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
+import '../services/device_integrity.dart';
 import '../services/localization.dart';
 import '../services/security.dart';
 import '../state/app_state.dart';
@@ -177,6 +178,11 @@ class _KycScreenState extends State<KycScreen> {
       setState(() => _error = problem);
       return;
     }
+    // Batch 14 — tampered device (rooted / emulator / debug /
+    // re-signed APK): identity documents are never uploaded
+    // from a compromised device.
+    if (!await SensitiveActionGate.requireSafe(context, action: 'KYC submission')) return;
+    if (!mounted) return;
     setState(() {
       _submitting = true;
       _error = null;

@@ -61,6 +61,11 @@ class LiveRoom {
   final bool isAudio;
   final bool isPk;
   final int seed;
+
+  /// Agora RTC channel for this room (Batch 13). The server sets
+  /// `agora_channel` (the room id) on create; empty = derive from
+  /// the room id. Both hosts of a PK share this ONE channel.
+  final String channel;
   const LiveRoom({
     required this.id,
     required this.host,
@@ -70,7 +75,12 @@ class LiveRoom {
     required this.seed,
     this.isAudio = false,
     this.isPk = false,
+    this.channel = '',
   });
+
+  /// The channel the RTC join uses: the server's `agora_channel`
+  /// when present, otherwise the room id itself.
+  String get agoraChannel => channel.isNotEmpty ? channel : id;
 
   /// Backend shape: GET /rooms/live items.
   factory LiveRoom.fromJson(Map<String, dynamic> j) => LiveRoom(
@@ -82,6 +92,7 @@ class LiveRoom {
         seed: (j['seed'] as num?)?.toInt() ?? 2,
         isAudio: j['isAudio'] == true,
         isPk: j['isPk'] == true,
+        channel: '${j['agora_channel'] ?? j['channel'] ?? ''}',
       );
 }
 
