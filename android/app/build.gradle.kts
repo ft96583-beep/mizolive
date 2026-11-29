@@ -23,9 +23,9 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.mizolive.app"
-    // This build machine has Android SDK 35 installed; the app has no
-    // native plugins, so compiling against 35 (and no NDK) is safe.
-    compileSdk = 36
+    // Compiling against 37: permission_handler_android needs
+    // compileSdk 37+ (its AAR metadata check fails below that).
+    compileSdk = 37
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
