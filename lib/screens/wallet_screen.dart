@@ -38,6 +38,16 @@ class _WalletScreenState extends State<WalletScreen> {
   int _selectedPkg = 2;
   bool _preparing = false;
 
+  /// Coin packages from the admin (GET /config -> `coin_packages`,
+  /// AppConfig.coinPackages). The selection is clamped — an admin
+  /// with fewer packages than the saved index must never crash.
+  List<CoinPackage> get _packages {
+    final pkgs = AppConfig.coinPackages;
+    if (_selectedPkg >= pkgs.length) _selectedPkg = pkgs.length - 1;
+    if (_selectedPkg < 0) _selectedPkg = 0;
+    return pkgs;
+  }
+
   // Batch 8 (H-29): one distinct icon per coin pack.
   static const _packIcons = [
     Icons.monetization_on,
@@ -65,7 +75,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   Future<void> _recharge() async {
     if (_preparing) return;
-    final p = AppData.coinPackages[_selectedPkg];
+    final p = _packages[_selectedPkg];
     // Batch 3: when the admin has set payment methods, the manual
     // flow runs (QR + Pay Now + screenshot/TID submit → admin) —
     // the "Payments are not live yet" dialog is gone. Otherwise
@@ -222,9 +232,9 @@ class _WalletScreenState extends State<WalletScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.86),
-                  itemCount: AppData.coinPackages.length,
+                  itemCount: _packages.length,
                   itemBuilder: (context, i) {
-                    final p = AppData.coinPackages[i];
+                    final p = _packages[i];
                     final sel = i == _selectedPkg;
                     return FadeSlideIn(
                       index: i,
@@ -297,7 +307,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
                 const SizedBox(height: 14),
                 GradientButton(
-                  label: _preparing ? 'Preparing checkout…' : '${tr('wallet.recharge')} • ${AppConfig.money(AppData.coinPackages[_selectedPkg].priceRs)}',
+                  label: _preparing ? 'Preparing checkout…' : '${tr('wallet.recharge')} • ${AppConfig.money(_packages[_selectedPkg].priceRs)}',
                   icon: Icons.lock_outline,
                   gradient: AppColors.goldGradient,
                   darkLabel: true,

@@ -136,6 +136,112 @@ class CoinPackage {
   final int priceRs;
   final bool popular;
   const CoinPackage({required this.coins, required this.priceRs, this.bonus = 0, this.popular = false});
+
+  /// Admin shape from GET /config -> `coin_packages`:
+  /// {id, coins, bonus, price_rs}. `popular` is a display flag
+  /// the admin may send; missing = not popular.
+  static CoinPackage? fromJson(Map<String, dynamic> j) {
+    final coins = (j['coins'] as num?)?.toInt();
+    final price = (j['price_rs'] as num?)?.toInt() ?? (j['priceRs'] as num?)?.toInt();
+    if (coins == null || price == null) return null;
+    return CoinPackage(
+      coins: coins,
+      bonus: (j['bonus'] as num?)?.toInt() ?? 0,
+      priceRs: price,
+      popular: j['popular'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'coins': coins, 'bonus': bonus, 'price_rs': priceRs, 'popular': popular};
+}
+
+/// One payout request, as returned by GET /wallet/payouts.
+/// Status is the admin's decision: pending | approved |
+/// rejected | paid (checker_approved maps to approved here).
+class PayoutRequest {
+  final String id;
+  final int diamonds;
+  final double pkrAmount;
+  final String method;
+  final String status;
+  final String createdAt;
+  const PayoutRequest({required this.id, required this.diamonds, required this.pkrAmount, required this.method, required this.status, required this.createdAt});
+
+  factory PayoutRequest.fromJson(Map<String, dynamic> j) {
+    final rawStatus = '${j['status'] ?? 'pending'}'.trim().toLowerCase();
+    return PayoutRequest(
+      id: '${j['id'] ?? ''}',
+      diamonds: (j['diamonds'] as num?)?.toInt() ?? 0,
+      pkrAmount: (j['pkr_amount'] as num?)?.toDouble() ?? (j['pkrAmount'] as num?)?.toDouble() ?? 0,
+      method: '${j['method'] ?? ''}',
+      status: rawStatus == 'checker_approved' ? 'approved' : rawStatus,
+      createdAt: '${j['created_at'] ?? j['createdAt'] ?? ''}',
+    );
+  }
+}
+
+/// My referral stats (GET /referrals/mine) — how many joined,
+/// how many counted, and coins earned. The reward amount itself
+/// comes from the admin-set referral_reward_coins config key.
+class ReferralStats {
+  final int total;
+  final int counted;
+  final int pending;
+  final int rejected;
+  final int rewardCoinsEach;
+  final int rewardTotal;
+  const ReferralStats({required this.total, required this.counted, required this.pending, required this.rejected, required this.rewardCoinsEach, required this.rewardTotal});
+
+  factory ReferralStats.fromJson(Map<String, dynamic> j) {
+    return ReferralStats(
+      total: (j['total'] as num?)?.toInt() ?? 0,
+      counted: (j['counted'] as num?)?.toInt() ?? 0,
+      pending: (j['pending'] as num?)?.toInt() ?? 0,
+      rejected: (j['rejected'] as num?)?.toInt() ?? 0,
+      rewardCoinsEach: (j['reward_coins_each'] as num?)?.toInt() ?? 0,
+      rewardTotal: (j['reward_total'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// One gift I received as a host (GET /gifts/received).
+class GiftReceived {
+  final String giftName;
+  final int giftCoins;
+  final int qty;
+  final int totalCoins;
+  final String senderName;
+  final String createdAt;
+  const GiftReceived({required this.giftName, required this.giftCoins, required this.qty, required this.totalCoins, required this.senderName, required this.createdAt});
+
+  factory GiftReceived.fromJson(Map<String, dynamic> j) {
+    return GiftReceived(
+      giftName: '${j['gift_name'] ?? ''}',
+      giftCoins: (j['gift_coins'] as num?)?.toInt() ?? 0,
+      qty: (j['qty'] as num?)?.toInt() ?? 0,
+      totalCoins: (j['total_coins'] as num?)?.toInt() ?? 0,
+      senderName: '${j['sender_name'] ?? j['sender_username'] ?? ''}',
+      createdAt: '${j['created_at'] ?? ''}',
+    );
+  }
+}
+
+/// My received-gifts history (GET /gifts/received) — items + total.
+class GiftHistory {
+  final List<GiftReceived> items;
+  final int totalCoins;
+  const GiftHistory({required this.items, required this.totalCoins});
+
+  factory GiftHistory.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    final items = raw is List
+        ? raw.whereType<Map>().map((m) => GiftReceived.fromJson(m.cast<String, dynamic>())).toList()
+        : <GiftReceived>[];
+    return GiftHistory(
+      items: items,
+      totalCoins: (j['total_coins'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class Txn {
@@ -145,7 +251,12 @@ class Txn {
   final bool isCredit;
   final bool isDiamond;
   final String when;
-  const Txn({required this.title, required this.subtitle, required this.amount, required this.isCredit, required this.when, this.isDiamond = false});
+
+  /// Payout / top-up status when the server sends one
+  /// (e.g. 'pending' | 'approved' | 'rejected' | 'paid').
+  /// Empty for plain ledger rows that carry no status.
+  final String status;
+  const Txn({required this.title, required this.subtitle, required this.amount, required this.isCredit, required this.when, this.isDiamond = false, this.status = ''});
 
   /// Backend shape: GET /wallet/transactions items.
   factory Txn.fromJson(Map<String, dynamic> j) => Txn(
@@ -155,6 +266,7 @@ class Txn {
         isCredit: j['isCredit'] == true,
         isDiamond: j['isDiamond'] == true,
         when: '${j['when'] ?? ''}',
+        status: '${j['status'] ?? ''}',
       );
 }
 

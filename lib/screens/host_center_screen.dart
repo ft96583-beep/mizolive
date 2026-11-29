@@ -6,6 +6,8 @@ import '../state/app_state.dart';
 import '../services/notification_service.dart';
 import '../widgets/common.dart';
 import 'wallet_screen.dart';
+import '../data/catalog.dart';
+import '../services/api_service.dart';
 
 /// Host Center (video issue #23): the host's own dashboard —
 /// real session counters, level & seat rules, earnings overview
@@ -153,6 +155,10 @@ class HostCenterScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
+                const FadeSlideIn(index: 8, child: SectionHeader(title: 'Gifts received')),
+                const SizedBox(height: 10),
+                const FadeSlideIn(index: 9, child: _GiftsReceivedCard()),
+                const SizedBox(height: 18),
                 const FadeSlideIn(index: 8, child: SectionHeader(title: 'Host tips')),
                 const SizedBox(height: 10),
                 FadeSlideIn(
@@ -239,6 +245,79 @@ class HostCenterScreen extends StatelessWidget {
         const SizedBox(width: 11),
         Expanded(child: Text(text, style: ts(12.5, FontWeight.w600, AppColors.textSecondary, height: 1.45))),
       ],
+    );
+  }
+}
+
+/// Gifts received as a host (GET /gifts/received) — the host's own
+/// gift earnings, server data only. Nothing is invented here.
+class _GiftsReceivedCard extends StatefulWidget {
+  const _GiftsReceivedCard();
+
+  @override
+  State<_GiftsReceivedCard> createState() => _GiftsReceivedCardState();
+}
+
+class _GiftsReceivedCardState extends State<_GiftsReceivedCard> {
+  late final Future<ApiResult<GiftHistory?>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ApiService.getGiftsReceived();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      child: FutureBuilder<ApiResult<GiftHistory?>>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))),
+            );
+          }
+          final history = (snap.data?.isSuccess == true) ? snap.data!.data : null;
+          if (history == null) {
+            return Text('Gift history is not available yet.', style: ts(13, FontWeight.w600, AppColors.textMuted, height: 1.4));
+          }
+          if (history.items.isEmpty) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('No gifts received yet.', style: ts(13, FontWeight.w700, AppColors.textPrimary)),
+                const SizedBox(height: 4),
+                Text('Gifts your viewers send will show here with the sender and coins.', style: ts(12, FontWeight.w500, AppColors.textMuted, height: 1.4)),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text('Total earned', style: ts(13, FontWeight.w700, AppColors.textSecondary))),
+                  Text('${history.totalCoins} coins', style: ts(15, FontWeight.w900, AppColors.primaryText)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ...history.items.take(5).map((g) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('${g.giftName} ×${g.qty}', style: ts(13, FontWeight.w700, AppColors.textPrimary))),
+                        if (g.senderName.isNotEmpty) Text('from ${g.senderName}', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+                        const SizedBox(width: 8),
+                        Text('+${g.totalCoins}', style: ts(13, FontWeight.w800, AppColors.primaryText)),
+                      ],
+                    ),
+                  )),
+            ],
+          );
+        },
+      ),
     );
   }
 }

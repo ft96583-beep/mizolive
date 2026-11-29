@@ -43,9 +43,24 @@ class _MarketScreenState extends State<MarketScreen> {
   String _badgeFilter = 'All';
   static const _filters = ['All', 'Official', 'New', 'Old'];
 
-  void _applySeller() {
-    AppState.instance.applyForSeller();
-    showAppSnack(context, 'Application sent — the admin will review it.');
+  Future<void> _applySeller() async {
+    // Server-first (2026-11-29): POST /market/seller-applications
+    // -> 201 {status: 'pending'} (Level 10+; the admin reviews it
+    // in the panel). The old flow set 'pending' on this device
+    // only and nothing ever approved it. Unavailable = offline
+    // path, same as before.
+    final r = await ApiService.applyForSeller();
+    if (!mounted) return;
+    if (r.isSuccess) {
+      showAppSnack(context, 'Application sent — the admin will review it.');
+      return;
+    }
+    if (r.isUnavailable) {
+      AppState.instance.applyForSeller();
+      showAppSnack(context, 'Application sent — the admin will review it.');
+      return;
+    }
+    showAppSnack(context, r.message);
   }
 
   @override

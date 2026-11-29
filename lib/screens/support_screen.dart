@@ -19,9 +19,10 @@ import '../widgets/common.dart';
 ///     address (AppConfig.supportEmail, fallback
 ///     support@mizolive.store).
 ///
-/// HONEST GAP: the backend ticket endpoints do NOT exist yet
-/// (pending backend-side). Until they land, sending a ticket fails
-/// with the server's own error — never a fake "ticket sent".
+/// Tickets are LIVE (backend audit 2026-11-29: POST
+/// /support/tickets -> 201, GET /support/tickets/mine -> 200,
+/// admin reply/assign/close verified end-to-end). A failed send
+/// shows the server's own error — never a fake "ticket sent".
 /// Email support works regardless, once the mailbox is live.
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});

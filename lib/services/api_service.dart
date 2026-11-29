@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/app_config.dart';
 import '../data/catalog.dart';
+import '../data/live_goal.dart';
 import '../state/app_state.dart';
 import 'certificate_pinning.dart';
 import 'security.dart';
@@ -66,13 +67,20 @@ class ApiResult<T> {
   final ApiStatus status;
   final T? data;
   final String message;
-  const ApiResult._(this.status, this.data, this.message);
+
+  /// HTTP status when the server answered (null when the call
+  /// never reached the server). Screens use it for 404
+  /// fallbacks — e.g. a new contract endpoint that the deployed
+  /// backend does not serve yet.
+  final int? statusCode;
+  const ApiResult._(this.status, this.data, this.message, [this.statusCode]);
   factory ApiResult.success(T data) => ApiResult._(ApiStatus.success, data, '');
   factory ApiResult.unavailable([String message = 'This service is not available yet.']) => ApiResult._(ApiStatus.unavailable, null, message);
-  factory ApiResult.error([String message = 'Something went wrong. Please try again.']) => ApiResult._(ApiStatus.error, null, message);
+  factory ApiResult.error([String message = 'Something went wrong. Please try again.', int? statusCode]) => ApiResult._(ApiStatus.error, null, message, statusCode);
   bool get isSuccess => status == ApiStatus.success;
   bool get isUnavailable => status == ApiStatus.unavailable;
   bool get isError => status == ApiStatus.error;
+  bool get isNotFound => statusCode == 404;
 }
 
 /// One Agora RTC token from the token endpoint (Batch 13).
@@ -284,7 +292,7 @@ class ApiService {
       final res = await req.close().timeout(ApiConfig.timeout);
       final text = await res.transform(utf8.decoder).join().timeout(ApiConfig.timeout);
       if (text.isEmpty) {
-        return res.statusCode >= 200 && res.statusCode < 300 ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.');
+        return res.statusCode >= 200 && res.statusCode < 300 ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.', res.statusCode);
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
@@ -292,7 +300,7 @@ class ApiService {
         // 'account_blocked' bhi block hai, chahe `ok` false ho.
         if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
         if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
-        return ApiResult.error('${decoded['error'] ?? 'Request failed.'}');
+        return ApiResult.error('${decoded['error'] ?? 'Request failed.'}', res.statusCode);
       }
       return ApiResult.success(decoded);
     } on TimeoutException {
@@ -506,11 +514,11 @@ class ApiService {
   // ---------------------------------------------------------------
   // Support tickets (Batch 12+13 build, 2026-11-29). The user
   // files a ticket from the Support screen; the admin answers it
-  // in the panel's Support Queue. NOTE: the backend endpoints
-  // (POST /support/tickets, GET /support/tickets/mine) do NOT
-  // exist yet — they are pending backend-side. Until they land,
-  // these calls fail honestly with the server's 404 (never a fake
-  // "ticket sent"). Contract: POST {category, subject, message}
+  // in the panel's Support Queue. LIVE since the 2026-11-29
+  // backend audit: POST /support/tickets -> 201 (ticket #1,
+  // open) and GET /support/tickets/mine -> 200 were verified
+  // end-to-end against the real backend (ticket, admin reply,
+  // assign, close). Contract: POST {category, subject, message}
   // -> data {id}; GET /mine -> data = list of ticket maps.
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> createSupportTicket({
@@ -589,6 +597,24 @@ class ApiService {
     // hai — backend ko aik line add karni hai
     // (`'status' => $u['status']`) taake ye live chale.
     _reportBlockedIfAny(d);
+    // Agency + payout wiring (2026-11-29): the /users/me
+    // result used to be discarded (main.dart called getMe and
+    // threw the profile away). Apply it now — name/handle/level
+    // AND the agency-holder flag, which is what the ID-transfer
+    // gate reads (AppState.canUseIdTransfer). A missing key
+    // leaves the local value alone; it never clears it.
+    AppState.instance.applyServerProfile(
+      name: d['name']?.toString(),
+      handle: d['handle']?.toString() ?? d['username']?.toString(),
+      id: d['id']?.toString() ?? d['public_id']?.toString(),
+      level: (d['level'] as num?)?.toInt(),
+      age: (d['age'] as num?)?.toInt(),
+      gender: d['gender']?.toString(),
+    );
+    final holder = d['is_agency_holder'];
+    if (holder is bool) AppState.instance.setAgencyHolder(holder);
+    if (holder is num) AppState.instance.setAgencyHolder(holder.toInt() != 0);
+    if (holder is String) AppState.instance.setAgencyHolder(holder == '1' || holder.toLowerCase() == 'true');
     return ApiResult.success(d);
   }
 
@@ -832,10 +858,269 @@ class ApiService {
     return ApiResult.success(_listOf(r.data).map(Txn.fromJson).toList());
   }
 
-  static Future<ApiResult<bool>> requestPayout(int diamonds, String method) async {
+  /// POST payout (money endpoint, path obfuscated — see
+  /// SecureEndpoints). The account details the user typed are
+  /// part of the request now — the old call sent only
+  /// {diamonds, method} and the backend never learned WHERE to
+  /// send the money. Body (contract): {diamonds, method,
+  /// holder_name, phone, account_number, bank_name?}. The
+  /// `account_name` / `name` / `number` aliases ride along so
+  /// the already-deployed backend (which reads those keys)
+  /// accepts the same call. `method` is the method ID
+  /// (payout_methods key), never the display name — the server
+  /// rejects unknown method ids. Returns the server's payout
+  /// record ({id, status: 'pending', ...}) on success.
+  static Future<ApiResult<Map<String, dynamic>>> requestPayout({
+    required int diamonds,
+    required String method,
+    required String holderName,
+    required String phone,
+    required String accountNumber,
+    String? bankName,
+  }) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payouts will be available as soon as the service is connected.');
-    final r = await _request('POST', SecureEndpoints.payoutPath, money: true, body: {'diamonds': diamonds, 'method': method});
-    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
+    final r = await _request('POST', SecureEndpoints.payoutPath, money: true, body: {
+      'diamonds': diamonds,
+      'method': method,
+      'holder_name': holderName.trim(),
+      'account_name': holderName.trim(),
+      'name': holderName.trim(),
+      'phone': phone.trim(),
+      'account_number': accountNumber.trim(),
+      'number': accountNumber.trim(),
+      if (bankName != null && bankName.trim().isNotEmpty) 'bank_name': bankName.trim(),
+    });
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// GET /wallet/payouts — my payout requests, newest first
+  /// [{id, diamonds, method, status: pending|approved|rejected|
+  /// paid, created_at}]. A 404 means the deployed backend does
+  /// not serve this route yet — the screen says so honestly
+  /// instead of inventing a history.
+  static Future<ApiResult<List<PayoutRequest>>> getMyPayouts() async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payout history will be available as soon as the service is connected.');
+    final r = await _request('GET', '/wallet/payouts');
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.error('Payout history is not available yet — the server update is pending.', 404);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    return ApiResult.success(_listOf(r.data).map(PayoutRequest.fromJson).toList());
+  }
+
+  // ---------------------------------------------------------------
+  // Agencies (2026-11-29): GET /agencies, POST /agencies/request,
+  // POST /agencies/:id/join, GET /agencies/mine. The deployed
+  // backend (audited 2026-11-29) serves GET /agencies + POST
+  // /agencies/join today; /request, /:id/join and /mine are the
+  // contract the backend worker is landing — every new route
+  // falls back honestly when it 404s instead of faking a result.
+  // ---------------------------------------------------------------
+
+  /// GET /agencies — the admin's active agencies.
+  static Future<ApiResult<List<AgencyInfo>>> getAgencies() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(AppConfig.agencies);
+    final r = await _request('GET', '/agencies');
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    final parsed = _listOf(r.data).map(AgencyInfo.fromJson).whereType<AgencyInfo>().toList();
+    if (parsed.isNotEmpty) AppConfig.agencies = parsed;
+    return ApiResult.success(parsed);
+  }
+
+  /// POST /agencies/request {name, description, logo_url?} ->
+  /// 201 {id, status: 'pending'}. Creates MY agency request;
+  /// the admin reviews it. 404 = the route is not deployed yet.
+  static Future<ApiResult<Map<String, dynamic>>> requestAgency({
+    required String name,
+    required String description,
+    String? logoUrl,
+  }) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Agency creation will be available as soon as the service is connected.');
+    final r = await _request('POST', '/agencies/request', body: {
+      'name': name.trim(),
+      'description': description.trim(),
+      if (logoUrl != null && logoUrl.trim().isNotEmpty) 'logo_url': logoUrl.trim(),
+    });
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.error('Agency creation is not available yet — the server update is pending.', 404);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// Join an agency. Contract route first:
+  /// POST /agencies/:id/join -> 201 {status: 'pending'}.
+  /// Falls back to the deployed route POST /agencies/join
+  /// {agency_id} -> 201 (immediate member, live-verified).
+  /// Either way the agency-holder flag is applied from the
+  /// server's answer, never set locally.
+  static Future<ApiResult<Map<String, dynamic>>> joinAgency(String agencyId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Joining an agency will be available as soon as the service is connected.');
+    final id = agencyId.trim();
+    var r = await _request('POST', '/agencies/$id/join');
+    if (!r.isSuccess && r.isNotFound) {
+      r = await _request('POST', '/agencies/join', body: {'agency_id': id});
+    }
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    if (d['is_agency_holder'] == true) AppState.instance.setAgencyHolder(true);
+    return ApiResult.success(d);
+  }
+
+  /// GET /agencies/mine -> {agency, status} or null (no agency
+  /// yet). 404 = the route is not deployed yet — success(null)
+  /// with the screen explaining the check is unavailable, never
+  /// a hard-coded "not in an agency yet".
+  static Future<ApiResult<Map<String, dynamic>?>> getMyAgency() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('GET', '/agencies/mine');
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d == null) return ApiResult.success(null);
+    final map = (d as Map?)?.cast<String, dynamic>() ?? const {};
+    if (map.isEmpty) return ApiResult.success(null);
+    final status = '${map['status'] ?? ''}'.toLowerCase();
+    if (status == 'active' || status == 'approved') AppState.instance.setAgencyHolder(true);
+    return ApiResult.success(map);
+  }
+
+  /// GET /referrals/mine — my referral stats (count + reward).
+  /// 404 = the route is not deployed yet.
+  static Future<ApiResult<ReferralStats?>> getMyReferrals() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('GET', '/referrals/mine');
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d is! Map) return ApiResult.success(null);
+    return ApiResult.success(ReferralStats.fromJson(d.cast<String, dynamic>()));
+  }
+
+  /// GET /gifts/received — gifts I received as a host.
+  /// 404 = the route is not deployed yet.
+  static Future<ApiResult<GiftHistory?>> getGiftsReceived() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('GET', '/gifts/received');
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d is! Map) return ApiResult.success(null);
+    return ApiResult.success(GiftHistory.fromJson(d.cast<String, dynamic>()));
+  }
+
+  // ---------------------------------------------------------------
+  // Live goal bar (2026-11-29, Boss-approved) — POST /live/goal,
+  // GET /live/goal, POST /live/goal/cancel. The server owns every
+  // number: the app sends only the target and displays only the
+  // totals the server returns (verified gift sends). 404 = the
+  // route is not deployed yet (goal silently unavailable).
+  // ---------------------------------------------------------------
+
+  /// POST /live/goal — host sets (or replaces) the room goal.
+  static Future<ApiResult<LiveGoal?>> setLiveGoal({required String roomId, required int targetDiamonds}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('POST', '/live/goal', body: {'roomId': roomId, 'target_diamonds': targetDiamonds});
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d is! Map) return ApiResult.success(null);
+    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+  }
+
+  /// GET /live/goal — latest goal + server-computed progress.
+  /// Null when the room has no goal yet.
+  static Future<ApiResult<LiveGoal?>> getLiveGoal(String roomId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('GET', '/live/goal?roomId=${Uri.encodeQueryComponent(roomId)}');
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d is! Map) return ApiResult.success(null);
+    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+  }
+
+  /// POST /live/goal/cancel — host cancels the active goal.
+  static Future<ApiResult<LiveGoal?>> cancelLiveGoal(String roomId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('POST', '/live/goal/cancel', body: {'roomId': roomId});
+    if (!r.isSuccess) {
+      if (r.isNotFound) return ApiResult.success(null);
+      return ApiResult.error(r.message, r.statusCode);
+    }
+    final d = r.data;
+    if (d is! Map) return ApiResult.success(null);
+    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+  }
+
+  // ---------------------------------------------------------------
+  // Shop (2026-11-29): GET /shop/items, POST /shop/buy,
+  // POST /shop/send — live backend routes (audit-verified).
+  // Buying used to deduct coins on this device only; the server
+  // never heard about it. Now the server charges + grants, and
+  // the app applies ONLY the server-confirmed balance.
+  // ---------------------------------------------------------------
+
+  /// GET /shop/items — the server catalogue (config first,
+  /// then the shop_items table).
+  static Future<ApiResult<List<ShopItem>>> getShopItems() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(AppConfig.shopItems);
+    final r = await _request('GET', '/shop/items');
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    final parsed = _listOf(r.data).map(ShopItem.fromJson).whereType<ShopItem>().toList();
+    if (parsed.isNotEmpty) AppConfig.shopItems = parsed;
+    return ApiResult.success(parsed);
+  }
+
+  /// POST /shop/buy {item_id} -> 201 {grant_id, item_id,
+  /// expires_at, coins (new balance)}. 400 "Not enough coins"
+  /// when the server balance is short — the local balance is
+  /// never deducted first.
+  static Future<ApiResult<Map<String, dynamic>>> buyShopItem(String itemId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('The shop will be available as soon as the service is connected.');
+    final r = await _request('POST', '/shop/buy', money: true, body: {'item_id': itemId});
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    return ApiResult.success(d);
+  }
+
+  /// POST /shop/send {item_id, friend_id} -> 201 (grant to the
+  /// friend; sender pays). `friend_id` is the friend's public
+  /// id (e.g. ML-10001) or username.
+  static Future<ApiResult<Map<String, dynamic>>> sendShopItem({required String itemId, required String friendId}) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Sending items will be available as soon as the service is connected.');
+    final r = await _request('POST', '/shop/send', money: true, body: {'item_id': itemId, 'friend_id': friendId});
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    return ApiResult.success(d);
+  }
+
+  // ---------------------------------------------------------------
+  // Market seller application (2026-11-29): POST
+  // /market/seller-applications -> 201 {id, status: 'pending'}.
+  // Live backend route (Level 10+; a pending application blocks
+  // a second one). The old flow set 'pending' on this device
+  // only and nothing ever approved it.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<Map<String, dynamic>>> applyForSeller() async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Seller applications will be available as soon as the service is connected.');
+    final r = await _request('POST', '/market/seller-applications');
+    if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
+    AppState.instance.applySellerApplication('pending');
+    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
   }
 
   // ---------------------------------------------------------------

@@ -33,13 +33,19 @@ class MarketListing {
     this.isDemo = true,
   });
 
+  /// Parses BOTH shapes: the device-local camelCase form
+  /// (sellerName / priceRs / paymentMethod, persisted by
+  /// AppState) AND the server snake_case form (seller_name /
+  /// price_rs / payment_method, from GET /config
+  /// `market_sellers` and GET /market/listings). Server rows
+  /// are never demo — only an explicit isDemo flag marks one.
   factory MarketListing.fromJson(Map<String, dynamic> j) => MarketListing(
         id: '${j['id'] ?? ''}',
-        sellerName: '${j['sellerName'] ?? ''}',
-        sellerHandle: '${j['sellerHandle'] ?? ''}',
+        sellerName: '${j['seller_name'] ?? j['sellerName'] ?? ''}',
+        sellerHandle: '${j['seller_handle'] ?? j['sellerHandle'] ?? ''}',
         coins: (j['coins'] as num?)?.toInt() ?? 0,
-        priceRs: (j['priceRs'] as num?)?.toInt() ?? 0,
-        paymentMethod: '${j['paymentMethod'] ?? 'Easypaisa'}',
+        priceRs: (j['price_rs'] as num?)?.toInt() ?? (j['priceRs'] as num?)?.toInt() ?? 0,
+        paymentMethod: '${j['payment_method'] ?? j['paymentMethod'] ?? 'Easypaisa'}',
         badge: '${j['badge'] ?? ''}',
         isDemo: j['isDemo'] == true,
       );

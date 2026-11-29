@@ -75,18 +75,6 @@ class _VerificationScreenState extends State<VerificationScreen> {
     showAppSnack(context, 'Request sent to the admin. They review your account quality and decide.');
   }
 
-  void _simulateGrant() {
-    // DEMO ONLY (no backend connected): lets the tick be reviewed
-    // everywhere (profile, chat, live). Labelled as such. Grants a
-    // Monthly tick, as an admin would.
-    AppState.instance.applyVerification(
-      plan: VerificationPlanKind.monthly,
-      expiresAt: DateTime.now().add(const Duration(days: 30)),
-      grantedByAdmin: true,
-    );
-    showAppSnack(context, 'DEMO: tick granted by admin (testing only).');
-  }
-
   String _kycNote(AppState s) {
     return switch (s.kycStatus) {
       KycStatus.approved => '',
@@ -265,13 +253,6 @@ class _VerificationScreenState extends State<VerificationScreen> {
                               ),
                             ),
                           ),
-                          if (!ApiConfig.isConfigured) ...[
-                            const SizedBox(height: 8),
-                            TextButton(
-                              onPressed: _simulateGrant,
-                              child: Text('DEMO: simulate admin grant — Monthly (testing only)', style: ts(11.5, FontWeight.w700, AppColors.textMuted)),
-                            ),
-                          ],
                         ],
                       ),
                     ),

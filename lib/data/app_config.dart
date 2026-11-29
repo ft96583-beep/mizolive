@@ -38,6 +38,28 @@ class PayoutMethod {
   final String brandColor; // hex, no '#'
   final String logoAsset;
   const PayoutMethod({required this.id, required this.name, required this.kind, required this.accountLabel, required this.brandColor, required this.logoAsset});
+
+  /// Admin shape from GET /config -> `payout_methods`:
+  /// {id, name, kind ('wallet' | 'bank'), account_label,
+  /// brand_color, logo_asset}. Unknown kinds fall back to
+  /// 'wallet'; a missing brand/logo still parses (the screen
+  /// draws a letter chip instead).
+  static PayoutMethod? fromJson(Map<String, dynamic> j) {
+    final id = '${j['id'] ?? ''}'.trim();
+    final name = '${j['name'] ?? ''}'.trim();
+    if (id.isEmpty || name.isEmpty) return null;
+    final kind = '${j['kind'] ?? 'wallet'}'.trim().toLowerCase();
+    return PayoutMethod(
+      id: id,
+      name: name,
+      kind: kind == 'bank' ? 'bank' : 'wallet',
+      accountLabel: '${j['account_label'] ?? j['accountLabel'] ?? 'Account number'}'.trim(),
+      brandColor: '${j['brand_color'] ?? j['brandColor'] ?? '475569'}'.trim(),
+      logoAsset: '${j['logo_asset'] ?? j['logoAsset'] ?? 'assets/brand/bank.png'}'.trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'account_label': accountLabel, 'brand_color': brandColor, 'logo_asset': logoAsset};
 }
 
 /// One manual payment method (Batch 3). The admin sets the 5
@@ -337,6 +359,22 @@ class HomeBanner {
   Map<String, dynamic> toJson() => {'id': id, 'title': title, 'subtitle': subtitle, 'image_url': imageUrl, 'target': target};
 }
 
+/// One level → seats band (GET /config -> `levels_seats`).
+class LevelSeatBand {
+  final int minLevel;
+  final int maxLevel;
+  final int seats;
+  const LevelSeatBand({required this.minLevel, required this.maxLevel, required this.seats});
+
+  static LevelSeatBand? fromJson(Map<String, dynamic> j) {
+    final min = (j['min_level'] as num?)?.toInt() ?? (j['minLevel'] as num?)?.toInt();
+    final max = (j['max_level'] as num?)?.toInt() ?? (j['maxLevel'] as num?)?.toInt();
+    final seats = (j['seats'] as num?)?.toInt();
+    if (min == null || max == null || seats == null || seats <= 0) return null;
+    return LevelSeatBand(minLevel: min, maxLevel: max, seats: seats);
+  }
+}
+
 /// Admin-manageable app configuration.
 ///
 /// The values below are the LOCAL defaults. When the backend is
@@ -360,9 +398,38 @@ class AppConfig {
   /// Default seat count for a new audio room.
   static const int defaultAudioSeats = 8;
 
-  /// Seats a host may open, by host level. Seats grow with level
-  /// (admin-managed rule — the admin panel edits these bands).
+  // ---------------------------------------------------------------
+  // Live goal bar (2026-11-29, Boss-approved)
+  // ---------------------------------------------------------------
+
+  /// Live goal feature on/off (GET /config ->
+  /// `live_goal_enabled`). When off, Go Live shows no goal
+  /// picker and the room shows no goal bar.
+  static bool liveGoalEnabled = true;
+
+  /// Admin cap for a host-set goal target, in diamonds
+  /// (GET /config -> `live_goal_max_diamonds`). A custom target
+  /// above this is clamped, never sent as-is.
+  static int liveGoalMaxDiamonds = 10000;
+
+  /// Preset goal targets offered at Go Live
+  /// (GET /config -> `live_goal_default_targets`).
+  static List<int> liveGoalDefaultTargets = [100, 500, 1000];
+
+  /// One level → seats band from GET /config -> `levels_seats`:
+  /// {min_level, max_level, seats}. Empty = the built-in bands
+  /// in [seatsForLevel] (the server seed matches them).
+  static List<LevelSeatBand> levelSeatBands = [];
+
+  /// Seats a host may open, by host level. The admin's
+  /// `levels_seats` bands win when the server sent any;
+  /// otherwise the built-in bands below (identical to the
+  /// server seed: 1–9 → 2, 10–19 → 4, 20–29 → 8, 30–39 → 16,
+  /// 40+ → 32).
   static int seatsForLevel(int level) {
+    for (final b in levelSeatBands) {
+      if (level >= b.minLevel && level <= b.maxLevel) return b.seats;
+    }
     if (level >= 40) return 32;
     if (level >= 30) return 16;
     if (level >= 20) return 8;
@@ -778,6 +845,60 @@ class AppConfig {
   ];
 
   // ---------------------------------------------------------------
+  // Coin recharge packages (GET /config -> `coin_packages`).
+  // ---------------------------------------------------------------
+
+  /// Coin packages the admin set. The built-in list below is the
+  /// default until the server sends a non-empty list (the server
+  /// seed matches it coin-for-coin). The Wallet screen reads
+  /// [coinPackages], never the catalogue directly.
+  static List<CoinPackage> coinPackages = List.of(AppData.coinPackages);
+
+  // ---------------------------------------------------------------
+  // Startup enforcement (GET /config -> maintenance_mode,
+  // min_app_version, force_update_url, apk_*, home_popup_text).
+  // ---------------------------------------------------------------
+
+  /// True = the admin closed the app for maintenance. main.dart
+  /// shows the maintenance screen instead of login/home.
+  static bool maintenanceMode = false;
+
+  /// Minimum app version the server accepts (semver, e.g.
+  /// '1.2.0'). A running app older than this gets the
+  /// force-update prompt. Empty = no minimum enforced.
+  static String minAppVersion = '';
+
+  /// Where the force-update prompt sends the user (usually the
+  /// APK download / store link). Empty = fall back to [apkUrl].
+  static String forceUpdateUrl = '';
+
+  /// Latest APK download URL (admin panel APK & Landing).
+  static String apkUrl = '';
+
+  /// Latest APK version (semver). Newer than the running app =
+  /// "update available" notice. Empty = unknown, no notice.
+  static String apkVersion = '';
+
+  /// Latest APK size in bytes (shown in the update notice).
+  static int apkSizeBytes = 0;
+
+  /// One-time announcement the admin set. Shown once per distinct
+  /// text (main.dart remembers what it already showed).
+  static String homePopupText = '';
+
+  /// Support ticket categories (GET /config ->
+  /// `support_categories`). The backend does NOT send this key
+  /// yet — until it does, the built-in five labels below are the
+  /// categories (see SupportService.categories).
+  static List<String> supportCategories = const [
+    'Account',
+    'Payment',
+    'Live/PK',
+    'Gifts',
+    'Other',
+  ];
+
+  // ---------------------------------------------------------------
   // Languages (Batch 2, system 6) — GET /config.
   // ---------------------------------------------------------------
 
@@ -853,6 +974,17 @@ class AppConfig {
     if (seatOpts is List && seatOpts.isNotEmpty) {
       final parsed = seatOpts.whereType<num>().map((e) => e.toInt()).where((n) => n > 0).toList();
       if (parsed.isNotEmpty) audioSeatOptions = parsed;
+    }
+    // Live goal bar — admin-managed on/off, cap and presets.
+    // No hardcoded money values: every number comes from here.
+    final goalOn = j['live_goal_enabled'];
+    if (goalOn is bool) liveGoalEnabled = goalOn;
+    final goalMax = j['live_goal_max_diamonds'];
+    if (goalMax is num && goalMax.toInt() >= 1) liveGoalMaxDiamonds = goalMax.toInt();
+    final goalTargets = j['live_goal_default_targets'];
+    if (goalTargets is List && goalTargets.isNotEmpty) {
+      final parsed = goalTargets.whereType<num>().map((e) => e.toInt()).where((n) => n > 0).toList();
+      if (parsed.isNotEmpty) liveGoalDefaultTargets = parsed;
     }
     final plans = j['verification_plans'];
     if (plans is List && plans.isNotEmpty) {
@@ -1013,5 +1145,63 @@ class AppConfig {
       }
       paymentMethods = parsed;
     }
+    // Agency + payout + admin-control wiring (2026-11-29):
+    // coin packages, payout methods, level seat bands and the
+    // startup-enforcement keys all come from /config. An empty
+    // list from the server means "admin has not set this yet" —
+    // the built-in defaults stay (never wipe to empty).
+    final pkgs = j['coin_packages'];
+    if (pkgs is List && pkgs.isNotEmpty) {
+      final parsed = <CoinPackage>[];
+      for (final raw in pkgs) {
+        if (raw is Map) {
+          final p = CoinPackage.fromJson(raw.cast<String, dynamic>());
+          if (p != null) parsed.add(p);
+        }
+      }
+      if (parsed.isNotEmpty) coinPackages = parsed;
+    }
+    final pm = j['payout_methods'];
+    if (pm is List && pm.isNotEmpty) {
+      final parsed = <PayoutMethod>[];
+      for (final raw in pm) {
+        if (raw is Map) {
+          final m = PayoutMethod.fromJson(raw.cast<String, dynamic>());
+          if (m != null) parsed.add(m);
+        }
+      }
+      if (parsed.isNotEmpty) payoutMethods = parsed;
+    }
+    final bands = j['levels_seats'];
+    if (bands is List && bands.isNotEmpty) {
+      final parsed = <LevelSeatBand>[];
+      for (final raw in bands) {
+        if (raw is Map) {
+          final b = LevelSeatBand.fromJson(raw.cast<String, dynamic>());
+          if (b != null) parsed.add(b);
+        }
+      }
+      if (parsed.isNotEmpty) levelSeatBands = parsed;
+    }
+    final cats = j['support_categories'];
+    if (cats is List && cats.isNotEmpty) {
+      final parsed = cats.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
+      if (parsed.isNotEmpty) supportCategories = parsed;
+    }
+    final maint = j['maintenance_mode'];
+    if (maint is bool) maintenanceMode = maint;
+    if (maint is String) maintenanceMode = maint.trim().toLowerCase() == 'true' || maint.trim() == '1';
+    final minVer = j['min_app_version'];
+    if (minVer is String) minAppVersion = minVer.trim();
+    final forceUrl = j['force_update_url'];
+    if (forceUrl is String) forceUpdateUrl = forceUrl.trim();
+    final apkU = j['apk_url'];
+    if (apkU is String) apkUrl = apkU.trim();
+    final apkV = j['apk_version'];
+    if (apkV is String) apkVersion = apkV.trim();
+    final apkS = j['apk_size_bytes'];
+    if (apkS is num) apkSizeBytes = apkS.toInt();
+    final popup = j['home_popup_text'];
+    if (popup is String) homePopupText = popup.trim();
   }
 }

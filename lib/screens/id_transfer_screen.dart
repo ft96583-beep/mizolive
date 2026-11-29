@@ -219,7 +219,7 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
                         const SizedBox(height: 13),
                         GradientButton(label: 'Send coins', icon: Icons.send_rounded, onTap: _send),
                         const SizedBox(height: 9),
-                        Text('Demo: transfers are recorded on this device until the backend confirms real ones.', style: ts(11, FontWeight.w600, AppColors.textMuted, height: 1.4)),
+                        Text('Coin transfers are recorded on this device. The backend\'s POST /id-transfers is an ID-ownership request, not a coin transfer, so no coins move on the server yet.', style: ts(11, FontWeight.w600, AppColors.textMuted, height: 1.4)),
                       ],
                     ),
                   ),

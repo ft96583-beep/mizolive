@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -54,6 +56,14 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   /// admin-managed in AppConfig).
   int _seatCount = AppConfig.defaultAudioSeats;
 
+  /// Live goal (optional, 2026-11-29): the host picks a diamond
+  /// target before going live — null = no goal. Presets come
+  /// from the admin (`AppConfig.liveGoalDefaultTargets`); a
+  /// custom value is clamped to `liveGoalMaxDiamonds`. The goal
+  /// is set on the room AFTER createRoom succeeds (see _start).
+  int? _goalTarget;
+  final _goalCustom = TextEditingController();
+
   int get _maxSeats => AppConfig.seatsForLevel(AppState.instance.userLevel);
 
   @override
@@ -62,11 +72,16 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
     // Fix 2: never start on a seat count this host's level cannot
     // use (the default was 8 even at Level 1, whose max is 2).
     if (_seatCount > _maxSeats) _seatCount = _maxSeats;
+    // Agency + payout wiring (2026-11-29): ask the server for
+    // the real live-approval status when Go Live opens, so an
+    // admin decision made since last time is honoured here.
+    unawaited(ApiService.getLiveApprovalStatus());
   }
 
   @override
   void dispose() {
     _title.dispose();
+    _goalCustom.dispose();
     _useFront.dispose();
     super.dispose();
   }
@@ -129,6 +144,14 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
     final roomId = '${created['roomId'] ?? 'my-room'}';
     final channel = '${created['channel'] ?? roomId}';
     final room = LiveRoom(id: roomId, channel: channel, host: _me, title: title, category: _category, viewers: 0, seed: AppState.instance.userSeed, isAudio: _audioOnly);
+    // Live goal (optional): set it on the room the server just
+    // created, so the bar is live from the first second. A failed
+    // set never blocks going live — the room still opens.
+    if (_goalTarget != null) {
+      final g = await ApiService.setLiveGoal(roomId: roomId, targetDiamonds: _goalTarget!);
+      if (!mounted) return;
+      if (g.isError) showAppSnack(context, 'Room is live, but the goal could not be set: ${g.message}');
+    }
     // Release the setup camera before the room opens its own.
     setState(() => _cameraOn = false);
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -442,6 +465,63 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               ),
             ],
             const SizedBox(height: 14),
+            // ---- Live goal (optional) ----
+            // Admin-gated: hidden entirely when the feature is
+            // off. Presets are admin-managed; a custom value is
+            // clamped to the admin max — never sent raw.
+            if (AppConfig.liveGoalEnabled) ...[
+              FadeSlideIn(
+                index: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Live goal (optional)', style: ts(12.5, FontWeight.w800, AppColors.textSecondary)),
+                    const SizedBox(height: 9),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _goalChip('No goal', _goalTarget == null, () => setState(() {
+                                _goalTarget = null;
+                                _goalCustom.clear();
+                              })),
+                          ...AppConfig.liveGoalDefaultTargets.map((n) => _goalChip(
+                                '$n',
+                                _goalTarget == n,
+                                () => setState(() {
+                                  _goalTarget = n;
+                                  _goalCustom.clear();
+                                }),
+                              )),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    TextField(
+                      controller: _goalCustom,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Custom goal (diamonds)',
+                        hintText: 'e.g. 250 — max ${AppConfig.liveGoalMaxDiamonds}',
+                        prefixIcon: const Icon(Icons.diamond_rounded, size: 20),
+                      ),
+                      onChanged: (v) {
+                        final n = int.tryParse(v.trim());
+                        setState(() {
+                          _goalTarget = n == null ? null : n.clamp(1, AppConfig.liveGoalMaxDiamonds);
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'Viewers see a progress bar in the room — it moves only when real gifts arrive.',
+                      style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             FadeSlideIn(
               index: 5,
               child: GradientButton(
@@ -489,6 +569,27 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
         const SizedBox(width: 9),
         Text(label, style: ts(15, FontWeight.w900, AppColors.textPrimary)),
       ],
+    );
+  }
+
+  /// Text-only preset chip for the live goal picker (same look
+  /// as the category chips in Step 2).
+  Widget _goalChip(String label, bool sel, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Pressable(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: sel ? AppColors.primarySoft : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
+          ),
+          child: Text(label, style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary)),
+        ),
+      ),
     );
   }
 

@@ -18,35 +18,45 @@ class _PremiumPlan {
   const _PremiumPlan({required this.id, required this.name, required this.priceRs, required this.period, required this.colors, required this.perks});
 }
 
-const _plans = [
-  _PremiumPlan(
-    id: 'vip-silver',
-    name: 'Silver',
-    priceRs: 299,
-    period: '/month',
-    colors: [Color(0xFFC7D2DC), Color(0xFF7E8FA0)],
-    perks: ['Silver name frame', 'Premium badge on profile', 'Priority in chat'],
-  ),
-  _PremiumPlan(
-    id: 'vip-gold',
-    name: 'Gold',
-    priceRs: 599,
-    period: '/month',
-    colors: [Color(0xFFFFD34D), Color(0xFFC07F00)],
-    perks: ['Golden name frame & entry banner', 'Premium badge + chat bubble style', 'Priority support', 'Exclusive gift discounts'],
-  ),
-  _PremiumPlan(
-    id: 'vip-diamond',
-    name: 'Diamond',
-    // Batch 3 — video frame 008 shows Rs 1999/month on Boss's
-    // phone (the v1.2 source had 1299). Kept in sync with
-    // AppConfig.vipTiers below; the admin can change it via /config.
-    priceRs: 1999,
-    period: '/month',
-    colors: [Color(0xFF67E8F9), Color(0xFF2563EB)],
-    perks: ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line'],
-  ),
-];
+/// Premium plans come from the ADMIN, not from this file:
+/// GET /config -> `vip_tiers` (AppConfig.vipTiers). The local
+/// list below is only the fallback for when the server sent no
+/// tiers at all (it always sends them — the seed has all three).
+/// Colours are presentation only; price, period and perks are
+/// the admin's. The old hardcoded Rs 299 / 599 / 1999 list is
+/// gone — the server's tiers are Rs 499 / 999 / 1999.
+List<_PremiumPlan> _plansFromTiers() {
+  const fallbackPerks = {
+    'vip-silver': ['Silver name frame', 'Premium badge on profile', 'Priority in chat'],
+    'vip-gold': ['Golden name frame & entry banner', 'Premium badge + chat bubble style', 'Priority support', 'Exclusive gift discounts'],
+    'vip-diamond': ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line'],
+  };
+  const fallbackColors = {
+    'vip-silver': [Color(0xFFC7D2DC), Color(0xFF7E8FA0)],
+    'vip-gold': [Color(0xFFFFD34D), Color(0xFFC07F00)],
+    'vip-diamond': [Color(0xFF67E8F9), Color(0xFF2563EB)],
+  };
+  final tiers = AppConfig.vipTiers;
+  if (tiers.isEmpty) {
+    return const [
+      _PremiumPlan(id: 'vip-silver', name: 'Silver', priceRs: 299, period: '/month', colors: [Color(0xFFC7D2DC), Color(0xFF7E8FA0)], perks: ['Silver name frame', 'Premium badge on profile', 'Priority in chat']),
+      _PremiumPlan(id: 'vip-gold', name: 'Gold', priceRs: 599, period: '/month', colors: [Color(0xFFFFD34D), Color(0xFFC07F00)], perks: ['Golden name frame & entry banner', 'Premium badge + chat bubble style', 'Priority support', 'Exclusive gift discounts']),
+      _PremiumPlan(id: 'vip-diamond', name: 'Diamond', priceRs: 1999, period: '/month', colors: [Color(0xFF67E8F9), Color(0xFF2563EB)], perks: ['Diamond frame & animated entry', 'All Gold perks', 'Top placement in rooms', 'Dedicated support line']),
+    ];
+  }
+  return tiers
+      .map(
+        (t) => _PremiumPlan(
+          id: t.id,
+          name: t.name,
+          priceRs: t.priceRs,
+          period: t.period,
+          colors: fallbackColors[t.id] ?? const [Color(0xFFF5B301), Color(0xFFFF7A1A)],
+          perks: t.perks.isNotEmpty ? t.perks : (fallbackPerks[t.id] ?? const <String>[]),
+        ),
+      )
+      .toList();
+}
 
 /// Premium Club. Subscribing runs the REAL checkout: backend order
 /// → JazzCash/EasyPaisa handoff → server confirmation. Only a
@@ -64,6 +74,16 @@ class PremiumScreen extends StatefulWidget {
 class _PremiumScreenState extends State<PremiumScreen> {
   int _selected = 1;
   bool _preparing = false;
+
+  /// Plans from the admin's vip_tiers (see _plansFromTiers).
+  /// The selection is clamped — an admin with fewer tiers than
+  /// the saved index must never crash the screen.
+  List<_PremiumPlan> get _plans {
+    final plans = _plansFromTiers();
+    if (_selected >= plans.length) _selected = plans.length - 1;
+    if (_selected < 0) _selected = 0;
+    return plans;
+  }
 
   Future<void> _subscribe() async {
     if (_preparing) return;

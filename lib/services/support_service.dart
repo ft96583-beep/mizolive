@@ -1,10 +1,11 @@
+import '../data/app_config.dart';
 import 'api_service.dart';
 
 /// One support ticket, as returned by GET /support/tickets/mine.
-/// Parsing is defensive on purpose: the backend endpoints are
-/// still pending (see ApiService.createSupportTicket), so any
-/// field may be missing or differently shaped when they land —
-/// the screen must never crash on a ticket it cannot parse.
+/// Parsing is defensive on purpose: any field may be missing or
+/// differently shaped — the screen must never crash on a ticket
+/// it cannot parse. The endpoints are LIVE (backend audit
+/// 2026-11-29: POST /support/tickets -> 201, GET /mine -> 200).
 class SupportTicket {
   final String id;
   final String category;
@@ -45,14 +46,12 @@ class SupportTicket {
 /// (ok, ticketId, error) for create; (ok, tickets, error) for list.
 class SupportService {
   /// Categories the user picks from when filing a ticket. These
-  /// are the app's labels — the backend stores them as-is.
-  static const List<String> categories = [
-    'Account',
-    'Payment',
-    'Live/PK',
-    'Gifts',
-    'Other',
-  ];
+  /// are the app's labels — the backend stores them as-is. When
+  /// the admin sends `support_categories` via /config, those
+  /// win; until then (the backend does not send that key yet)
+  /// the five agreed labels below are used.
+  static List<String> get categories =>
+      AppConfig.supportCategories.isNotEmpty ? AppConfig.supportCategories : const ['Account', 'Payment', 'Live/PK', 'Gifts', 'Other'];
 
   /// The address the "Email support" button writes to lives in
   /// AppConfig.supportEmail (set by the admin via /config); when

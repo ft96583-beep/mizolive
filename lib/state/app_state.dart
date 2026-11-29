@@ -107,6 +107,15 @@ class AppState extends ChangeNotifier {
   static const _kTradeHistory = 'pl_trade_history';
   static const _kPendingAvatar = 'pl_pending_avatar';
   static const _kTransfers = 'pl_id_transfers';
+  // Agency + payout wiring (2026-11-29): Settings toggles
+  // persist in SharedPreferences (they used to be plain
+  // setState and vanished when the screen closed).
+  static const _kLiveAlerts = 'pl_settings_live_alerts';
+  static const _kGiftAlerts = 'pl_settings_gift_alerts';
+  static const _kMessageAlerts = 'pl_settings_message_alerts';
+  static const _kShowOnline = 'pl_settings_show_online';
+  static const _kDmFromAnyone = 'pl_settings_dm_from_anyone';
+  static const _kDataSaver = 'pl_settings_data_saver';
   // Batch 2 (live approval / KYC / blue tick) — device-local
   // demo state until the backend owns it.
   static const _kLiveApproval = 'pl_live_approval';
@@ -398,6 +407,51 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Settings toggles (2026-11-29) — persisted, never just
+  // setState. Defaults match the old screen defaults.
+  bool liveAlerts = true;
+  bool giftAlerts = true;
+  bool messageAlerts = true;
+  bool showOnline = true;
+  bool dmFromAnyone = false;
+  bool dataSaver = false;
+
+  void setLiveAlerts(bool v) {
+    liveAlerts = v;
+    _persist((p) => p.setBool(_kLiveAlerts, v));
+    notifyListeners();
+  }
+
+  void setGiftAlerts(bool v) {
+    giftAlerts = v;
+    _persist((p) => p.setBool(_kGiftAlerts, v));
+    notifyListeners();
+  }
+
+  void setMessageAlerts(bool v) {
+    messageAlerts = v;
+    _persist((p) => p.setBool(_kMessageAlerts, v));
+    notifyListeners();
+  }
+
+  void setShowOnline(bool v) {
+    showOnline = v;
+    _persist((p) => p.setBool(_kShowOnline, v));
+    notifyListeners();
+  }
+
+  void setDmFromAnyone(bool v) {
+    dmFromAnyone = v;
+    _persist((p) => p.setBool(_kDmFromAnyone, v));
+    notifyListeners();
+  }
+
+  void setDataSaver(bool v) {
+    dataSaver = v;
+    _persist((p) => p.setBool(_kDataSaver, v));
+    notifyListeners();
+  }
+
   bool isPremium = false;
   String premiumPlanName = '';
 
@@ -660,6 +714,20 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Server-confirmed shop purchase (POST /shop/buy -> 201):
+  /// the server already charged the coins and granted the item,
+  /// so this only records ownership and applies the server's
+  /// balance — it never deducts locally (that would charge
+  /// twice). Call only after ApiService.buyShopItem succeeds.
+  void applyServerShopPurchase(ShopItem item, {int? coins}) {
+    ownedShopItemIds.add(item.id);
+    _persist((p) => p.setStringList(_kOwnedShopItems, ownedShopItemIds.toList()));
+    if (coins != null) {
+      this.coins = coins;
+    }
+    notifyListeners();
+  }
+
   /// Equips an owned frame (null = take the frame off).
   void equipFrame(String? itemId) {
     if (itemId != null && !ownedShopItemIds.contains(itemId)) return;
@@ -851,6 +919,18 @@ class AppState extends ChangeNotifier {
     if (!canApplyForSeller || sellerApplicationStatus != 'none') return;
     sellerApplicationStatus = 'pending';
     _persist((p) => p.setString(_kSellerApplication, 'pending'));
+    notifyListeners();
+  }
+
+  /// Sets the seller-application status from the server
+  /// (POST /market/seller-applications -> 201 'pending'; the
+  /// admin's approve/reject arrives via /users/me or a fresh
+  /// application check). The old local-only applyForSeller
+  /// stays as the offline path.
+  void applySellerApplication(String status) {
+    if (sellerApplicationStatus == status) return;
+    sellerApplicationStatus = status;
+    _persist((p) => p.setString(_kSellerApplication, status));
     notifyListeners();
   }
 
@@ -1161,6 +1241,13 @@ class AppState extends ChangeNotifier {
       youtubeUrl = prefs.getString(_kYoutubeUrl) ?? '';
       isPrivateAccount = prefs.getBool(_kPrivateAccount) ?? false;
       warnOnNewMessage = prefs.getBool(_kWarnNewMessage) ?? false;
+      // Agency + payout wiring (2026-11-29): Settings toggles.
+      liveAlerts = prefs.getBool(_kLiveAlerts) ?? true;
+      giftAlerts = prefs.getBool(_kGiftAlerts) ?? true;
+      messageAlerts = prefs.getBool(_kMessageAlerts) ?? true;
+      showOnline = prefs.getBool(_kShowOnline) ?? true;
+      dmFromAnyone = prefs.getBool(_kDmFromAnyone) ?? false;
+      dataSaver = prefs.getBool(_kDataSaver) ?? false;
       myCallPricePerMinCoins = prefs.getInt(_kCallPricePerMin) ?? 0;
       final livesRaw = prefs.getString(_kHostedLives);
       if (livesRaw != null && livesRaw.isNotEmpty) {

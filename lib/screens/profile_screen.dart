@@ -524,6 +524,34 @@ class ProfileScreen extends StatelessWidget {
               reward > 0 ? 'Referral reward: $reward coins per friend (set by the admin).' : 'The admin has not set a referral reward yet — the code still tracks your invites.',
               style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.4),
             ),
+            const SizedBox(height: 12),
+            FutureBuilder<ApiResult<ReferralStats?>>(
+              future: ApiService.getMyReferrals(),
+              builder: (ctx2, snap) {
+                final stats = (snap.data?.isSuccess == true) ? snap.data!.data : null;
+                if (stats == null) return const SizedBox.shrink();
+                Widget stat(String v, String l) => Expanded(
+                      child: Column(
+                        children: [
+                          Text(v, style: ts(17, FontWeight.w900, AppColors.primaryText)),
+                          const SizedBox(height: 2),
+                          Text(l, style: ts(11, FontWeight.w600, AppColors.textMuted)),
+                        ],
+                      ),
+                    );
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+                  child: Row(
+                    children: [
+                      stat('${stats.total}', 'Joined'),
+                      stat('${stats.counted}', 'Counted'),
+                      stat('${stats.rewardTotal}', 'Coins earned'),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 16),
             GradientButton(
               label: 'Copy share message',

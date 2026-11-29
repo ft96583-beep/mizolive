@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
+import '../data/live_goal.dart';
 import '../state/app_state.dart';
 import '../services/agora_service.dart';
 import '../services/api_service.dart';
@@ -14,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/gift_sheet.dart';
 import '../widgets/gift_animation.dart';
 import '../widgets/hearts.dart';
+import '../widgets/live_goal_bar.dart';
 import '../widgets/local_camera.dart';
 import '../widgets/payment_flow.dart';
 import '../widgets/seat_widgets.dart';
@@ -93,6 +95,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   GiftItem? _comboGift;
   int _comboCount = 0;
   Timer? _comboTimer;
+
+  // Live goal bar (2026-11-29): the server's goal for this room
+  // (null = no goal set). Polled every 10 s — the bar moves ONLY
+  // when the server says a verified gift landed. [_goal] is
+  // replaced wholesale on every poll; the celebration fires
+  // exactly on the active -> completed transition.
+  LiveGoal? _goal;
+  Timer? _goalTimer;
+  bool _showGoalCelebration = false;
+  Timer? _goalCelebrationTimer;
   late final RoomGuestController _guests = widget.guests ?? RoomGuestController(3);
 
   Host get _host => widget.room.host;
@@ -118,6 +130,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     });
     // Batch 7 (F-01): PK rooms open with the countdown running.
     if (widget.room.isPk) _startPkTimer();
+    // Live goal bar: first read now, then every 10 s. Cheap on
+    // the server (one small query) and the only way the bar can
+    // move — a gift the server never saw cannot move it.
+    unawaited(_refreshGoal());
+    _goalTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshGoal());
     // Batch 13 — Agora: join the room's channel when live
     // streaming is available (backend + App ID). Otherwise the
     // room keeps its honest local preview — nothing here blocks
@@ -208,6 +225,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _clock?.cancel();
     _comboTimer?.cancel();
     _pkTimer?.cancel();
+    _goalTimer?.cancel();
+    _goalCelebrationTimer?.cancel();
     _input.dispose();
     _scroll.dispose();
     _heartsBurst.dispose();
@@ -455,6 +474,178 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  // --- Live goal bar ---------------------------------------------
+
+  /// Poll GET /live/goal and show exactly what the server
+  /// returns. A failed read leaves the last known goal in place
+  /// (no flicker); a null goal hides the bar.
+  Future<void> _refreshGoal() async {
+    final r = await ApiService.getLiveGoal(widget.room.id);
+    if (!mounted) return;
+    if (!r.isSuccess) return;
+    final next = r.data;
+    if (next == null) {
+      if (_goal != null) setState(() => _goal = null);
+      return;
+    }
+    final celebrate = LiveGoal.newlyCompleted(_goal, next);
+    setState(() => _goal = next);
+    if (celebrate) _celebrateGoal();
+  }
+
+  /// Goal-complete celebration: a banner over the video for a
+  /// few seconds (host + viewers both see it). The host can
+  /// then set a new goal from the bar itself.
+  void _celebrateGoal() {
+    _goalCelebrationTimer?.cancel();
+    setState(() => _showGoalCelebration = true);
+    _goalCelebrationTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _showGoalCelebration = false);
+    });
+  }
+
+  Widget _goalBar() {
+    final goal = _goal;
+    if (goal == null || !goal.showBar) return const SizedBox.shrink();
+    return LiveGoalBar(
+      goal: goal,
+      isHost: _iAmHost,
+      onSetNewGoal: _iAmHost ? _showSetGoalDialog : null,
+      onCancelGoal: _iAmHost ? _cancelGoal : null,
+    );
+  }
+
+  Future<void> _cancelGoal() async {
+    final r = await ApiService.cancelLiveGoal(widget.room.id);
+    if (!mounted) return;
+    if (r.isError) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    await _refreshGoal();
+  }
+
+  /// Host sets a new goal after the previous one completed.
+  /// Presets are admin-managed; a custom value is clamped to
+  /// the admin max — never sent raw.
+  Future<void> _showSetGoalDialog() async {
+    int? picked;
+    final custom = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setDState) => AlertDialog(
+          title: Text('Set a new goal', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('How many diamonds should the room aim for?', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: AppConfig.liveGoalDefaultTargets.map((n) {
+                  final sel = picked == n;
+                  return Pressable(
+                    onTap: () => setDState(() {
+                      picked = n;
+                      custom.clear();
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: sel ? AppColors.primarySoft : AppColors.surfaceAlt,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
+                      ),
+                      child: Text('$n', style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: custom,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Custom goal (diamonds)',
+                  hintText: 'Max ${AppConfig.liveGoalMaxDiamonds}',
+                  prefixIcon: const Icon(Icons.diamond_rounded, size: 20),
+                ),
+                onChanged: (v) {
+                  final n = int.tryParse(v.trim());
+                  setDState(() => picked = n == null ? null : n.clamp(1, AppConfig.liveGoalMaxDiamonds));
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+            TextButton(
+              onPressed: picked == null ? null : () => Navigator.of(dctx).pop(true),
+              child: Text('Set goal', style: ts(13.5, FontWeight.w800, AppColors.primaryText)),
+            ),
+          ],
+        ),
+      ),
+    );
+    custom.dispose();
+    if (ok != true || picked == null || !mounted) return;
+    final r = await ApiService.setLiveGoal(roomId: widget.room.id, targetDiamonds: picked!);
+    if (!mounted) return;
+    if (r.isError) {
+      showAppSnack(context, r.message);
+      return;
+    }
+    await _refreshGoal();
+  }
+
+  /// Goal-complete celebration banner over the video (host +
+  /// viewers). Tapping it dismisses it early.
+  Widget _goalCelebrationBanner() {
+    final goal = _goal;
+    return Positioned(
+      left: 16,
+      right: 16,
+      top: 120,
+      child: Pressable(
+        onTap: () {
+          _goalCelebrationTimer?.cancel();
+          setState(() => _showGoalCelebration = false);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            gradient: AppColors.liveGradient,
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.celebration_rounded, size: 26, color: Colors.white),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Goal complete!', style: ts(15, FontWeight.w900, Colors.white)),
+                    const SizedBox(height: 2),
+                    Text(
+                      goal == null ? 'The room smashed the goal!' : 'The room smashed the ${goal.targetDiamonds}-diamond goal!',
+                      style: ts(12, FontWeight.w600, Colors.white.withValues(alpha: 0.9)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _endLive() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -571,6 +762,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 // pixel-fixed and the bar already shows LIVE).
                 if (_iAmHost && !_agoraLive && !_pkActive) _demoPreviewPill(),
                 if (widget.room.isPk || _pkOpponentName != null) _pkBar(),
+                // Live goal bar (host + viewers): server totals
+                // only, polled every 10 s (see _refreshGoal).
+                if (_goal != null && _goal!.showBar) _goalBar(),
                 // Batch 10 (design picture): green LIVE pill at
                 // the top-left of the video, just under the score
                 // bar, during a PK.
@@ -610,6 +804,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           ),
           Positioned.fill(child: IgnorePointer(child: HeartsOverlay(burst: _heartsBurst))),
           if (_comboCount > 1) _comboOverlay(),
+          if (_showGoalCelebration) _goalCelebrationBanner(),
           // Multi-guest side rail (video issue #13): seats live on
           // the right edge now, with the live like count. Batch 8
           // (H-16): the rail HIDES during a PK — no one can be

@@ -25,9 +25,11 @@ import 'crop_photo_screen.dart';
 /// this device only the last 4 digits are kept (AppState), and
 /// the screen shows the masked form "•••• •••• 1234".
 ///
-/// In demo mode (no backend) there is no admin yet, so the
-/// pending view offers an explicitly labelled DEMO button to
-/// simulate the admin's verification for review.
+/// Status is always the server's: the screen calls
+/// GET /kyc/status when it opens and again after a submit, so an
+/// admin approve/reject shows up without re-submitting. There is
+/// no demo/simulate button in the shipped app — a fake
+/// admin-approval in a money/KYC flow is never acceptable.
 class KycScreen extends StatefulWidget {
   const KycScreen({super.key});
 
@@ -51,6 +53,10 @@ class _KycScreenState extends State<KycScreen> {
     // Batch 11: no screenshots / screen recording while CNIC
     // documents are on screen.
     unawaited(ScreenSecurity.setSecure(true));
+    // Agency + payout wiring (2026-11-29): ask the server for
+    // the real status as soon as the screen opens — an admin
+    // approve/reject must show without re-submitting.
+    unawaited(ApiService.getKycStatus());
   }
 
   @override
@@ -199,14 +205,10 @@ class _KycScreenState extends State<KycScreen> {
       setState(() => _error = r.message);
       return;
     }
+    // Submitted — ask the server for the fresh status right
+    // away (pending, with the admin's decision to follow).
+    unawaited(ApiService.getKycStatus());
     showAppSnack(context, 'KYC submitted — an admin will verify it manually.');
-  }
-
-  void _simulateApproval() {
-    // DEMO ONLY (no backend connected): lets the flow be
-    // reviewed end to end. Labelled as such on the button.
-    AppState.instance.applyKyc(status: KycStatus.approved);
-    setState(() {});
   }
 
   @override
@@ -288,13 +290,6 @@ class _KycScreenState extends State<KycScreen> {
                       ),
                     ),
                   ),
-                  if (!ApiConfig.isConfigured) ...[
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: _simulateApproval,
-                      child: Text('DEMO: simulate admin verification (testing only)', style: ts(12.5, FontWeight.w700, AppColors.textMuted)),
-                    ),
-                  ],
                 ] else ...[
                   if (s.kycStatus == KycStatus.rejected && s.kycRejectReason != null) ...[
                     FadeSlideIn(

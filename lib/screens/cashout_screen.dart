@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/app_config.dart';
+import '../data/catalog.dart';
 import '../services/api_service.dart';
 import '../services/device_integrity.dart';
 import '../services/security.dart';
@@ -51,6 +52,13 @@ class _CashoutScreenState extends State<CashoutScreen> {
   PayoutMethod _method = AppConfig.payoutMethods.first;
   bool _busy = false;
 
+  // My payouts (GET /wallet/payouts): the admin's decision per
+  // request — pending / approved / rejected / paid.
+  List<PayoutRequest> _payouts = [];
+  bool _payoutsLoading = false;
+  String? _payoutsError;
+  String? _submittedPayoutId;
+
   static const _bankNames = [
     'Meezan Bank',
     'UBL',
@@ -72,6 +80,24 @@ class _CashoutScreenState extends State<CashoutScreen> {
     // Batch 11: no screenshots / screen recording while payout
     // details are on screen.
     unawaited(ScreenSecurity.setSecure(true));
+    unawaited(_loadPayouts());
+  }
+
+  Future<void> _loadPayouts() async {
+    setState(() {
+      _payoutsLoading = true;
+      _payoutsError = null;
+    });
+    final r = await ApiService.getMyPayouts();
+    if (!mounted) return;
+    setState(() {
+      _payoutsLoading = false;
+      if (r.isSuccess) {
+        _payouts = r.data ?? const [];
+      } else {
+        _payoutsError = r.message;
+      }
+    });
   }
 
   @override
@@ -223,7 +249,18 @@ class _CashoutScreenState extends State<CashoutScreen> {
       return;
     }
     setState(() => _busy = true);
-    final r = await ApiService.requestPayout(diamonds, _method.name);
+    // The account details go to the server now (holder name,
+    // phone, account number / IBAN, bank). `method` is the
+    // method ID — the server rejects unknown ids, and the old
+    // call sent the display name.
+    final r = await ApiService.requestPayout(
+      diamonds: diamonds,
+      method: _method.id,
+      holderName: _name.text.trim(),
+      phone: _number.text.trim(),
+      accountNumber: _account.text.trim(),
+      bankName: _isBank ? _bankDisplayName : null,
+    );
     if (!mounted) return;
     setState(() => _busy = false);
     if (r.isUnavailable) {
@@ -240,9 +277,104 @@ class _CashoutScreenState extends State<CashoutScreen> {
       showAppSnack(context, r.message);
       return;
     }
+    // Success: the server accepted the request (status
+    // 'pending'). Show it in My payouts below instead of just
+    // closing — the user can watch the admin's decision there.
     if (!mounted) return;
-    Navigator.of(context).pop(true);
-    showAppSnack(context, 'Payout request submitted for review.');
+    _submittedPayoutId = '${r.data?['id'] ?? ''}';
+    unawaited(ApiService.getWallet());
+    unawaited(_loadPayouts());
+    setState(() => _step = 0);
+    _diamonds.clear();
+    showAppSnack(context, 'Payout request submitted for review — status: pending.');
+  }
+
+  Color _payoutStatusColor(String status) {
+    return switch (status) {
+      'approved' || 'paid' => const Color(0xFF16A34A),
+      'rejected' => AppColors.rose,
+      _ => AppColors.goldText,
+    };
+  }
+
+  Widget _payoutsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionHeader(title: 'My payouts')),
+            IconButton(icon: const Icon(Icons.refresh_rounded, size: 20), tooltip: 'Refresh payouts', onPressed: _payoutsLoading ? null : () => unawaited(_loadPayouts())),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_submittedPayoutId != null && _submittedPayoutId!.isNotEmpty)
+          FadeSlideIn(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+              decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
+              child: Text('Your latest request ($_submittedPayoutId) is pending — the admin reviews it, then it becomes approved, rejected or paid here.', style: ts(12.5, FontWeight.w600, AppColors.goldText, height: 1.4)),
+            ),
+          ),
+        if (_submittedPayoutId != null && _submittedPayoutId!.isNotEmpty) const SizedBox(height: 10),
+        if (_payoutsLoading && _payouts.isEmpty)
+          const SurfaceCard(child: Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 12), child: CircularProgressIndicator())))
+        else if (_payoutsError != null && _payouts.isEmpty)
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Could not load payout history.', style: ts(13.5, FontWeight.w800, AppColors.textPrimary)),
+                const SizedBox(height: 4),
+                Text(_payoutsError!, style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.4)),
+                const SizedBox(height: 10),
+                TextButton(onPressed: () => unawaited(_loadPayouts()), child: Text('Try again', style: ts(13, FontWeight.w800, AppColors.primaryText))),
+              ],
+            ),
+          )
+        else if (_payouts.isEmpty)
+          SurfaceCard(child: Text('No payout requests yet — your requests and their status will show up here.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.45)))
+        else
+          SurfaceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Column(
+              children: [
+                for (var i = 0; i < _payouts.length; i++) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(11)),
+                          child: Icon(Icons.diamond_outlined, size: 19, color: AppColors.primaryText),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${_payouts[i].diamonds} diamonds • ${_payouts[i].method}', style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(_payouts[i].createdAt.isEmpty ? 'Request ${_payouts[i].id}' : _payouts[i].createdAt, style: ts(11, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
+                          child: Text(_payouts[i].status.toUpperCase(), style: ts(10.5, FontWeight.w900, _payoutStatusColor(_payouts[i].status))),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (i < _payouts.length - 1) const Divider(height: 1),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _stepIndicator() {
@@ -503,15 +635,21 @@ class _CashoutScreenState extends State<CashoutScreen> {
       body: AnimatedBuilder(
         animation: s,
         builder: (context, _) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _stepIndicator(),
-                const SizedBox(height: 18),
-                if (_step == 0) _diamondsStep() else if (_step == 1) _methodStep() else _detailsStep(),
-              ],
+          return RefreshIndicator(
+            onRefresh: _loadPayouts,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _stepIndicator(),
+                  const SizedBox(height: 18),
+                  if (_step == 0) _diamondsStep() else if (_step == 1) _methodStep() else _detailsStep(),
+                  const SizedBox(height: 22),
+                  _payoutsSection(),
+                ],
+              ),
             ),
           );
         },

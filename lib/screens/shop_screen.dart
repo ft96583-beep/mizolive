@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/app_config.dart';
 import '../data/chat_request.dart';
+import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -48,26 +49,39 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
     };
   }
 
-  void _buy(ShopItem item) {
-    final ok = AppState.instance.buyShopItem(item);
+  Future<void> _buy(ShopItem item) async {
+    // Server-first (2026-11-29): POST /shop/buy charges the
+    // coins AND grants the item on the server; the app applies
+    // only the server-confirmed balance. The local-only path
+    // runs solely when the service is not connected at all.
+    final r = await ApiService.buyShopItem(item.id);
     if (!mounted) return;
-    if (ok) {
+    if (r.isSuccess) {
+      final coins = (r.data?['coins'] as num?)?.toInt();
+      AppState.instance.applyServerShopPurchase(item, coins: coins);
       showAppSnack(context, 'You own ${item.name} now.');
-    } else {
-      showAppSnack(context, 'Not enough coins — recharge first.');
+      return;
     }
+    if (r.isUnavailable) {
+      final ok = AppState.instance.buyShopItem(item);
+      if (!mounted) return;
+      showAppSnack(context, ok ? 'You own ${item.name} now.' : 'Not enough coins — recharge first.');
+      return;
+    }
+    showAppSnack(context, r.message);
   }
 
   /// Send to a friend (Batch 7, F-07): the friend-list picker
   /// opens, the sender pays the coins, and the friend gets the
-  /// item (demo: the send is recorded as a notification — the
-  /// friend's copy arrives with the backend).
+  /// item. Server-first (2026-11-29): POST /shop/send grants
+  /// the item to the friend on the server (friend_id = the
+  /// friend's public id). Demo names have no server id, so they
+  /// keep the old local path, labelled DEMO.
   void _sendItem(ShopItem item) {
     final s = AppState.instance;
-    final friends = s.chatRequests.where((r) => r.status == ChatRequestStatus.accepted).map((r) => r.peerName).toList();
+    final friends = s.chatRequests.where((r) => r.status == ChatRequestStatus.accepted).toList();
     // Demo friends when no accepted chats exist yet.
     final demo = <String>['Ayesha Khan', 'Bilal Ahmed', 'Sara Malik'];
-    final names = friends.isNotEmpty ? friends : demo;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -86,12 +100,31 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
               const SizedBox(height: 4),
               Text('${item.priceCoins} coins — you pay, they receive it.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary)),
               const SizedBox(height: 12),
-              for (final name in names)
+              for (final name in friends.isNotEmpty ? friends.map((r) => r.peerName).toList() : demo)
                 Pressable(
-                  onTap: () {
+                  onTap: () async {
                     Navigator.of(bctx).pop();
-                    if (!AppState.instance.spendCoins(item.priceCoins)) {
-                      showAppSnack(context, 'Not enough coins — recharge first.');
+                    final match = friends.where((r) => r.peerName == name).toList();
+                    final friendId = match.isEmpty ? '' : match.first.peerId;
+                    if (friendId.isEmpty) {
+                      // Demo name — no server user behind it.
+                      if (!AppState.instance.spendCoins(item.priceCoins)) {
+                        if (mounted) showAppSnack(context, 'Not enough coins — recharge first.');
+                        return;
+                      }
+                      NotificationService.instance.add(
+                        title: 'Shop gift sent',
+                        body: 'You sent ${item.name} to $name.',
+                        icon: Icons.card_giftcard,
+                        color: AppColors.goldText,
+                      );
+                      if (mounted) showAppSnack(context, '${item.name} sent to $name.');
+                      return;
+                    }
+                    final r = await ApiService.sendShopItem(itemId: item.id, friendId: friendId);
+                    if (!mounted) return;
+                    if (!r.isSuccess) {
+                      showAppSnack(context, r.message);
                       return;
                     }
                     NotificationService.instance.add(

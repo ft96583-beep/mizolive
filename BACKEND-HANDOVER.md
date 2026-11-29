@@ -765,3 +765,386 @@ support_email = support@mizolive.store. `php -l`
 api/support_tickets.php clean; `node --check`
 admin-ui/views-support.js clean. Shared suites were NOT run (this
 slice only runs its own script).
+
+---
+
+# Backend slice — Agency flow + withdrawal queue + audit fixes (2026-11-29)
+
+Owner audit G1/G3/G5/G6/G8/G9/G10 + app audit §2(a)(b). App-side files
+(`repo/lib`, `repo/test`) untouched — this is the backend contract the
+app worker builds against. No raffle anywhere (still 0).
+
+## 1. Agency requests (NEW — was entirely missing, audit G3)
+
+User endpoints (auth required, fail-closed):
+
+- `POST /agencies/request` `{name 1-100, description 0-500, logo_url? http(s)}`
+  → `201 {id (request id), agency_id, status:'pending'}`. Rate limit
+  5/hour/user → 429. A second pending create-request by the same user
+  → 409. The agency row is created `status='pending', is_active=0` and
+  is INVISIBLE in `GET /agencies` until approved.
+- `POST /agencies/:id/join` → `201 {id, agency_id, agency_name,
+  status:'pending'}`. Already an active member → 409; already a pending
+  join request → 409; agency missing/rejected → 404; agency not yet
+  approved → 400. **Behaviour change:** the old endpoint joined
+  instantly (201 + membership); it now only files a request.
+  `POST /agencies/join {agency_id}` is the same thing (legacy alias).
+- `GET /agencies` now returns only `is_active=1 AND status='active'`
+  agencies (shape unchanged + `status` field).
+
+Admin endpoints (roles `super_admin` + `user_manager`, audit-logged
+with old→new status):
+
+- `GET /admin/agency-requests?type=create|join&status=pending|approved|rejected`
+  → `{items, limit, offset, total}`; item: `{id, type, agency_id,
+  agency_name, user_id (public id), username, user_name, name,
+  description, logo_url, status, review_reason, reviewed_by,
+  reviewed_at, created_at, updated_at}`.
+- `GET /admin/agency-requests/:id` → one request + `agency_status`,
+  `agency_code`.
+- `POST /admin/agency-requests/:id/approve` → 200 `{id, status:
+  'approved', type, agency_id}`. Create → agency `active` +
+  `is_active=1`. Join → `agency_members` row `active` + user
+  `is_agency_holder=1`. Already decided → 409 (conditional update,
+  double-approve safe).
+- `POST /admin/agency-requests/:id/reject {reason? ≤500}` → 200
+  `{id, status:'rejected', reason}`. Create → agency `rejected`.
+
+Admin UI: sidebar **Agency Requests** (`VIEWS['agency-requests']`,
+`admin-ui/app.js`) + catalogue §104, pages **1509–1513** (list,
+pending, detail, approve, reject); §15 page 244 (Agency Join
+Requests) now points at `GET /admin/agency-requests?type=join`.
+Registry is 1,513 pages (was 1,508) — `admin-ui/gen-pages.py`
+re-run, `tests/test_ui_nav_static.mjs` updated to 1513.
+
+## 2. Withdrawal queue (verified live, then fixed)
+
+Verified before changing: `POST /wallet/payout-request` already
+created a request visible in the admin `Payout Requests` queue, and
+checker-approve → batch-pay → paid + reject-refund already worked.
+What was missing is fixed here:
+
+- `POST /wallet/payout-request` (and alias `POST /wallet/payout`)
+  now REQUIRES account details: `{diamonds, method, holder_name,
+  phone, account_number, bank_name?}`. Legacy aliases `name` /
+  `number` / `account_name` are still accepted, but a body with only
+  `{diamonds, method}` → **400 "Account details required:
+  holder_name, phone and account_number."** Validation (server-side):
+  phone 7–15 digits (optional leading `+`, spaces/dashes stripped);
+  account_number = PK IBAN (`PK` + 2 digits + 20 alphanumerics,
+  24 chars) or 10–24 plain digits, else 400. Stored in
+  `payout_requests.holder_name/phone/bank_name` (`account_name`
+  mirrors `holder_name` for the legacy admin list).
+- `GET /wallet/payouts[?status=]` (auth user) → own requests:
+  `{id, diamonds, pkr_amount, method, account_name, account_number,
+  holder_name, phone, bank_name, status, created_at}`. Statuses:
+  `pending / checker_approved / paid / rejected`.
+- KYC gate (server-side, never the app flag): payout without an
+  approved KYC → 403 (unchanged, re-verified).
+- 2-admin rule UNCHANGED (by design, not weakened): first approve →
+  `checker_approved`; the same admin approving again → **403 "A
+  second admin must confirm this payout"**; a different admin (or a
+  batch-pay) moves it to `paid`. Reject refunds the diamonds.
+- Admin queue stays visible: sidebar **Payout Requests** (already
+  there) now also shows holder/phone/bank; new detail route
+  `GET /admin/payout-requests/:id` (see §4).
+
+## 3. Audit fixes
+
+- **G1 (CRITICAL):** `GET /admin/seller-applications/:id` was always
+  500 — `api/admin_ops.php` selected `u.coins`, a column that does
+  not exist on `users`. Now joins `wallet_balances`
+  (`COALESCE(wb.coins,0) AS coins, COALESCE(wb.diamonds,0) AS
+  diamonds`). Detail returns 200.
+- **G5:** approving a top-up with `purpose=vip` now creates (or
+  extends by 30 days) a `vip_subscriptions` row. Tier is resolved
+  server-side: exact `amount_rs` match against admin-set `vip_tiers`
+  first, then `item_title` ("Gold Premium"), else the cheapest tier.
+  Response + audit now carry `vip_tier`.
+- **G6:** approving a `blue-tick` top-up now records the plan actually
+  bought (matched from `item_title` against `verification_plans`
+  ids, then `blue_tick_plans` kinds — `weekly/monthly/yearly/
+  lifetime`), instead of always writing `'weekly'`. Unknown title
+  still falls back to `'weekly'`. Response + audit carry
+  `verification_plan`.
+- **G8 (payout/topup/kyc only):** new detail GETs
+  `GET /admin/payout-requests/:id`, `GET /admin/topup-requests/:id`,
+  `GET /admin/kyc/:id` (each 404 when missing). The other six
+  missing detail GETs from the audit (`/admin/gifts/:id`,
+  `/admin/admins/:id`, `/admin/posts/:id`,
+  `/admin/market/listings/:id`, `/admin/market/trades/:id`,
+  `/admin/pk/:id`) are NOT built in this slice — no queue UI calls
+  them; listed here so they are not forgotten.
+- **G9:** fresh installs now seed `user_levels` (Bronze 0, Silver 100,
+  Gold 300, Platinum 700, Diamond 1500 XP) and `app_strings`
+  (`en` + `ur`: `app_name`, `welcome_message`, `support_greeting`,
+  `payout_pending_note`). Levels/Localization pages are no longer
+  empty on a fresh DB.
+- **G10:** new plain hosts lists `GET /admin/hosts` and
+  `GET /admin/x4/hosts` (`?q=&sort=rooms|followers`, paginated;
+  a host = a user with ≥1 room). Verified first: the Hosts UI only
+  called `top/rising/new/inactive` — those still work; the plain
+  list now exists for the Hosts list page.
+
+## 4. Stretch (done in this slice)
+
+- `GET /referrals/mine` (auth user) → `{referral_code, total,
+  pending, counted, rejected, reward_coins_each (admin-set
+  `referral_reward_coins`), reward_total (= counted × reward),
+  items[]}` — app §A22 had no referral stats at all.
+- `GET /gifts/received` (auth user) → gifts received as host:
+  `{items[] (gift, qty, total_coins, sender), total_coins, limit,
+  offset}` — app §1 had no gift-receive list.
+
+## 5. Schema changes + LIVE-DB migration (fresh installs get this from schema.sql)
+
+New table `agency_requests`; `agencies` gains `status`
+(`pending/active/rejected`, default `active`), `requested_by`,
+`reviewed_by`, `reviewed_at`; `agency_members` gains `status`
+(default `active`); `payout_requests` gains `holder_name`, `phone`,
+`bank_name`. Run on the LIVE MySQL DB (do NOT re-import schema.sql
+over live data):
+
+```sql
+ALTER TABLE agencies
+  ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'active',
+  ADD COLUMN requested_by INT NULL,
+  ADD COLUMN reviewed_by INT NULL,
+  ADD COLUMN reviewed_at DATETIME NULL;
+CREATE TABLE IF NOT EXISTS agency_requests (
+  id VARCHAR(32) NOT NULL PRIMARY KEY, type VARCHAR(16) NOT NULL,
+  agency_id VARCHAR(32) NULL, user_id INT NOT NULL,
+  name VARCHAR(128) NOT NULL DEFAULT '',
+  description VARCHAR(500) NOT NULL DEFAULT '',
+  logo_url VARCHAR(512) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  review_reason VARCHAR(500) NULL, reviewed_by INT NULL,
+  reviewed_at DATETIME NULL, created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  FOREIGN KEY (agency_id) REFERENCES agencies (id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
+CREATE INDEX idx_agencyreq_status ON agency_requests (status, created_at);
+CREATE INDEX idx_agencyreq_user ON agency_requests (user_id, status);
+ALTER TABLE agency_members ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'active';
+ALTER TABLE payout_requests
+  ADD COLUMN holder_name VARCHAR(128) NOT NULL DEFAULT '',
+  ADD COLUMN phone VARCHAR(32) NOT NULL DEFAULT '',
+  ADD COLUMN bank_name VARCHAR(128) NOT NULL DEFAULT '';
+```
+
+## 6. Tests
+
+`tests/test_agency_payout.php` — own shadow docroot copy under
+`/tmp/mizolive-agency-payout-backend`, own SQLite DB, own port
+18091; the real `config/config.php` checksum is verified unchanged
+after the run. Covers: agency request → 201 + duplicate 409 +
+rate-limit 429 (6th request) + admin list/detail/approve → agency
+active + visible in `GET /agencies` + join request → approve →
+member active; reject path + re-decide 409; payout 2-field body →
+400, bad phone/IBAN → 400, full body → 201, `GET /wallet/payouts`
+shows pending, KYC gate 403 for a fresh user, checker-approve →
+same-admin 403 → second admin paid, batch-pay path → paid,
+reject-refund; G1/G5/G6 regressions; G8 detail GETs; G10 hosts
+list; `/referrals/mine` + `/gifts/received` 200.
+`tests/test_api.sh` T39/T39h payout calls were updated to send the
+now-required account details (the old 2-field calls are covered by
+the new script's 400 check instead).
+
+## 7. Coordinator additions (2026-11-29, audit follow-up)
+
+- `GET /agencies/mine` (auth user) → `{agency, status}` or `null`.
+  Member first, then an agency I own (approved create request),
+  then my pending create/join request. The app's My Agency section
+  reads this; 404 never happens (route exists), null = no agency.
+  Create-approve also sets `users.is_agency_holder = 1` for the
+  creator (join-approve already did it for joiners).
+  Tests: `test_agency_payout.php` A58–A60 (active / null / pending).
+- `support_categories` config key (default `["Account","Payment",
+  "Live/PK","Gifts","Other"]`) — the Support screen's categories
+  are admin-managed now; the app parses the key when present.
+  `/v1/config` is now **57 keys** (test_api.sh T02h updated).
+  Live DB one-liner (fresh installs get it from schema.sql):
+  `INSERT INTO config (`key`, `value`) VALUES ('support_categories', '["Account","Payment","Live/PK","Gifts","Other"]');`
+- App-side (same day, repo/): referral stats in the Profile
+  referral sheet (`GET /referrals/mine`) and gifts-received
+  section in Host Center (`GET /gifts/received`).
+
+## 8. Live Goal Bar (2026-11-29, Boss-approved)
+
+Host sets an optional diamond goal for a live room; the room
+shows a progress bar (target, earned, remaining, %) to host +
+viewers, updating in real time. Progress counts ONLY from
+verified gift transactions — the server's `gift_sends` rows are
+the source of truth; the app never sums gifts on-device and the
+server never trusts a client-sent progress number.
+
+### Endpoints (all in `api/live.php`)
+
+- `POST /live/goal` `{roomId, target_diamonds}` — host only.
+  Target validated with `Val::intStrict` (400 on `"abc"` /
+  missing / float) and must be 1..`live_goal_max_diamonds`
+  (400 above the cap). Feature gated by `live_goal_enabled`
+  (403 when off). Room must exist (404), caller must be the
+  host (403), room must be `live` (400). Setting a goal
+  cancels any previous active goal in the room, then inserts
+  the new one — one active goal per room. Rate limit 10/hour
+  per host. -> `201 {goal}`.
+- `GET /live/goal?roomId=` — any authed user (host or viewer).
+  Returns the latest goal in the room with server-computed
+  progress, or `{goal: null}` when no goal was ever set.
+  When the computed `earned_diamonds >= target_diamonds` the
+  active goal flips to `completed` (with `completed_at`) on
+  this read — idempotent, so the next poll shows the same
+  `completed_at`. The app polls this (~10s) and shows the
+  celebration when it first sees `status: 'completed'`.
+  Rate limit 60/min per user. Room missing -> 404.
+- `POST /live/goal/cancel` `{roomId}` — host only. Cancels
+  the active goal -> `200 {goal}` (status `'cancelled'`).
+  No active goal -> 404. Viewer -> 403.
+
+Goal JSON: `{id, room_id, target_diamonds, earned_diamonds,
+remaining_diamonds, percent, status, started_at,
+completed_at, cancelled_at}` where `status` is
+`active` / `completed` / `cancelled`, `percent` is
+`min(100, floor(earned * 100 / target))`, `remaining` is
+`max(0, target - earned)`.
+
+### Progress rule (anti-mod, exact)
+
+`earned_diamonds` = sum over `gift_sends` rows in the room
+with `id > goal.since_gift_id` of
+`floor(total_coins * gift_host_diamond_rate)` — the SAME
+per-send floor `POST /gifts/send` credits the host (flooring
+the sum once would give a different number, e.g. two 1-coin
+sends at rate 0.5 earn 0 diamonds, not 1).
+`since_gift_id` = `MAX(gift_sends.id)` read inside the same
+transaction that inserts the goal. The cutoff is the
+AUTO_INCREMENT id, NOT `created_at`: timestamps are
+second-precision, so a gift sent in the same second as the
+goal was created would otherwise be wrongly counted as goal
+progress. A gift that lands concurrently with goal creation
+is excluded, never wrongly counted.
+
+### Config keys (admin-managed, `GET /v1/config`)
+
+- `live_goal_enabled` — `true` (feature on/off; admin toggles
+  via `POST /admin/config`).
+- `live_goal_max_diamonds` — `10000` (host target cap).
+- `live_goal_default_targets` — `[100, 500, 1000]` (preset
+  chips the Go Live screen offers; app clamps custom input
+  to the max).
+`/v1/config` is now **60 keys** (test_api.sh T02h updated).
+`POST /admin/config` validates the new keys:
+`live_goal_enabled` must be true/false,
+`live_goal_max_diamonds` an integer 1..100000,
+`live_goal_default_targets` a JSON array. (Unknown-key
+check: the keys must exist as `config` rows — fresh installs
+get them from schema.sql, the live DB gets them from the
+migration below.)
+
+### DB (live_goals)
+
+Fresh installs get it from schema.sql. Live DB migration:
+
+```sql
+CREATE TABLE IF NOT EXISTS live_goals (
+    id INTEGER PRIMARY KEY AUTO_INCREMENT,
+    room_id VARCHAR(32) NOT NULL,
+    host_user_id INTEGER NOT NULL,
+    target_diamonds INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    started_at DATETIME NOT NULL,
+    completed_at DATETIME NULL,
+    cancelled_at DATETIME NULL,
+    since_gift_id INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (room_id) REFERENCES rooms (id) ON DELETE CASCADE,
+    FOREIGN KEY (host_user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_livegoals_room ON live_goals (room_id, status, started_at);
+INSERT INTO config (`key`, `value`) VALUES
+('live_goal_enabled', 'true'),
+('live_goal_max_diamonds', '10000'),
+('live_goal_default_targets', '[100,500,1000]')
+ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
+```
+
+### Tests
+
+`tests/test_live_goal.php` — 42 checks, all passing
+(shadow docroot + SQLite, port 18092): auth 401s, room 404,
+non-host 403, target validation (0 / 10001 / `"abc"` /
+missing -> 400), set/replace (old goal cancelled in DB),
+progress from verified gifts only (1x Sports Car = 5
+diamonds -> earned 5 / remaining 95 / percent 5), the
+same-second race (gift sent before the goal, same second,
+does NOT count — id cutoff), completion flip at
+earned >= target (idempotent `completed_at`), cancel flow
+(200 then 404), admin disable -> 403 / re-enable -> 201,
+the three keys in `GET /v1/config`, goal on ended room
+-> 400. Real `config/config.php` untouched (checksum
+verified after the run).
+
+## 9. Xena-style landing rebuild + CMS + 1800 pages + FULL HIGH SEO (2026-11-29, Boss orders 17:04–17:15)
+
+Context: Boss compared our landing to Xena (xenalive.com — NOT zina.com, which is a Florida graphic designer's site; zinalive.com is dead). Ordered: rebuild landing Xena-style but better, everything admin-manageable, admin pages 1513 → 1800, FULL HIGH SEO, phone mockup 100% app-match, sidebar scroll bug fix, users audit log. Code only in `~/workspace/paklive22/backend/`; NO push, NO deploy yet — next deploy ships this. Coordinator: 385545e3 (landing worker 9c979c3b + admin/CMS worker a12bb6de).
+
+### 9.1 Landing rebuild (live variant = Boss, lib/LandingBoss.php)
+
+- Sections (Xena 13-point checklist, verified against xenalive.com crawled 12:04 UTC): hero + phone mockup, Voice Chat Rooms, Interactive Online Parties, Meet Real People, Talented Hosts & Entertainment (PK battles; NO Ludo — see §9.9), Download (APK only, `$hasApk` logic unchanged), 3 steps (Download → Join a Voice Room → Talk, Play & Connect), stats strip (real config only, hidden when none), testimonials (config-only, hidden when none), safety (24/7 AI + Human Moderation, One-Tap Block & Report, Clear Community Guidelines), blog teaser (3 published posts, hidden when none), FAQ (7 real configured FAQs), dark premium footer (Product/Company/Legal, social icons, © 2026, equalizer bars).
+- Phone mockup matches `repo/lib/screens/live_room_screen.dart` (read-only): NO heart button (removed in app #14), chat EMPTY ("Be the first to say something"), PK bar 0–0 + PK BATTLE badge + 2:00 timer, top bar with Sara Malik @sara Lv 15 verified + 2.1K watching + Follow gradient button + LIVE + close X, full-screen PK video split (Sara vs Ayesha Khan @ayesha Lv 12), viewer composer (input + Send + share + gift; mic/camera are host-only). Preview: `~/workspace/paklive22/phone-mockup-preview.html` + screenshots (`phone-mockup-screenshot.png`, `landing-desktop-screenshot.png`, `landing-mobile-screenshot.png`).
+- Footer socials: `social_links` table wins (`is_active=1`, `ORDER BY sort_order`); fallback to `landing_footer.socials` config; defensive try/catch (coordinator integration fix — verified by local render: 2 active rows → TikTok + YouTube icons, inactive excluded, 0 fatals; no table → section hidden, page 200).
+- APK auto-switch UNCHANGED: `$hasApk` from `apk_url`; admin APK upload flips landing to Download instantly, no deploy.
+- No "Xena" string anywhere in landing files (grep 0); no fake numbers; no fake ranking claims; Ludo never claimed (0 in rendered HTML — 1 hit is a PHP comment stating it is not claimed).
+
+### 9.2 SEO (FULL HIGH)
+
+- `backend/robots.txt` (Allow `/`, Disallow `/admin /management/ /api/ /config/ /tools/ /lib/`, `Sitemap: https://mizolive.store/sitemap.xml`) → ships to `public_html/robots.txt`.
+- `backend/sitemap.php` + `.htaccess` `RewriteRule ^sitemap\.xml$ sitemap.php [L]` — dynamic: `/` + `/blog` + published `blog_posts` + `/terms /privacy /conduct`; defensive (missing tables → valid XML, never 500); lastmod real `updated_at`.
+- JSON-LD in `LandingBoss.php` `<head>`: WebSite (no SearchAction), SoftwareApplication (SocialNetworkingApplication, Android, offers 0 PKR, `downloadUrl` only when `apk_url` set), FAQPage (real FAQs), BreadcrumbList (Home). Valid JSON, verified from render.
+- Full meta on every public page: title, description, keywords, canonical, OG (1200×630), Twitter card. `landing_seo` config (title/description/keywords/canonical/og_image) is the single source of truth — BUG FIXED: old x5 SEO endpoints wrote `landing_sections` `seo-*` rows no page ever read; x5 now reads/writes `landing_seo`.
+- Semantic: 1× H1, H2/H3 order, alt on all images (logo `alt="Mizo Live"`). Performance: `landing.css` 29,338 → 24,907 B minified, `landing.js` 3,242 → 2,217 B (readable sources saved as `.readable`); logo WebP; lazy loading below-fold.
+- Keywords (natural, no stuffing): "Mizo Live, Mizo Live app, group voice chat, live streaming app Pakistan".
+
+### 9.3 CMS — new tables + endpoints + admin views
+
+- Tables (`schema.sql` + `backend/migrations/2026-11-29-cms.sql`): `social_links`, `blog_posts` (incl. `seo_title`/`seo_description`/`keywords`), `user_activity_log` (append-only, no UPDATE/DELETE path). Migration seeds `legal_pages` (terms, privacy, conduct, refund — own words) only when empty; seeds `landing_seo` incl. keywords via INSERT IGNORE.
+- `api/admin_ops10.php` (new): blog (12 routes), social (13), landing groups (7, whitelisted hero/features/stats/hosts/faq/footer), overview/history (2), users-audit (3). `api/admin_ops5.php`: `/admin/x5/landing/seo` rewritten to `landing_seo`. `api/admin_ops9.php`: + GET `/admin/x9/legal-pages/conduct`. `api/links.php`: public `/blog`, `/blog/<slug>`, `/terms`, `/privacy`, `/conduct` (full meta each; 404 for draft/missing). NOTE: no public `/refund` route exists (earlier claim was wrong) — refund/withdrawal/delivery stay admin reference pages.
+- Admin views (`admin-ui/views-cms.js`, new, 631 lines): cms-blog, cms-social, cms-landing, cms-overview, users-audit; NAV group "Expansion 2 — CMS" (groups 15→16, VIEWS 111→116). `VIEWS.usermod` + Activity Log tab (index 13). `VIEWS['x9-legal']` + Conduct tab + Public pages tab + per-slug Edit buttons. `views-x5.js` SEO tab + canonical/og_image fields.
+- Public URLs: `/blog`, `/blog/<slug>`, `/terms`, `/privacy`, `/conduct`.
+
+### 9.4 Admin pages 1,513 → 1,800 (exact)
+
+- `ADMIN-PAGES.md` §105–115 (287 pages, 1514–1800): §105 Blog Manager 28, §106 Social Links 30, §107 Legal Pages Manager CMS 30, §108 Landing Content Manager 33, §109 Blog Library & SEO 25, §110 Social Platforms Deep-Dive 30, §111 Legal Public Pages 30, §112 Landing SEO & Metadata 21, §113 CMS Overview & Stats 20, §114 CMS Audit Trail 20, §115 Users Audit Log 20. 1787 pages with real endpoints; 13 no-endpoint policy/docs pages unchanged (honest note).
+- Proof: `grep -c '"page":' admin-ui/pages.js` = 1800, pages 1..1800 exactly once; `gen-pages.py` exits 0 (expected count updated 1513→1800); `node tests/test_ui_nav_static.mjs` 41/41; `bash tests/test_ui_nav.sh` 17/17 (static 41/41 + headless DOM 22/22 + generator reproducibility + count 1800/1800). Support sees 954, super_admin all 1800.
+
+### 9.5 Sidebar scroll bug — FIXED
+
+- Root cause: `hashchange` → `render()` → `renderShell()` rebuilt whole shell via `app.innerHTML`, destroying `.nav` (scrollTop → 0).
+- Fix (`admin-ui/app.js`): `renderShell` now takes the incremental path when `.shell` exists and shell identity matches — `updateSidebarActive` (only `.active` classes + expand active group + `scrollIntoView({block:'nearest'})` only when outside viewport), `updateShellForRoute`, `renderShellContent`; sidebar DOM untouched so scrollTop preserved; on full rebuild, scrollTop saved before `innerHTML` and restored after. Mobile: route change closes drawer via `closeMobileSidebar()`. `node --check` clean; headless suite 22/22. Live-browser literal check still needed at deploy time.
+
+### 9.6 Users Audit Log
+
+- Table `user_activity_log` (user_id, action, details JSON, ip, created_at; indexes user_id+created_at, action+created_at; append-only). Helper `lib/UserActivity.php` (`::log`, 18-action vocabulary; try/catch — logging never fails the main action; required from `index.php`).
+- Wired at 22 call sites (server-side only): auth (login/register), gifts (sent/received), topup, wallet (payout_requested), rooms, pk, users (follow/unfollow/profile change), kyc, admin_ops/admin_ops5/admin (reports, blocks, topup_approved, payout_paid). No user-side block endpoint — 'block' covered by `reported` + `blocked_by_admin` entries.
+- Views: per-user Activity Log tab (usermod tab 13) + global users-audit view (12 tabs: All/Logins/Gifts sent/received/Top-ups/Payouts/Rooms/PK/Follows/Profile/KYC/Reports & blocks; filters user/action/date + search). Roles: super_admin + user_manager + moderator only (support excluded — log holds login IPs + money actions).
+
+### 9.7 Next deploy — migration list (MUST include ALL of these)
+
+- `backend/migrations/2026-11-29-cms.sql` (`social_links`, `blog_posts`, `user_activity_log` + `legal_pages` seed + `landing_seo` seed).
+- Goal-bar migration (§8): `live_goals` table + 3 config rows (`live_goal_enabled`, `live_goal_max_diamonds`, `live_goal_default_targets`) — `/v1/config` 57 → 60 keys.
+- New files that must ship: `backend/robots.txt` → `public_html/robots.txt`; `backend/sitemap.php` → docroot; `.htaccess` sitemap rule (already in `backend/.htaccess`). NOTE: `deploy/staging/*` + `dual-landing-deploy/` copies are stale until `rebuild-zips.sh` runs again — build zips from `backend/` only.
+- `php8.3 -l` clean on all changed/added PHP files (16 CMS + LandingBoss + sitemap.php); `node --check` clean on app.js, views-cms.js, views-x9.js, views-x5.js.
+
+### 9.8 Boss steps (after deploy)
+
+- GSC: submit `https://mizolive.store/sitemap.xml` (Search Console → Sitemaps) + Request Indexing on homepage. Ranking takes days; GSC data lags 2–3 days.
+- Admin → Social Links: add REAL TikTok/YouTube/Instagram/Snapchat/WhatsApp URLs (footer icons are hidden until then — no invented handles).
+- Admin → Blog Manager: add posts daily (title/slug/excerpt/cover/body + SEO fields); publish to appear on landing + `/blog`.
+- Admin → APK & Landing: upload the APK — landing flips from "APK coming soon" to Download instantly.
+- Live checks after deploy: homepage (mockup vs app), `/robots.txt`, `/sitemap.xml`, `/blog`, `/terms`, `/privacy`, `/conduct`, admin login + sidebar scroll (scroll menu down, open another page, menu stays), users audit log.
+
+### 9.9 Flags for Boss's decision
+
+- LUDO IS NOT IN THE APP: `repo/` + `backend/` contain "ludo" 0 times; competitor benchmark calls it a GAP (proposal F3, not built). Landing does NOT claim Ludo. If Boss wants Ludo, it is a feature build first, not a landing change.
+- Social handles pending (see §9.8).
+- Testimonials/stats/blog sections are HIDDEN on the live landing until real data is configured (no fake content invented).

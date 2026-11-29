@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/app_config.dart';
@@ -18,10 +20,11 @@ import 'search_screen.dart';
 /// waiting. Once approved, Go Live opens the room directly.
 ///
 /// Pops `true` when the host may proceed to go live, `false`/
-/// null otherwise. In demo mode (no backend) there is no admin
-/// yet, so the screen offers an explicitly labelled DEMO button
-/// to simulate the admin's approval for review — it never
-/// pretends to be a real approval.
+/// null otherwise. The status shown is always the server's:
+/// the screen asks GET /live/approval-status when it opens, so
+/// an admin approve/reject shows without re-requesting. There
+/// is no demo/simulate button — a fake admin-approval in the
+/// shipped app is never acceptable.
 class LiveApprovalScreen extends StatefulWidget {
   const LiveApprovalScreen({super.key});
 
@@ -32,6 +35,14 @@ class LiveApprovalScreen extends StatefulWidget {
 class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Agency + payout wiring (2026-11-29): the real approval
+    // status, fresh from the server, as soon as the screen opens.
+    unawaited(ApiService.getLiveApprovalStatus());
+  }
+
   Future<void> _request() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -39,13 +50,6 @@ class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (r.isError) showAppSnack(context, r.message);
-  }
-
-  void _simulateApproval() {
-    // DEMO ONLY (no backend connected): lets the flow be
-    // reviewed end to end. Labelled as such on the button.
-    AppState.instance.applyLiveApproval(status: LiveApprovalStatus.approved);
-    if (mounted) Navigator.of(context).pop(true);
   }
 
   void _openSearch() {
@@ -192,13 +196,6 @@ class _LiveApprovalScreenState extends State<LiveApprovalScreen> {
                       ),
                     ),
                   ),
-                  if (!ApiConfig.isConfigured) ...[
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: _simulateApproval,
-                      child: Text('DEMO: simulate admin approval (testing only)', style: ts(12.5, FontWeight.w700, AppColors.textMuted)),
-                    ),
-                  ],
                 ],
                 if (status == LiveApprovalStatus.rejected) ...[
                   FadeSlideIn(

@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'services/local_files.dart';
+import 'widgets/common.dart';
 import 'data/app_config.dart';
 import 'services/api_service.dart';
 import 'services/connectivity_service.dart';
@@ -91,10 +94,19 @@ class MizoLiveApp extends StatefulWidget {
   State<MizoLiveApp> createState() => _MizoLiveAppState();
 }
 
-enum _Stage { splash, auth, profileSetup, onboarding, home }
+enum _Stage { splash, auth, profileSetup, onboarding, home, maintenance }
 
 class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
+
+  /// Agency + payout wiring (2026-11-29): the running app's
+  /// version (pubspec 1.2.0+3; Settings shows '1.2.0'). The
+  /// admin's min_app_version / apk_version are compared against
+  /// this — keep it in sync with pubspec.yaml on release.
+  static const _appVersion = '1.2.0';
+
+  /// Startup-enforcement dialogs, once per app run.
+  bool _startupChecksDone = false;
 
   /// Batch 12 — admin block: once per app run (a second block
   /// signal while the popup is already up is ignored).
@@ -126,6 +138,145 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     // kabhi pakra hi na jata (getMe app mein kahin aur call nahi
     // hota).
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkAccountStatus());
+    // Agency + payout wiring (2026-11-29): startup enforcement
+    // from the admin's /config — maintenance mode, force-update,
+    // update notice and the one-time home popup.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _enforceStartupConfig());
+  }
+
+  /// Compares dotted versions ('1.2.0' vs '1.10.0'): < 0 when
+  /// [a] is older than [b], 0 when equal, > 0 when newer.
+  /// Non-numeric parts compare as 0.
+  static int _compareVersions(String a, String b) {
+    final pa = a.split('.').map((e) => int.tryParse(e.trim()) ?? 0).toList();
+    final pb = b.split('.').map((e) => int.tryParse(e.trim()) ?? 0).toList();
+    final n = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < n; i++) {
+      final x = i < pa.length ? pa[i] : 0;
+      final y = i < pb.length ? pb[i] : 0;
+      if (x != y) return x.compareTo(y);
+    }
+    return 0;
+  }
+
+  static String _apkSizeLabel(int bytes) {
+    if (bytes <= 0) return '';
+    if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '$bytes B';
+  }
+
+  /// Startup enforcement, once per cold start, from the config
+  /// main() already fetched: maintenance closes the app, a
+  /// min_app_version above the running version forces an
+  /// update, a newer apk_version shows a dismissible notice,
+  /// and home_popup_text shows once per distinct text.
+  Future<void> _enforceStartupConfig() async {
+    if (_startupChecksDone || !mounted) return;
+    _startupChecksDone = true;
+    if (AppConfig.maintenanceMode) {
+      setState(() => _stage = _Stage.maintenance);
+      return;
+    }
+    final minVersion = AppConfig.minAppVersion;
+    if (minVersion.isNotEmpty && _compareVersions(_appVersion, minVersion) < 0) {
+      final url = AppConfig.forceUpdateUrl.isNotEmpty ? AppConfig.forceUpdateUrl : AppConfig.apkUrl;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Update required', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          content: Text(
+            'Mizo Live $minVersion is required to keep using the app. Please update to continue.',
+            style: const TextStyle(fontSize: 14, height: 1.5),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () async {
+                if (url.isNotEmpty) {
+                  final uri = Uri.tryParse(url);
+                  if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              child: const Text('Update now'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final apkVersion = AppConfig.apkVersion;
+    if (apkVersion.isNotEmpty && _compareVersions(_appVersion, apkVersion) < 0) {
+      final key = 'mizo_update_notice_$apkVersion';
+      if (!(prefs.getBool(key) ?? false)) {
+        await prefs.setBool(key, true);
+        if (!mounted) return;
+        final size = _apkSizeLabel(AppConfig.apkSizeBytes);
+        await showDialog<void>(
+          context: context,
+          builder: (dctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Text('Update available — v$apkVersion', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            content: Text(
+              'A newer Mizo Live is available${size.isEmpty ? '' : ' ($size)'} with the latest fixes. You can keep using this version for now.',
+              style: const TextStyle(fontSize: 14, height: 1.5),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Later')),
+              FilledButton(
+                onPressed: () async {
+                  Navigator.of(dctx).pop();
+                  final url = AppConfig.apkUrl;
+                  if (url.isNotEmpty) {
+                    final uri = Uri.tryParse(url);
+                    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: const Text('Download'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+    final popup = AppConfig.homePopupText;
+    if (popup.isNotEmpty) {
+      final key = 'mizo_home_popup_${popup.hashCode}';
+      if (!(prefs.getBool(key) ?? false)) {
+        await prefs.setBool(key, true);
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Text('Mizo Live', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            content: Text(popup, style: const TextStyle(fontSize: 14, height: 1.5)),
+            actions: [
+              FilledButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Got it')),
+            ],
+          ),
+        );
+      }
+    }
+  }
+
+  /// Maintenance over: re-fetch /config; if the admin lifted
+  /// maintenance, go back to the normal flow.
+  Future<void> _retryAfterMaintenance() async {
+    final config = await ApiService.getAppConfig();
+    if (config.isSuccess && config.data != null) {
+      AppConfig.applyFromJson(config.data!);
+    }
+    if (!mounted) return;
+    if (!AppConfig.maintenanceMode) {
+      _startupChecksDone = false;
+      setState(() => _stage = _Stage.splash);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _enforceStartupConfig());
+    } else {
+      setState(() {});
+    }
   }
 
   /// Batch 12 — account status check (GET /users/me). Blocked
@@ -146,6 +297,16 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     }
     // Config ke saath aaya demo block flag bhi foran laagu ho.
     if (AppConfig.accountBlockedDemo) ApiService.onAccountBlocked?.call();
+    // Maintenance can switch on/off while the app runs: the
+    // admin's flag wins over whatever stage we are on.
+    if (mounted) {
+      if (AppConfig.maintenanceMode && _stage != _Stage.maintenance) {
+        setState(() => _stage = _Stage.maintenance);
+      } else if (!AppConfig.maintenanceMode && _stage == _Stage.maintenance) {
+        _startupChecksDone = false;
+        setState(() => _stage = _Stage.splash);
+      }
+    }
   }
 
   /// Batch 12 — admin ne account block kar diya: foran sign-out
@@ -247,6 +408,37 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
             // Batch 3: a signed-in session survives restarts — after
             // the splash, a signed-in user goes straight to Home.
             _Stage.splash => SplashScreen(onFinished: () => setState(() => _stage = AppState.instance.isSignedIn ? _Stage.home : _Stage.auth)),
+            _Stage.maintenance => Scaffold(
+                backgroundColor: AppColors.bg,
+                body: SafeArea(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(22)),
+                            child: Icon(Icons.construction_rounded, size: 34, color: AppColors.goldText),
+                          ),
+                          const SizedBox(height: 18),
+                          Text('Under maintenance', style: ts(20, FontWeight.w900, AppColors.textPrimary), textAlign: TextAlign.center),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Mizo Live is down for maintenance right now. Please check back in a little while — your account and balance are safe.',
+                            style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 20),
+                          GradientButton(label: 'Try again', onTap: _retryAfterMaintenance),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             _Stage.auth => LoginScreen(
                 onSignedIn: () async {
                   await AppState.instance.markSignedIn();

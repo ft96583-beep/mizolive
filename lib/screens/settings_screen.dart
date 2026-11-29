@@ -22,12 +22,11 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _liveAlerts = true;
-  bool _giftAlerts = true;
-  bool _messageAlerts = true;
-  bool _showOnline = true;
-  bool _dmFromAnyone = false;
-  bool _dataSaver = false;
+  // Agency + payout wiring (2026-11-29): the toggles live in
+  // AppState and persist in SharedPreferences — the old local
+  // bools were plain setState and vanished when the screen
+  // closed. Only Private account / Warn-on-message were
+  // persisted before; now all six are.
 
   @override
   Widget build(BuildContext context) {
@@ -62,11 +61,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
               children: [
-                _switchRow(Icons.live_tv_outlined, 'Live alerts', 'When a followed host goes live', _liveAlerts, (v) => setState(() => _liveAlerts = v)),
+                _switchRow(Icons.live_tv_outlined, 'Live alerts', 'When a followed host goes live', s.liveAlerts, (v) => setState(() => s.setLiveAlerts(v))),
                 const Divider(height: 1),
-                _switchRow(Icons.card_giftcard, 'Gift alerts', 'When someone sends you a gift', _giftAlerts, (v) => setState(() => _giftAlerts = v)),
+                _switchRow(Icons.card_giftcard, 'Gift alerts', 'When someone sends you a gift', s.giftAlerts, (v) => setState(() => s.setGiftAlerts(v))),
                 const Divider(height: 1),
-                _switchRow(Icons.chat_bubble_outline, 'Message alerts', 'New chat messages', _messageAlerts, (v) => setState(() => _messageAlerts = v)),
+                _switchRow(Icons.chat_bubble_outline, 'Message alerts', 'New chat messages', s.messageAlerts, (v) => setState(() => s.setMessageAlerts(v))),
               ],
             ),
           )),
@@ -75,9 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
               children: [
-                _switchRow(Icons.visibility_outlined, 'Show online status', 'Others can see when you are online', _showOnline, (v) => setState(() => _showOnline = v)),
+                _switchRow(Icons.visibility_outlined, 'Show online status', 'Others can see when you are online', s.showOnline, (v) => setState(() => s.setShowOnline(v))),
                 const Divider(height: 1),
-                _switchRow(Icons.mail_outline, 'Messages from everyone', 'Allow chats from people you do not follow', _dmFromAnyone, (v) => setState(() => _dmFromAnyone = v)),
+                _switchRow(Icons.mail_outline, 'Messages from everyone', 'Allow chats from people you do not follow', s.dmFromAnyone, (v) => setState(() => s.setDmFromAnyone(v))),
                 const Divider(height: 1),
                 // Batch 7 (F-17 — Hamza video): private account +
                 // the "warning" option — warn before a stranger's
@@ -91,7 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           fade(_sectionLabel('Playback')),
           fade(SurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: _switchRow(Icons.data_saver_on_outlined, 'Data saver', 'Lower stream quality on mobile data', _dataSaver, (v) => setState(() => _dataSaver = v)),
+            child: _switchRow(Icons.data_saver_on_outlined, 'Data saver', 'Lower stream quality on mobile data', s.dataSaver, (v) => setState(() => s.setDataSaver(v))),
           )),
           fade(_sectionLabel(tr('settings.account'))),
           fade(SurfaceCard(
