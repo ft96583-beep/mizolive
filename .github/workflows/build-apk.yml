@@ -56,10 +56,10 @@ jobs:
           storeFile=mizolive-release.keystore
           EOF
       - name: Build release APK (split per ABI, smaller install size)
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: batch11-apk
-          name: Mizo Live APK — Batch 11
+          tag_name: batch12-13-14-apk
+          name: Mizo Live APK — Batch 12+13+14
           files: build/app/outputs/flutter-apk/*.apk
 # Batch 11 R8 fix applied — trigger rebuild
