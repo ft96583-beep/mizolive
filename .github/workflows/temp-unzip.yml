@@ -1,7 +1,7 @@
 name: Temp Unzip
 on:
   push:
-    paths: [audit-goalbar-push.zip]
+    paths: [batch15-code-push.zip]
 permissions:
   contents: write
 jobs:
@@ -9,16 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and commit Batch 15 Audit + Goal Bar
+      - name: Unzip and commit Batch 15 test fixes + FCM app patch
         run: |
-          if [ ! -f audit-goalbar-push.zip ]; then
+          if [ ! -f batch15-code-push.zip ]; then
             echo "No zip found, nothing to do."
             exit 0
           fi
-          unzip -o audit-goalbar-push.zip
-          git rm audit-goalbar-push.zip
-          git add BACKEND-HANDOVER.md lib/data/app_config.dart lib/data/catalog.dart lib/data/live_goal.dart lib/data/vidlive.dart lib/main.dart lib/screens/agency_screen.dart lib/screens/cashout_screen.dart lib/screens/go_live_screen.dart lib/screens/host_center_screen.dart lib/screens/id_transfer_screen.dart lib/screens/kyc_screen.dart lib/screens/live_approval_screen.dart lib/screens/live_room_screen.dart lib/screens/market_screen.dart lib/screens/premium_screen.dart lib/screens/profile_screen.dart lib/screens/settings_screen.dart lib/screens/shop_screen.dart lib/screens/support_screen.dart lib/screens/verification_screen.dart lib/screens/wallet_screen.dart lib/services/api_service.dart lib/services/support_service.dart lib/state/app_state.dart lib/widgets/live_goal_bar.dart test/agency_payout_test.dart test/live_goal_test.dart
+          unzip -o batch15-code-push.zip
+          git rm batch15-code-push.zip
+          git add test/batch2_test.dart test/app_flow_test.dart test/v12_test.dart test/overflow_test.dart test/zz_tour_test.dart test/api_fake.dart test/push_service_test.dart lib/services/api_service.dart lib/services/connectivity_service.dart lib/services/push_service.dart lib/screens/live_room_screen.dart lib/screens/audio_room_screen.dart lib/widgets/payment_flow.dart lib/main.dart pubspec.yaml pubspec.lock android/settings.gradle.kts android/app/build.gradle.kts android/app/google-services.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Batch 15 Audit + Goal Bar: agency, withdrawal, config-driven pricing, goal bar"
+          git commit -m "Batch 15 test fixes + FCM app patch"
           git push
