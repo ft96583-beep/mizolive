@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "834901936819",
+    "project_id": "mizo-live",
+    "storage_bucket": "mizo-live.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:834901936819:android:a696e6d3e6bf9e1f58bec6",
+        "android_client_info": {
+          "package_name": "com.mizolive.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDx2YRjlBp8xqfTeqvp3KsMMOL90je9H-w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

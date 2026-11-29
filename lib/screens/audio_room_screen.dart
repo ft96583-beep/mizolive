@@ -86,12 +86,20 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
       if (mounted) setState(() => _elapsed++);
     });
     if (_iAmHost) {
-      NotificationService.instance.add(
-        title: 'You are live',
-        body: 'Your audio room "${widget.room.title}" is live now.',
-        icon: Icons.mic_rounded,
-        color: AppColors.primary,
-      );
+      // Deferred past the first frame: adding synchronously here
+      // notifies listeners while the tree is still building, and
+      // any AnimatedBuilder listening to NotificationService that
+      // is mid-build throws "setState() called during build".
+      // (Found by the Batch 15 test run — the tour's audio room.)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        NotificationService.instance.add(
+          title: 'You are live',
+          body: 'Your audio room "${widget.room.title}" is live now.',
+          icon: Icons.mic_rounded,
+          color: AppColors.primary,
+        );
+      });
     }
   }
 

@@ -1,15 +1,61 @@
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mizolive/main.dart';
 import 'package:mizolive/state/app_state.dart';
 
+import 'api_fake.dart';
+
+/// Finds the Flutter SDK's bundled material fonts without
+/// hard-coding a machine path (the old path pointed at a
+/// `flutter-sdk` directory that does not exist on this machine
+/// — every tour part died with PathNotFoundException). The test
+/// runner is `<sdk>/bin/cache/dart-sdk/bin/dart`, so the fonts
+/// live a few levels up at `<sdk>/bin/cache/artifacts/
+/// material_fonts` on any machine; known layouts are tried as
+/// a fallback.
+Future<Directory> _findFontsDir() async {
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 6; i++) {
+    for (final sub in [
+      'bin/cache/artifacts/material_fonts',
+      'artifacts/material_fonts',
+    ]) {
+      final candidate = Directory('${dir.path}/$sub');
+      if (await File('${candidate.path}/Roboto-Regular.ttf').exists()) {
+        return candidate;
+      }
+    }
+    if (dir.parent.path == dir.path) break;
+    dir = dir.parent;
+  }
+  for (final path in [
+    '/home/hatch/flutter/bin/cache/artifacts/material_fonts',
+    '/home/hatch/workspace/flutter-sdk/flutter/bin/cache/artifacts/material_fonts',
+  ]) {
+    final candidate = Directory(path);
+    if (await File('${candidate.path}/Roboto-Regular.ttf').exists()) {
+      return candidate;
+    }
+  }
+  throw StateError(
+    'Material fonts not found: looked next to the test runner '
+    '(${Platform.resolvedExecutable}) and at the known SDK paths.',
+  );
+}
+
 Future<void> _loadFonts() async {
-  const base = '/home/hatch/workspace/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
+  final base = (await _findFontsDir()).path;
   final roboto = FontLoader('Roboto');
-  for (final f in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Black.ttf']) {
+  for (final f in [
+    'Roboto-Regular.ttf',
+    'Roboto-Medium.ttf',
+    'Roboto-Bold.ttf',
+    'Roboto-Black.ttf',
+  ]) {
     final bytes = await File('$base/$f').readAsBytes();
     roboto.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
@@ -28,8 +74,10 @@ class Tour {
 
   Future<void> shot() async {
     n++;
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('tour/$prefix${n.toString().padLeft(4, '0')}.png'));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('tour/$prefix${n.toString().padLeft(4, '0')}.png'),
+    );
   }
 
   Future<void> hold(int ms) async {
@@ -70,7 +118,11 @@ class Tour {
   }
 
   Future<void> back() async {
-    for (final icon in [Icons.arrow_back, Icons.arrow_back_ios_new_rounded, Icons.arrow_back_ios_rounded]) {
+    for (final icon in [
+      Icons.arrow_back,
+      Icons.arrow_back_ios_new_rounded,
+      Icons.arrow_back_ios_rounded,
+    ]) {
       try {
         final f = find.byIcon(icon);
         if (f.evaluate().isNotEmpty) {
@@ -111,7 +163,17 @@ class Tour {
 }
 
 void main() {
-  setUpAll(() async {});
+  // Fake backend + mocked SharedPreferences + online override,
+  // once for the whole file: without them the tour stalls on the
+  // login screen (real auth against the live backend) and the
+  // SharedPreferences method channel throws MissingPluginException
+  // after every part.
+  setUpAll(() async {
+    installTestDoubles();
+  });
+  tearDownAll(() async {
+    uninstallTestDoubles();
+  });
 
   testWidgets('tour part A - splash login home', (tester) async {
     await tester.runAsync(() => _loadFonts());
@@ -166,7 +228,11 @@ void main() {
     await t.hold(300);
     await t.tap(find.text('Start audio room'), after: 1200);
     await t.hold(900);
-    await t.type(find.byType(TextField).last, 'Assalamualaikum everyone', after: 400);
+    await t.type(
+      find.byType(TextField).last,
+      'Assalamualaikum everyone',
+      after: 400,
+    );
     await t.tap(find.byIcon(Icons.send_rounded), after: 600);
     await t.tap(find.textContaining('End'), after: 600);
     await t.tap(find.text('End stream'), after: 800);
@@ -270,7 +336,9 @@ void main() {
     await t.tap(find.text('FAQ'), after: 900);
     await t.scroll(times: 1);
     // Back via fixed top-left position (the legal screens use a custom back control)
-    try { await tester.tapAt(const Offset(24, 50)); } catch (_) {}
+    try {
+      await tester.tapAt(const Offset(24, 50));
+    } catch (_) {}
     await t.hold(700);
     await t.tap(find.textContaining('Sign out'), after: 800);
     await t.tap(find.text('Sign out'), after: 900);
@@ -278,6 +346,3 @@ void main() {
     print('PART F FRAMES: ${t.n}');
   });
 }
-
-
-

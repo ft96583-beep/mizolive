@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../theme/app_theme.dart';
 import '../data/catalog.dart';
 import '../data/live_goal.dart';
@@ -48,7 +50,12 @@ class LiveRoomScreen extends StatefulWidget {
   /// Guest-seat state (injectable for tests; a fresh controller is
   /// created per room otherwise).
   final RoomGuestController? guests;
-  const LiveRoomScreen({super.key, required this.room, this.hostMode = false, this.guests});
+  const LiveRoomScreen({
+    super.key,
+    required this.room,
+    this.hostMode = false,
+    this.guests,
+  });
 
   @override
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -105,7 +112,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Timer? _goalTimer;
   bool _showGoalCelebration = false;
   Timer? _goalCelebrationTimer;
-  late final RoomGuestController _guests = widget.guests ?? RoomGuestController(3);
+  late final RoomGuestController _guests =
+      widget.guests ?? RoomGuestController(3);
 
   Host get _host => widget.room.host;
   bool get _iAmHost => widget.hostMode;
@@ -114,7 +122,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// The signed-in user as a room participant (seat requests).
   Host get _me {
     final s = AppState.instance;
-    return Host(id: 'me', name: s.userName, username: s.userHandle, level: s.userLevel, followers: s.followers, seed: s.userSeed, country: 'PK', tagline: '', verified: s.isVerified);
+    return Host(
+      id: 'me',
+      name: s.userName,
+      username: s.userHandle,
+      level: s.userLevel,
+      followers: s.followers,
+      seed: s.userSeed,
+      country: 'PK',
+      tagline: '',
+      verified: s.isVerified,
+    );
   }
 
   @override
@@ -134,7 +152,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // the server (one small query) and the only way the bar can
     // move — a gift the server never saw cannot move it.
     unawaited(_refreshGoal());
-    _goalTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshGoal());
+    _goalTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _refreshGoal(),
+    );
     // Batch 13 — Agora: join the room's channel when live
     // streaming is available (backend + App ID). Otherwise the
     // room keeps its honest local preview — nothing here blocks
@@ -156,7 +177,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     if (!ok) {
       setState(() => _agoraError = AgoraService.instance.lastError);
       if (AgoraService.instance.lastError != null) {
-        showAppSnack(context, 'Live streaming could not start — showing local preview. ${AgoraService.instance.lastError!}');
+        showAppSnack(
+          context,
+          'Live streaming could not start — showing local preview. ${AgoraService.instance.lastError!}',
+        );
       }
     }
   }
@@ -201,7 +225,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       for (final uid in live) {
         _remoteVideos.putIfAbsent(
           uid,
-          () => AgoraService.instance.buildRemoteVideoController(uid) ?? VideoViewController(rtcEngine: engine, canvas: VideoCanvas(uid: uid)),
+          () =>
+              AgoraService.instance.buildRemoteVideoController(uid) ??
+              VideoViewController(
+                rtcEngine: engine,
+                canvas: VideoCanvas(uid: uid),
+              ),
         );
       }
     });
@@ -249,7 +278,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   Future<void> _acceptRequest(SeatRequest req) async {
-    final r = await ApiService.acceptSeat(widget.room.id, req.user.id, req.seatIndex);
+    final r = await ApiService.acceptSeat(
+      widget.room.id,
+      req.user.id,
+      req.seatIndex,
+    );
     if (!mounted) return;
     if (!r.isSuccess) {
       showAppSnack(context, r.message);
@@ -268,7 +301,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // Batch 8 (H-16): seats are closed during a PK — no one can
     // be picked on call while the PK is live.
     if (_pkActive) {
-      showAppSnack(context, 'Seats are closed during a PK — no one can be picked on call while the PK is live.');
+      showAppSnack(
+        context,
+        'Seats are closed during a PK — no one can be picked on call while the PK is live.',
+      );
       return;
     }
     final seat = _guests.seatAt(i);
@@ -288,7 +324,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       return;
     }
     if (_iAmHost) {
-      showAppSnack(context, 'Guest invitations will be available when the service is connected.');
+      showAppSnack(
+        context,
+        'Guest invitations will be available when the service is connected.',
+      );
       return;
     }
     _requestSeat(i);
@@ -313,7 +352,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: AppMotion.med, curve: AppMotion.enter);
+      if (_scroll.hasClients)
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: AppMotion.med,
+          curve: AppMotion.enter,
+        );
     });
   }
 
@@ -324,7 +368,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // Dismiss the keyboard but keep the composer usable — the
     // input keeps focus so the next message is one tap away.
     setState(() {
-      _chat.add(ChatMsg(user: AppState.instance.userName, text: text, seed: AppState.instance.userSeed, level: AppState.instance.userLevel));
+      _chat.add(
+        ChatMsg(
+          user: AppState.instance.userName,
+          text: text,
+          seed: AppState.instance.userSeed,
+          level: AppState.instance.userLevel,
+        ),
+      );
     });
     _scrollDown();
   }
@@ -345,19 +396,33 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sctx) => Container(
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              Container(
+                width: 44,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
               const SizedBox(height: 14),
-              _sheetRow(Icons.push_pin_outlined, _pinnedMsg == m ? 'Unpin message' : 'Pin message', () {
-                Navigator.of(sctx).pop();
-                setState(() => _pinnedMsg = _pinnedMsg == m ? null : m);
-              }),
+              _sheetRow(
+                Icons.push_pin_outlined,
+                _pinnedMsg == m ? 'Unpin message' : 'Pin message',
+                () {
+                  Navigator.of(sctx).pop();
+                  setState(() => _pinnedMsg = _pinnedMsg == m ? null : m);
+                },
+              ),
               if (mine && !m.isGift)
                 _sheetRow(Icons.edit_outlined, 'Edit message', () {
                   Navigator.of(sctx).pop();
@@ -381,7 +446,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     showDialog<void>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: Text('Edit message', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        title: Text(
+          'Edit message',
+          style: ts(16.5, FontWeight.w800, AppColors.textPrimary),
+        ),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -391,19 +459,33 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           decoration: const InputDecoration(hintText: 'Edit your message…'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(),
+            child: Text(
+              'Cancel',
+              style: ts(13.5, FontWeight.w700, AppColors.textSecondary),
+            ),
+          ),
           TextButton(
             onPressed: () {
               final text = controller.text.trim();
               if (text.isEmpty) return;
-              final updated = ChatMsg(user: m.user, text: text, seed: m.seed, level: m.level);
+              final updated = ChatMsg(
+                user: m.user,
+                text: text,
+                seed: m.seed,
+                level: m.level,
+              );
               setState(() {
                 _chat[index] = updated;
                 if (_pinnedMsg == m) _pinnedMsg = updated;
               });
               Navigator.of(dctx).pop();
             },
-            child: Text('Save', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+            child: Text(
+              'Save',
+              style: ts(13.5, FontWeight.w800, AppColors.primary),
+            ),
           ),
         ],
       ),
@@ -424,7 +506,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       showAppSnack(context, 'Hosts can\'t send gifts to themselves.');
       return;
     }
-    final r = await ApiService.sendGift(roomId: widget.room.id, giftId: gift.id, qty: qty);
+    final r = await ApiService.sendGift(
+      roomId: widget.room.id,
+      giftId: gift.id,
+      qty: qty,
+    );
     if (!mounted) return;
     if (r.isUnavailable) {
       await showServiceUnavailableSheet(
@@ -449,7 +535,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       color: AppColors.goldText,
     );
     setState(() {
-      _chat.add(ChatMsg(user: AppState.instance.userName, text: '${gift.name} × $qty', seed: AppState.instance.userSeed, giftName: gift.name));
+      _chat.add(
+        ChatMsg(
+          user: AppState.instance.userName,
+          text: '${gift.name} × $qty',
+          seed: AppState.instance.userSeed,
+          giftName: gift.name,
+        ),
+      );
       _animGift = gift;
       _animSender = AppState.instance.userName;
       if (_comboGift?.id == gift.id) {
@@ -470,7 +563,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     GiftSheet.show(
       context,
       onSend: _sendGift,
-      onRecharge: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen())),
+      onRecharge: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const WalletScreen())),
     );
   }
 
@@ -535,12 +629,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       context: context,
       builder: (dctx) => StatefulBuilder(
         builder: (dctx, setDState) => AlertDialog(
-          title: Text('Set a new goal', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+          title: Text(
+            'Set a new goal',
+            style: ts(16.5, FontWeight.w800, AppColors.textPrimary),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('How many diamonds should the room aim for?', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
+              Text(
+                'How many diamonds should the room aim for?',
+                style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -553,13 +653,28 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       custom.clear();
                     }),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: sel ? AppColors.primarySoft : AppColors.surfaceAlt,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
                       ),
-                      child: Text('$n', style: ts(12.5, FontWeight.w800, sel ? AppColors.primaryText : AppColors.textSecondary)),
+                      decoration: BoxDecoration(
+                        color: sel
+                            ? AppColors.primarySoft
+                            : AppColors.surfaceAlt,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: sel ? AppColors.primary : Colors.transparent,
+                          width: 1.4,
+                        ),
+                      ),
+                      child: Text(
+                        '$n',
+                        style: ts(
+                          12.5,
+                          FontWeight.w800,
+                          sel ? AppColors.primaryText : AppColors.textSecondary,
+                        ),
+                      ),
                     ),
                   );
                 }).toList(),
@@ -575,16 +690,31 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 ),
                 onChanged: (v) {
                   final n = int.tryParse(v.trim());
-                  setDState(() => picked = n == null ? null : n.clamp(1, AppConfig.liveGoalMaxDiamonds));
+                  setDState(
+                    () => picked = n == null
+                        ? null
+                        : n.clamp(1, AppConfig.liveGoalMaxDiamonds),
+                  );
                 },
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
             TextButton(
-              onPressed: picked == null ? null : () => Navigator.of(dctx).pop(true),
-              child: Text('Set goal', style: ts(13.5, FontWeight.w800, AppColors.primaryText)),
+              onPressed: () => Navigator.of(dctx).pop(false),
+              child: Text(
+                'Cancel',
+                style: ts(13.5, FontWeight.w700, AppColors.textSecondary),
+              ),
+            ),
+            TextButton(
+              onPressed: picked == null
+                  ? null
+                  : () => Navigator.of(dctx).pop(true),
+              child: Text(
+                'Set goal',
+                style: ts(13.5, FontWeight.w800, AppColors.primaryText),
+              ),
             ),
           ],
         ),
@@ -592,7 +722,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
     custom.dispose();
     if (ok != true || picked == null || !mounted) return;
-    final r = await ApiService.setLiveGoal(roomId: widget.room.id, targetDiamonds: picked!);
+    final r = await ApiService.setLiveGoal(
+      roomId: widget.room.id,
+      targetDiamonds: picked!,
+    );
     if (!mounted) return;
     if (r.isError) {
       showAppSnack(context, r.message);
@@ -619,22 +752,41 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           decoration: BoxDecoration(
             gradient: AppColors.liveGradient,
             borderRadius: BorderRadius.circular(18),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Row(
             children: [
-              const Icon(Icons.celebration_rounded, size: 26, color: Colors.white),
+              const Icon(
+                Icons.celebration_rounded,
+                size: 26,
+                color: Colors.white,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Goal complete!', style: ts(15, FontWeight.w900, Colors.white)),
+                    Text(
+                      'Goal complete!',
+                      style: ts(15, FontWeight.w900, Colors.white),
+                    ),
                     const SizedBox(height: 2),
                     Text(
-                      goal == null ? 'The room smashed the goal!' : 'The room smashed the ${goal.targetDiamonds}-diamond goal!',
-                      style: ts(12, FontWeight.w600, Colors.white.withValues(alpha: 0.9)),
+                      goal == null
+                          ? 'The room smashed the goal!'
+                          : 'The room smashed the ${goal.targetDiamonds}-diamond goal!',
+                      style: ts(
+                        12,
+                        FontWeight.w600,
+                        Colors.white.withValues(alpha: 0.9),
+                      ),
                     ),
                   ],
                 ),
@@ -650,11 +802,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: Text('End this live?', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
-        content: Text('Your audience will see that the show has ended.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
+        title: Text(
+          'End this live?',
+          style: ts(16.5, FontWeight.w800, AppColors.textPrimary),
+        ),
+        content: Text(
+          'Your audience will see that the show has ended.',
+          style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: Text('Keep going', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
-          TextButton(onPressed: () => Navigator.of(dctx).pop(true), child: Text('End live', style: ts(13.5, FontWeight.w800, AppColors.rose))),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: Text(
+              'Keep going',
+              style: ts(13.5, FontWeight.w700, AppColors.textSecondary),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: Text(
+              'End live',
+              style: ts(13.5, FontWeight.w800, AppColors.rose),
+            ),
+          ),
         ],
       ),
     );
@@ -671,11 +841,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             Container(
               width: 38,
               height: 38,
-              decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.primaryGradient),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AppColors.primaryGradient,
+              ),
               child: const Icon(Icons.check, size: 20, color: Colors.white),
             ),
             const SizedBox(width: 11),
-            Text('Live ended', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+            Text(
+              'Live ended',
+              style: ts(17, FontWeight.w900, AppColors.textPrimary),
+            ),
           ],
         ),
         content: Column(
@@ -683,9 +859,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           children: [
             _summaryRow(Icons.schedule_rounded, 'Duration', _elapsedLabel),
             _summaryRow(Icons.visibility_outlined, 'Peak viewers', '$_viewers'),
-            _summaryRow(Icons.favorite_border_rounded, 'Total likes', '$_likes'),
+            _summaryRow(
+              Icons.favorite_border_rounded,
+              'Total likes',
+              '$_likes',
+            ),
             const SizedBox(height: 6),
-            Text('Earnings from gifts are calculated by the server and appear in your wallet history.', style: ts(11.5, FontWeight.w500, AppColors.textMuted, height: 1.4)),
+            Text(
+              'Earnings from gifts are calculated by the server and appear in your wallet history.',
+              style: ts(
+                11.5,
+                FontWeight.w500,
+                AppColors.textMuted,
+                height: 1.4,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -694,7 +882,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               Navigator.of(dctx).pop();
               Navigator.of(context).pop();
             },
-            child: Text('Done', style: ts(14, FontWeight.w800, AppColors.primary)),
+            child: Text(
+              'Done',
+              style: ts(14, FontWeight.w800, AppColors.primary),
+            ),
           ),
         ],
       ),
@@ -708,7 +899,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         children: [
           Icon(icon, size: 18, color: AppColors.primary),
           const SizedBox(width: 10),
-          Text(label, style: ts(13.5, FontWeight.w600, AppColors.textSecondary)),
+          Text(
+            label,
+            style: ts(13.5, FontWeight.w600, AppColors.textSecondary),
+          ),
           const Spacer(),
           Text(value, style: ts(14, FontWeight.w900, AppColors.textPrimary)),
         ],
@@ -743,7 +937,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Colors.black.withValues(alpha: 0.42), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.55)],
+                    colors: [
+                      Colors.black.withValues(alpha: 0.42),
+                      Colors.transparent,
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
                     stops: const [0, 0.22, 0.62, 1],
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
@@ -774,14 +973,30 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(gradient: AppColors.liveGradient, borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: AppColors.liveGradient,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(width: 7, height: 7, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
                             const SizedBox(width: 5),
-                            Text('LIVE', style: ts(11, FontWeight.w900, Colors.white)),
+                            Text(
+                              'LIVE',
+                              style: ts(11, FontWeight.w900, Colors.white),
+                            ),
                           ],
                         ),
                       ),
@@ -791,18 +1006,32 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 if (_iAmHost && _guests.pendingRequests.isNotEmpty)
                   SeatRequestBanner(
                     request: _guests.pendingRequests.first,
-                    onAccept: () => _acceptRequest(_guests.pendingRequests.first),
-                    onDecline: () => _declineRequest(_guests.pendingRequests.first),
+                    onAccept: () =>
+                        _acceptRequest(_guests.pendingRequests.first),
+                    onDecline: () =>
+                        _declineRequest(_guests.pendingRequests.first),
                   ),
-                const Spacer(),
                 if (_pinnedMsg != null) _pinnedPill(),
-                _chatArea(),
+                // Batch 15: the chat area flexes instead of holding
+                // a fixed height — on a short screen (360x640 PK:
+                // header + 96px score bar + LIVE pill + fans pill
+                // + 300px chat + gift bar + composer) the fixed
+                // heights summed past the viewport and the whole
+                // body Column overflowed 29px at the bottom. The
+                // chat now takes whatever space is left (its
+                // content stays bottom-anchored inside, see
+                // _chatArea) and the composer stays pinned to the
+                // bottom edge; the old Spacer is gone because the
+                // Expanded already absorbs the free space.
+                Expanded(child: _chatArea()),
                 if (!_iAmHost && _pkActive) _pkGiftBar(),
                 _composer(),
               ],
             ),
           ),
-          Positioned.fill(child: IgnorePointer(child: HeartsOverlay(burst: _heartsBurst))),
+          Positioned.fill(
+            child: IgnorePointer(child: HeartsOverlay(burst: _heartsBurst)),
+          ),
           if (_comboCount > 1) _comboOverlay(),
           if (_showGoalCelebration) _goalCelebrationBanner(),
           // Multi-guest side rail (video issue #13): seats live on
@@ -839,7 +1068,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         child: Pressable(
           onTap: () {
             if (joined) {
-              showAppSnack(context, 'You are a Fans Club member of ${_host.name}.');
+              showAppSnack(
+                context,
+                'You are a Fans Club member of ${_host.name}.',
+              );
               return;
             }
             final ok = state.joinFansClub(_host.id);
@@ -854,7 +1086,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               setState(() {});
               showAppSnack(context, 'Welcome to ${_host.name}\'s Fans Club!');
             } else {
-              showAppSnack(context, 'Not enough coins — recharge first to join the Fans Club (10 coins).');
+              showAppSnack(
+                context,
+                'Not enough coins — recharge first to join the Fans Club (10 coins).',
+              );
             }
           },
           child: GlassPill(
@@ -862,9 +1097,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(joined ? Icons.verified_rounded : Icons.emoji_events_outlined, size: 15, color: AppColors.goldSoft),
+                Icon(
+                  joined ? Icons.verified_rounded : Icons.emoji_events_outlined,
+                  size: 15,
+                  color: AppColors.goldSoft,
+                ),
                 const SizedBox(width: 6),
-                Text(joined ? 'Fans Club member' : 'Join Fans Club • 10 coins', style: ts(12, FontWeight.w800, Colors.white)),
+                // Batch 15: the label used to size to its natural
+                // width and overflowed 15px on a 360px screen —
+                // it now flexes and ellipsizes inside the pill.
+                Flexible(
+                  child: Text(
+                    joined ? 'Fans Club member' : 'Join Fans Club • 10 coins',
+                    style: ts(12, FontWeight.w800, Colors.white),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
           ),
@@ -883,7 +1132,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       final local = _agoraLive ? _localVideo : null;
       final child = local != null
           ? AgoraVideoView(controller: local)
-          : LocalCameraView(useFront: _useFront, fallback: AnimatedCover(seed: widget.room.seed, watermark: _host.initials));
+          : LocalCameraView(
+              useFront: _useFront,
+              fallback: AnimatedCover(
+                seed: widget.room.seed,
+                watermark: _host.initials,
+              ),
+            );
       return CameraEffects.apply(
         effect: CameraEffects.all[_effectIndex],
         intensity: _effectIntensity,
@@ -909,7 +1164,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         child: GlassPill(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           child: Text(
-            _agoraError == null ? 'DEMO preview — local camera only' : 'DEMO preview — live streaming unavailable',
+            _agoraError == null
+                ? 'DEMO preview — local camera only'
+                : 'DEMO preview — live streaming unavailable',
             style: ts(11, FontWeight.w800, Colors.white),
           ),
         ),
@@ -950,11 +1207,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             children: [
               const UserAvatar(size: 84),
               const SizedBox(height: 10),
-              Text(_host.name, style: ts(16, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(
+                _host.name,
+                style: ts(16, FontWeight.w900, Colors.white),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               const SizedBox(height: 8),
               GlassPill(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                child: Text('Camera off', style: ts(11.5, FontWeight.w800, Colors.white)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                child: Text(
+                  'Camera off',
+                  style: ts(11.5, FontWeight.w800, Colors.white),
+                ),
               ),
             ],
           ),
@@ -1034,13 +1302,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _roundBtn(Icons.flip_camera_ios_rounded, () => unawaited(_flipCamera())),
+          _roundBtn(
+            Icons.flip_camera_ios_rounded,
+            () => unawaited(_flipCamera()),
+          ),
           const SizedBox(height: 10),
-          _roundBtn(_micMuted ? Icons.mic_off_rounded : Icons.mic_rounded, () => unawaited(_toggleMic())),
+          _roundBtn(
+            _micMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+            () => unawaited(_toggleMic()),
+          ),
           const SizedBox(height: 10),
           // Batch 8 (H-09): camera on/off — when off the room
           // shows the host's DP instead of video.
-          _roundBtn(_cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded, () => unawaited(_toggleCameraOff())),
+          _roundBtn(
+            _cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
+            () => unawaited(_toggleCameraOff()),
+          ),
         ],
       ),
     );
@@ -1054,22 +1331,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     showDialog<void>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: Text('Edit pinned message', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
+        title: Text(
+          'Edit pinned message',
+          style: ts(16.5, FontWeight.w800, AppColors.textPrimary),
+        ),
         content: TextField(
           controller: controller,
           autofocus: true,
           maxLines: 3,
           minLines: 1,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Pinned welcome message…'),
+          decoration: const InputDecoration(
+            hintText: 'Pinned welcome message…',
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Cancel', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(),
+            child: Text(
+              'Cancel',
+              style: ts(13.5, FontWeight.w700, AppColors.textSecondary),
+            ),
+          ),
           TextButton(
             onPressed: () {
               final text = controller.text.trim();
               if (text.isEmpty) return;
-              final updated = ChatMsg(user: msg.user, text: text, seed: msg.seed, level: msg.level);
+              final updated = ChatMsg(
+                user: msg.user,
+                text: text,
+                seed: msg.seed,
+                level: msg.level,
+              );
               setState(() {
                 final idx = _chat.indexWhere((m) => identical(m, msg));
                 if (idx >= 0) _chat[idx] = updated;
@@ -1077,7 +1370,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               });
               Navigator.of(dctx).pop();
             },
-            child: Text('Save', style: ts(13.5, FontWeight.w800, AppColors.primary)),
+            child: Text(
+              'Save',
+              style: ts(13.5, FontWeight.w800, AppColors.primary),
+            ),
           ),
         ],
       ),
@@ -1090,15 +1386,48 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// server once live streaming is connected.
   void _showPkSheet() {
     final opponents = <Host>[
-      const Host(id: 'seed-ayesha', name: 'Ayesha Khan', username: '@ayesha', level: 12, followers: 1200, seed: 3, country: 'PK', tagline: '', verified: false),
-      const Host(id: 'seed-bilal', name: 'Bilal Ahmed', username: '@bilal', level: 9, followers: 640, seed: 7, country: 'PK', tagline: '', verified: false),
-      const Host(id: 'seed-sara', name: 'Sara Malik', username: '@sara', level: 15, followers: 2100, seed: 5, country: 'PK', tagline: '', verified: true),
+      const Host(
+        id: 'seed-ayesha',
+        name: 'Ayesha Khan',
+        username: '@ayesha',
+        level: 12,
+        followers: 1200,
+        seed: 3,
+        country: 'PK',
+        tagline: '',
+        verified: false,
+      ),
+      const Host(
+        id: 'seed-bilal',
+        name: 'Bilal Ahmed',
+        username: '@bilal',
+        level: 9,
+        followers: 640,
+        seed: 7,
+        country: 'PK',
+        tagline: '',
+        verified: false,
+      ),
+      const Host(
+        id: 'seed-sara',
+        name: 'Sara Malik',
+        username: '@sara',
+        level: 15,
+        followers: 2100,
+        seed: 5,
+        country: 'PK',
+        tagline: '',
+        verified: true,
+      ),
     ];
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sctx) => Container(
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: SafeArea(
           top: false,
@@ -1106,11 +1435,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+              Container(
+                width: 44,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
               const SizedBox(height: 14),
-              Text('Send a PK challenge', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+              Text(
+                'Send a PK challenge',
+                style: ts(16, FontWeight.w900, AppColors.textPrimary),
+              ),
               const SizedBox(height: 4),
-              Text('Demo hosts — real PK challenges go through the server once live streaming is connected.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+              Text(
+                'Demo hosts — real PK challenges go through the server once live streaming is connected.',
+                style: ts(
+                  12.5,
+                  FontWeight.w500,
+                  AppColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
               const SizedBox(height: 12),
               for (final h in opponents)
                 _sheetRow(Icons.person_outline_rounded, h.name, () {
@@ -1130,11 +1477,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// hai. Blocked opponent ki list demo mein /config ke
   /// `demo_blocked_opponents` se aati hai.
   Future<void> _challengePk(Host h, BuildContext sctx) async {
-    final blocked = await ApiService.checkPkBlocked(roomId: widget.room.id, opponentId: h.id);
+    final blocked = await ApiService.checkPkBlocked(
+      roomId: widget.room.id,
+      opponentId: h.id,
+    );
     if (!mounted) return;
     Navigator.of(sctx).pop();
     if (blocked.isSuccess && blocked.data == true) {
-      showAppSnack(context, 'PK nahi ho sakta — ${h.name} ko admin ne block kar diya hai.');
+      showAppSnack(
+        context,
+        'PK nahi ho sakta — ${h.name} ko admin ne block kar diya hai.',
+      );
       return;
     }
     if (blocked.isError) {
@@ -1149,7 +1502,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // [_pkOpponentVideo]). Demo opponents keep the local demo PK.
     final isRealOpponent = ApiConfig.isConfigured && !h.id.startsWith('seed-');
     if (isRealOpponent) {
-      final challenge = await ApiService.challengePk(roomId: widget.room.id, opponentId: h.id);
+      final challenge = await ApiService.challengePk(
+        roomId: widget.room.id,
+        opponentId: h.id,
+      );
       if (!mounted) return;
       if (!challenge.isSuccess) {
         showAppSnack(context, challenge.message);
@@ -1162,7 +1518,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _pkRight = 0;
     });
     _startPkTimer();
-    showAppSnack(context, isRealOpponent ? 'PK challenge sent to ${h.name}.' : 'PK challenge sent to ${h.name} (DEMO).');
+    showAppSnack(
+      context,
+      isRealOpponent
+          ? 'PK challenge sent to ${h.name}.'
+          : 'PK challenge sent to ${h.name} (DEMO).',
+    );
   }
 
   Widget _topBar(AppState state) {
@@ -1176,116 +1537,153 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final following = state.isFollowingHost(_host.id);
 
     Widget hostPill() => GlassPill(
-          padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Batch 8 (H-10): mic-mute shows as a small badge
+          // on the host's DP — no big "Mic muted" pill.
+          Stack(
+            clipBehavior: Clip.none,
             children: [
-              // Batch 8 (H-10): mic-mute shows as a small badge
-              // on the host's DP — no big "Mic muted" pill.
-              Stack(
-                clipBehavior: Clip.none,
+              if (_iAmHost)
+                const UserAvatar(size: 30)
+              else
+                AvatarCircle(host: _host, size: 30),
+              if (_iAmHost && _micMuted)
+                Positioned(right: -3, bottom: -3, child: _mutedBadge()),
+            ],
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  if (_iAmHost) const UserAvatar(size: 30) else AvatarCircle(host: _host, size: 30),
-                  if (_iAmHost && _micMuted)
-                    Positioned(right: -3, bottom: -3, child: _mutedBadge()),
-                ],
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 92),
-                        child: Text(_host.name, style: ts(12.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ),
-                      if (_host.verified) ...[const SizedBox(width: 4), const VerifiedTick(size: 13)],
-                    ],
-                  ),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 92),
-                    child: Text('${AppData.formatCount(_viewers)} watching', style: ts(10.5, FontWeight.w600, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      _host.name,
+                      style: ts(12.5, FontWeight.w800, Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                  if (_host.verified) ...[
+                    const SizedBox(width: 4),
+                    const VerifiedTick(size: 13),
+                  ],
                 ],
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 92),
+                child: Text(
+                  '${AppData.formatCount(_viewers)} watching',
+                  style: ts(10.5, FontWeight.w600, AppColors.onMediaMuted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
-        );
+        ],
+      ),
+    );
 
     Widget followBtn() => Pressable(
-          onTap: () {
-            state.toggleFollow(_host.id);
-            ApiService.toggleFollow(_host.id, state.isFollowingHost(_host.id));
-            if (state.isFollowingHost(_host.id)) {
-              NotificationService.instance.add(
-                title: 'Following ${_host.name}',
-                body: 'You will be notified when ${_host.name} goes live.',
-                icon: Icons.person_add_alt_1,
-                color: AppColors.primary,
-              );
-            }
-          },
-          child: AnimatedContainer(
-            duration: AppMotion.fast,
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            decoration: BoxDecoration(gradient: following ? null : AppColors.liveGradient, color: following ? Colors.black.withValues(alpha: 0.38) : null, borderRadius: BorderRadius.circular(18)),
-            child: Text(following ? 'Following' : 'Follow', style: ts(12, FontWeight.w800, Colors.white)),
-          ),
-        );
+      onTap: () {
+        state.toggleFollow(_host.id);
+        ApiService.toggleFollow(_host.id, state.isFollowingHost(_host.id));
+        if (state.isFollowingHost(_host.id)) {
+          NotificationService.instance.add(
+            title: 'Following ${_host.name}',
+            body: 'You will be notified when ${_host.name} goes live.',
+            icon: Icons.person_add_alt_1,
+            color: AppColors.primary,
+          );
+        }
+      },
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: following ? null : AppColors.liveGradient,
+          color: following ? Colors.black.withValues(alpha: 0.38) : null,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          following ? 'Following' : 'Follow',
+          style: ts(12, FontWeight.w800, Colors.white),
+        ),
+      ),
+    );
 
     Widget livePill(bool withTimer) => GlassPill(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const LiveBadge(fontSize: 9),
-              if (withTimer) ...[
-                const SizedBox(width: 6),
-                Text(_elapsedLabel, style: ts(11, FontWeight.w800, Colors.white)),
-              ],
-            ],
-          ),
-        );
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const LiveBadge(fontSize: 9),
+          if (withTimer) ...[
+            const SizedBox(width: 6),
+            Text(_elapsedLabel, style: ts(11, FontWeight.w800, Colors.white)),
+          ],
+        ],
+      ),
+    );
 
     Widget viewersBtn() => Pressable(
-          onTap: _showViewersSheet,
-          child: GlassPill(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.visibility_outlined, size: 14, color: Colors.white),
-                const SizedBox(width: 5),
-                Text(AppData.formatCount(_occupantCount), style: ts(11.5, FontWeight.w800, Colors.white)),
-              ],
+      onTap: _showViewersSheet,
+      child: GlassPill(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.visibility_outlined,
+              size: 14,
+              color: Colors.white,
             ),
-          ),
-        );
+            const SizedBox(width: 5),
+            Text(
+              AppData.formatCount(_occupantCount),
+              style: ts(11.5, FontWeight.w800, Colors.white),
+            ),
+          ],
+        ),
+      ),
+    );
 
     // Batch 9 (FINAL PK design): plain fans list — the
     // top-gifters leaderboard is gone (Boss, 2026-11-24).
     Widget fansBtn() => Pressable(
-          onTap: _showFansSheet,
-          child: GlassPill(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.emoji_events_outlined, size: 14, color: AppColors.goldText),
-                const SizedBox(width: 5),
-                Text('Fans', style: ts(11.5, FontWeight.w800, Colors.white)),
-              ],
+      onTap: _showFansSheet,
+      child: GlassPill(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.emoji_events_outlined,
+              size: 14,
+              color: AppColors.goldText,
             ),
-          ),
-        );
+            const SizedBox(width: 5),
+            Text('Fans', style: ts(11.5, FontWeight.w800, Colors.white)),
+          ],
+        ),
+      ),
+    );
 
     Widget endOrClose() => _iAmHost
         ? Pressable(
             onTap: _endLive,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              decoration: BoxDecoration(color: AppColors.rose, borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(
+                color: AppColors.rose,
+                borderRadius: BorderRadius.circular(18),
+              ),
               child: Text('End', style: ts(12, FontWeight.w900, Colors.white)),
             ),
           )
@@ -1294,8 +1692,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Container(
               width: 34,
               height: 34,
-              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), shape: BoxShape.circle),
-              child: const Icon(Icons.close_rounded, size: 19, color: Colors.white),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.38),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.close_rounded,
+                size: 19,
+                color: Colors.white,
+              ),
             ),
           );
 
@@ -1321,8 +1726,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ],
             );
           }
-          // Compact: identity + close on row one; follow + LIVE
-          // pill on row two (stacked media header, TikTok-style).
+          // Compact: identity + close on row one; follow + fans
+          // + LIVE pill on row two (stacked media header,
+          // TikTok-style). Batch 15: the Fans pill used to sit on
+          // row one, and host pill + viewers + fans + End summed
+          // past 336px on a 360px screen (45px overflow in host
+          // mode, 17px as a viewer) — row one now holds only the
+          // identity, the viewers count and the close/end button.
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1332,8 +1742,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   const Spacer(),
                   viewersBtn(),
                   const SizedBox(width: 8),
-                  fansBtn(),
-                  const SizedBox(width: 8),
                   endOrClose(),
                 ],
               ),
@@ -1341,6 +1749,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               Row(
                 children: [
                   if (!_iAmHost) ...[followBtn(), const SizedBox(width: 8)],
+                  fansBtn(),
+                  const SizedBox(width: 8),
                   livePill(constraints.maxWidth >= 380),
                 ],
               ),
@@ -1358,53 +1768,128 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget _pkHeader() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-      child: Row(
-        children: [
-          _brandMark(),
-          const SizedBox(width: 7),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final brand = Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
+              _brandMark(),
+              const SizedBox(width: 7),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('MIZO', style: ts(15, FontWeight.w900, Colors.white)),
-                  Text(' LIVE', style: ts(15, FontWeight.w900, AppColors.pakGreen)),
-                ],
-              ),
-              const SizedBox(height: 1),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.visibility_outlined, size: 12, color: AppColors.onMediaMuted),
-                  const SizedBox(width: 4),
-                  Text('${AppData.formatCount(_viewers)} Watching', style: ts(10.5, FontWeight.w600, AppColors.onMediaMuted)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'MIZO',
+                        style: ts(15, FontWeight.w900, Colors.white),
+                      ),
+                      Text(
+                        ' LIVE',
+                        style: ts(15, FontWeight.w900, AppColors.pakGreen),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 1),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.visibility_outlined,
+                        size: 12,
+                        color: AppColors.onMediaMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${AppData.formatCount(_viewers)} Watching',
+                        style: ts(
+                          10.5,
+                          FontWeight.w600,
+                          AppColors.onMediaMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ],
-          ),
-          const Spacer(),
-          _pkHeaderPill(icon: Icons.emoji_events_outlined, iconColor: AppColors.goldSoft, label: 'Viewers', onTap: _showViewersSheet),
-          const SizedBox(width: 5),
-          _pkHeaderPill(icon: Icons.visibility_outlined, iconColor: Colors.white, label: 'Fans', onTap: _showFansSheet),
-          const SizedBox(width: 5),
-          if (_iAmHost)
-            _pkHeaderPill(icon: Icons.stop_rounded, iconColor: AppColors.rose, label: 'End', onTap: _endLive)
-          else
-            _pkHeaderPill(icon: Icons.close_rounded, iconColor: Colors.white, label: '', onTap: () => Navigator.of(context).pop()),
-        ],
+          );
+          final viewersPill = _pkHeaderPill(
+            icon: Icons.emoji_events_outlined,
+            iconColor: AppColors.goldSoft,
+            label: 'Viewers',
+            onTap: _showViewersSheet,
+          );
+          final fansPill = _pkHeaderPill(
+            icon: Icons.visibility_outlined,
+            iconColor: Colors.white,
+            label: 'Fans',
+            onTap: _showFansSheet,
+          );
+          final endPill = _iAmHost
+              ? _pkHeaderPill(
+                  icon: Icons.stop_rounded,
+                  iconColor: AppColors.rose,
+                  label: 'End',
+                  onTap: _endLive,
+                )
+              : _pkHeaderPill(
+                  icon: Icons.close_rounded,
+                  iconColor: Colors.white,
+                  label: '',
+                  onTap: () => Navigator.of(context).pop(),
+                );
+          // Batch 15: the picture layout (brand + 3 pills on one
+          // row) is ~426px wide and overflowed 90/60/20px on
+          // 360/390/430px screens — below 430px of width the
+          // pills wrap to a second row instead of clipping.
+          if (constraints.maxWidth >= 430) {
+            return Row(
+              children: [
+                brand,
+                const Spacer(),
+                viewersPill,
+                const SizedBox(width: 5),
+                fansPill,
+                const SizedBox(width: 5),
+                endPill,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [brand, const Spacer(), endPill]),
+              const SizedBox(height: 8),
+              Row(children: [viewersPill, const SizedBox(width: 5), fansPill]),
+            ],
+          );
+        },
       ),
     );
   }
 
   /// Green-outline pill button in the PK header (picture style).
-  Widget _pkHeaderPill({required IconData icon, required Color iconColor, required String label, required VoidCallback onTap}) {
+  Widget _pkHeaderPill({
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     return Pressable(
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 8 : 9, vertical: 7),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.28), borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.pakGreen, width: 1.4)),
+        padding: EdgeInsets.symmetric(
+          horizontal: label.isEmpty ? 8 : 9,
+          vertical: 7,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.pakGreen, width: 1.4),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1449,7 +1934,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       if (_pkSecondsLeft <= 1) {
         t.cancel();
         if (_pkOpponentName != null && !widget.room.isPk) {
-          final winner = _pkLeft == _pkRight ? 'It is a draw' : (_pkLeft > _pkRight ? 'You won the PK' : '${_pkOpponentName!} won the PK');
+          final winner = _pkLeft == _pkRight
+              ? 'It is a draw'
+              : (_pkLeft > _pkRight
+                    ? 'You won the PK'
+                    : '${_pkOpponentName!} won the PK');
           setState(() {
             _pkOpponentName = null;
             _pkLeft = 0;
@@ -1513,62 +2002,97 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               // Batch 13: the opponent's RTC video when live
               // (same channel, second broadcaster); otherwise the
               // labelled placeholder — never a fake video.
-              child: _pkOpponentVideo() ??
+              child:
+                  _pkOpponentVideo() ??
                   Container(
                     decoration: const BoxDecoration(
                       // Batch 10 (design picture): dark green panel,
                       // not maroon/navy.
-                      gradient: LinearGradient(colors: [Color(0xFF0C2E26), Color(0xFF071814)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0C2E26), Color(0xFF071814)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
                     ),
                     child: Stack(
                       fit: StackFit.expand,
-                  children: [
-                    // Batch 10 (design picture): the opponent side
-                    // is a plain dark-green panel — no seed cover
-                    // art (its orange/brown gradient read wrong
-                    // against the picture). The placeholder avatar
-                    // + name + "connects with Agora" text stay on
-                    // top; no fake video is shown. The content is
-                    // centred on the VISIBLE video strip (above
-                    // the pinned pill), not on the whole screen —
-                    // centred at 50% it collided with the pill.
-                    Align(
-                      alignment: const Alignment(0, -0.3),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.giftGradient, border: Border.all(color: Colors.white, width: 2)),
-                            alignment: Alignment.center,
-                            child: Text(opponent.isNotEmpty ? opponent.characters.first.toUpperCase() : 'P', style: ts(26, FontWeight.w900, Colors.white)),
+                      children: [
+                        // Batch 10 (design picture): the opponent side
+                        // is a plain dark-green panel — no seed cover
+                        // art (its orange/brown gradient read wrong
+                        // against the picture). The placeholder avatar
+                        // + name + "connects with Agora" text stay on
+                        // top; no fake video is shown. The content is
+                        // centred on the VISIBLE video strip (above
+                        // the pinned pill), not on the whole screen —
+                        // centred at 50% it collided with the pill.
+                        Align(
+                          alignment: const Alignment(0, -0.3),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: AppColors.giftGradient,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  opponent.isNotEmpty
+                                      ? opponent.characters.first.toUpperCase()
+                                      : 'P',
+                                  style: ts(26, FontWeight.w900, Colors.white),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                child: Text(
+                                  opponent,
+                                  style: ts(15, FontWeight.w900, Colors.white),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                child: Text(
+                                  'Opponent video connects with Agora',
+                                  style: ts(
+                                    11,
+                                    FontWeight.w600,
+                                    Colors.white70,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              // Batch 9 (FINAL PK design, Boss
+                              // 2026-11-24): the "PK ends in" box is
+                              // gone — the countdown lives at the top
+                              // under the PK BATTLE badge (see [_pkBar]).
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Text(opponent, style: ts(15, FontWeight.w900, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-                          ),
-                          const SizedBox(height: 4),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Text('Opponent video connects with Agora', style: ts(11, FontWeight.w600, Colors.white70), textAlign: TextAlign.center),
-                          ),
-                          // Batch 9 (FINAL PK design, Boss
-                          // 2026-11-24): the "PK ends in" box is
-                          // gone — the countdown lives at the top
-                          // under the PK BATTLE badge (see [_pkBar]).
-                        ],
-                      ),
+                        ),
+                        // Batch 9 (visual check, web test): the
+                        // "X pts" corner pill used to sit at the very
+                        // top of the opponent panel, clipped behind
+                        // the close button — the score already shows
+                        // in the PK BATTLE score row above.
+                      ],
                     ),
-                    // Batch 9 (visual check, web test): the
-                    // "X pts" corner pill used to sit at the very
-                    // top of the opponent panel, clipped behind
-                    // the close button — the score already shows
-                    // in the PK BATTLE score row above.
-                  ],
-                ),
-              ),
+                  ),
             ),
           ],
         ),
@@ -1588,10 +2112,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 shape: BoxShape.circle,
                 gradient: AppColors.goldGradient,
                 border: Border.all(color: Colors.white, width: 2),
-                boxShadow: [BoxShadow(color: AppColors.gold.withValues(alpha: 0.5), blurRadius: 16, spreadRadius: 2)],
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.gold.withValues(alpha: 0.5),
+                    blurRadius: 16,
+                    spreadRadius: 2,
+                  ),
+                ],
               ),
               alignment: Alignment.center,
-              child: Text('VS', style: ts(15, FontWeight.w900, AppColors.premiumInk)),
+              child: Text(
+                'VS',
+                style: ts(15, FontWeight.w900, AppColors.premiumInk),
+              ),
             ),
           ),
         ),
@@ -1620,9 +2153,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             Positioned(top: 14, left: 0, right: 0, child: _pkScoreBar()),
             // Gold PK BATTLE badge + crown, centred, overlapping
             // the bar — like the picture.
-            const Positioned(top: 6, left: 0, right: 0, child: Center(child: _PkBattleBadge())),
+            const Positioned(
+              top: 6,
+              left: 0,
+              right: 0,
+              child: Center(child: _PkBattleBadge()),
+            ),
             // Timer pill under the badge (gold clock + time).
-            Positioned(top: 64, left: 0, right: 0, child: Center(child: _pkTimerPill())),
+            Positioned(
+              top: 64,
+              left: 0,
+              right: 0,
+              child: Center(child: _pkTimerPill()),
+            ),
           ],
         ),
       ),
@@ -1646,11 +2189,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
             ),
-            borderRadius: BorderRadius.horizontal(left: left ? const Radius.circular(19) : Radius.zero, right: left ? Radius.zero : const Radius.circular(19)),
+            borderRadius: BorderRadius.horizontal(
+              left: left ? const Radius.circular(19) : Radius.zero,
+              right: left ? Radius.zero : const Radius.circular(19),
+            ),
           ),
           padding: EdgeInsets.only(left: left ? 42 : 10, right: left ? 10 : 42),
           alignment: left ? Alignment.centerLeft : Alignment.centerRight,
-          child: Text(AppData.formatCount(score), style: ts(15, FontWeight.w900, Colors.white)),
+          child: Text(
+            AppData.formatCount(score),
+            style: ts(15, FontWeight.w900, Colors.white),
+          ),
         ),
       );
     }
@@ -1660,14 +2209,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       children: [
         Row(children: [half(left: true), half(left: false)]),
         // Host avatar on the far left end.
-        Positioned(left: 2, top: 2, child: _pkAvatar(_host.seed, _host.initials)),
+        Positioned(
+          left: 2,
+          top: 2,
+          child: _pkAvatar(_host.seed, _host.initials),
+        ),
         // Opponent avatar on the far right end.
         Positioned(
           right: 2,
           top: 2,
           child: _pkAvatar(
-            (_pkOpponentName ?? 'Opponent').codeUnits.fold<int>(0, (a, b) => a + b) % 12,
-            (_pkOpponentName ?? 'O').isNotEmpty ? (_pkOpponentName ?? 'O').characters.first.toUpperCase() : 'P',
+            (_pkOpponentName ?? 'Opponent').codeUnits.fold<int>(
+                  0,
+                  (a, b) => a + b,
+                ) %
+                12,
+            (_pkOpponentName ?? 'O').isNotEmpty
+                ? (_pkOpponentName ?? 'O').characters.first.toUpperCase()
+                : 'P',
           ),
         ),
       ],
@@ -1683,7 +2242,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       height: 34,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         border: Border.all(color: Colors.white, width: 2),
       ),
       alignment: Alignment.center,
@@ -1696,13 +2259,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget _pkTimerPill() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.schedule_rounded, size: 14, color: AppColors.goldSoft),
+          const Icon(
+            Icons.schedule_rounded,
+            size: 14,
+            color: AppColors.goldSoft,
+          ),
           const SizedBox(width: 5),
-          Text(_pkClockLabel, style: ts(13, FontWeight.w900, AppColors.goldSoft)),
+          Text(
+            _pkClockLabel,
+            style: ts(13, FontWeight.w900, AppColors.goldSoft),
+          ),
         ],
       ),
     );
@@ -1738,7 +2312,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               children: [
                 const Icon(Icons.favorite, size: 13, color: Colors.white),
                 const SizedBox(width: 4),
-                Text(AppData.formatCount(_likes), style: ts(11, FontWeight.w800, Colors.white)),
+                Text(
+                  AppData.formatCount(_likes),
+                  style: ts(11, FontWeight.w800, Colors.white),
+                ),
               ],
             ),
           ),
@@ -1759,25 +2336,45 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         alignment: Alignment.centerLeft,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gold.withValues(alpha: 0.75), width: 1.2)),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppColors.gold.withValues(alpha: 0.75),
+              width: 1.2,
+            ),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.push_pin, size: 13, color: AppColors.goldSoft),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(msg.text, style: ts(12, FontWeight.w800, AppColors.goldSoft), maxLines: 2, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  msg.text,
+                  style: ts(12, FontWeight.w800, AppColors.goldSoft),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               const SizedBox(width: 4),
               if (_iAmHost)
                 Pressable(
                   onTap: _editPinnedMessage,
-                  child: const Icon(Icons.edit_outlined, size: 14, color: Colors.white),
+                  child: const Icon(
+                    Icons.edit_outlined,
+                    size: 14,
+                    color: Colors.white,
+                  ),
                 ),
               if (_iAmHost) const SizedBox(width: 4),
               Pressable(
                 onTap: () => setState(() => _pinnedMsg = null),
-                child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 14,
+                  color: Colors.white,
+                ),
               ),
             ],
           ),
@@ -1787,49 +2384,66 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   Widget _chatArea() {
-    return Container(
-      // Batch 10 (design picture): during a PK the chat section
-      // is tall — the pinned pill sits just above it at about
-      // half the screen, with room for several rows, like the
-      // picture. Outside a PK the old height stays.
-      height: _pkActive ? 300 : 168,
-      // Batch 10: during a PK the guest rail is hidden, so chat
-      // spans the full width like the picture.
-      padding: EdgeInsets.fromLTRB(14, 8, _pkActive ? 14 : 88, 4),
-      child: _chat.isEmpty
-          ? Align(
-              alignment: Alignment.bottomLeft,
-              child: GlassPill(
-                child: Text('Be the first to say something', style: ts(12, FontWeight.w700, Colors.white)),
-              ),
-            )
-          : ListView.builder(
-              controller: _scroll,
-              itemCount: _chat.length,
-              itemBuilder: (context, i) {
-                final m = _chat[i];
-                return TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: 1),
-                  duration: AppMotion.med,
-                  curve: AppMotion.enter,
-                  builder: (context, t, child) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child)),
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: GestureDetector(
-                        onLongPress: () => _showMessageActions(i),
-                        // Batch 10 (design picture): during a PK
-                        // chat rows are avatar + name + message,
-                        // no bubble. Outside a PK the old bubble
-                        // stays.
-                        child: _pkActive ? _pkChatRow(m) : _chatBubble(m),
+    // Batch 15: bottom-anchored inside the Expanded the body
+    // gives it — the box keeps its designed height (300 in a PK,
+    // 168 otherwise) while there is room, and shrinks to the
+    // space that is left on a short screen instead of pushing
+    // the body Column past the viewport.
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Container(
+        // Batch 10 (design picture): during a PK the chat section
+        // is tall — the pinned pill sits just above it at about
+        // half the screen, with room for several rows, like the
+        // picture. Outside a PK the old height stays.
+        height: _pkActive ? 300 : 168,
+        // Batch 10: during a PK the guest rail is hidden, so chat
+        // spans the full width like the picture.
+        padding: EdgeInsets.fromLTRB(14, 8, _pkActive ? 14 : 88, 4),
+        child: _chat.isEmpty
+            ? Align(
+                alignment: Alignment.bottomLeft,
+                child: GlassPill(
+                  child: Text(
+                    'Be the first to say something',
+                    style: ts(12, FontWeight.w700, Colors.white),
+                  ),
+                ),
+              )
+            : ListView.builder(
+                controller: _scroll,
+                itemCount: _chat.length,
+                itemBuilder: (context, i) {
+                  final m = _chat[i];
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: AppMotion.med,
+                    curve: AppMotion.enter,
+                    builder: (context, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                        offset: Offset(0, 8 * (1 - t)),
+                        child: child,
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: GestureDetector(
+                          onLongPress: () => _showMessageActions(i),
+                          // Batch 10 (design picture): during a PK
+                          // chat rows are avatar + name + message,
+                          // no bubble. Outside a PK the old bubble
+                          // stays.
+                          child: _pkActive ? _pkChatRow(m) : _chatBubble(m),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
     );
   }
 
@@ -1845,8 +2459,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       child: RichText(
         text: TextSpan(
           children: [
-            TextSpan(text: '${m.user}  ', style: ts(11.5, FontWeight.w800, m.isGift ? Colors.white : AppColors.goldSoft)),
-            TextSpan(text: m.text, style: ts(12, FontWeight.w500, Colors.white)),
+            TextSpan(
+              text: '${m.user}  ',
+              style: ts(
+                11.5,
+                FontWeight.w800,
+                m.isGift ? Colors.white : AppColors.goldSoft,
+              ),
+            ),
+            TextSpan(
+              text: m.text,
+              style: ts(12, FontWeight.w500, Colors.white),
+            ),
           ],
         ),
       ),
@@ -1865,7 +2489,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       (icon: Icons.favorite, color: AppColors.pakGreen),
       (icon: Icons.favorite, color: AppColors.rose),
     ];
-    final reaction = m.isGift ? (icon: Icons.card_giftcard, color: AppColors.goldSoft) : reactions[m.seed % reactions.length];
+    final reaction = m.isGift
+        ? (icon: Icons.card_giftcard, color: AppColors.goldSoft)
+        : reactions[m.seed % reactions.length];
     final colors = AppColors.paletteFor(m.seed);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1873,9 +2499,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         Container(
           width: 34,
           height: 34,
-          decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              colors: colors,
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
           alignment: Alignment.center,
-          child: Text(m.user.isNotEmpty ? m.user.characters.first.toUpperCase() : 'P', style: ts(13, FontWeight.w900, Colors.white)),
+          child: Text(
+            m.user.isNotEmpty ? m.user.characters.first.toUpperCase() : 'P',
+            style: ts(13, FontWeight.w900, Colors.white),
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -1884,21 +2520,42 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             children: [
               Row(
                 children: [
-                  Flexible(child: Text(m.user, style: ts(11.5, FontWeight.w700, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  Flexible(
+                    child: Text(
+                      m.user,
+                      style: ts(11.5, FontWeight.w700, AppColors.onMediaMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   const SizedBox(width: 5),
                   Icon(reaction.icon, size: 12, color: reaction.color),
                   if (m.level >= 10) ...[
                     const SizedBox(width: 5),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(color: const Color(0xFF8B5CF6), borderRadius: BorderRadius.circular(6)),
-                      child: Text('Lv.${m.level}', style: ts(9, FontWeight.w800, Colors.white)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF8B5CF6),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Lv.${m.level}',
+                        style: ts(9, FontWeight.w800, Colors.white),
+                      ),
                     ),
                   ],
                 ],
               ),
               const SizedBox(height: 1),
-              Text(m.text, style: ts(13, FontWeight.w700, Colors.white), maxLines: 2, overflow: TextOverflow.ellipsis),
+              Text(
+                m.text,
+                style: ts(13, FontWeight.w700, Colors.white),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           ),
         ),
@@ -1915,7 +2572,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           Expanded(
             child: Container(
               height: 46,
-              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), borderRadius: BorderRadius.circular(23), border: Border.all(color: AppColors.glassBorder)),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.38),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
               child: TextField(
                 controller: _input,
                 style: ts(13.5, FontWeight.w500, Colors.white),
@@ -1930,9 +2591,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   filled: false,
                   // Batch 10 (design picture): smiley inside the
                   // input, on the left.
-                  prefixIcon: const Icon(Icons.emoji_emotions_outlined, size: 21, color: AppColors.onMediaMuted),
-                  prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+                  prefixIcon: const Icon(
+                    Icons.emoji_emotions_outlined,
+                    size: 21,
+                    color: AppColors.onMediaMuted,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 12,
+                  ),
                 ),
               ),
             ),
@@ -1944,8 +2615,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Container(
               width: 46,
               height: 46,
-              decoration: const BoxDecoration(gradient: AppColors.primaryGradient, shape: BoxShape.circle),
-              child: const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+              decoration: const BoxDecoration(
+                gradient: AppColors.primaryGradient,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.send_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1961,9 +2639,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           // Batch 10 (design picture): the host's three-dots sit
           // in a GREEN-outlined circle.
           if (_iAmHost)
-            _roundBtn(Icons.more_vert_rounded, _openMoreSheet, outlineGreen: true)
+            _roundBtn(
+              Icons.more_vert_rounded,
+              _openMoreSheet,
+              outlineGreen: true,
+            )
           else ...[
-            _roundBtn(Icons.redeem, _openGiftSheet, gradient: AppColors.giftGradient),
+            _roundBtn(
+              Icons.redeem,
+              _openGiftSheet,
+              gradient: AppColors.giftGradient,
+            ),
             if (!_pkActive) ...[
               const SizedBox(width: 8),
               _roundBtn(Icons.more_horiz_rounded, _openMoreSheet),
@@ -1978,7 +2664,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// row opens the same full-page share sheet as the more
   /// menu's "Share this live" row.
   void _shareLive() {
-    ShareSheet.showAsPage(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
+    ShareSheet.showAsPage(
+      context,
+      title: 'Share this live',
+      link: AppConfig.profileLink(_host.id),
+    );
   }
 
   /// Viewer quick-gift bar (Batch 9, FINAL PK design — Boss's
@@ -1999,6 +2689,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       }
       return null;
     }
+
     final quick = <GiftItem>[
       if (byName('Rose') != null) byName('Rose')!,
       if (byName('Sports Car') != null) byName('Sports Car')!,
@@ -2013,16 +2704,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
       child: Row(
         children: [
-          _giftChip(icon: Icons.card_giftcard, name: 'Gift', sub: ' ', onTap: _openGiftSheet),
+          _giftChip(
+            icon: Icons.card_giftcard,
+            name: 'Gift',
+            sub: ' ',
+            onTap: _openGiftSheet,
+          ),
           for (final g in shown)
-            _giftChip(icon: g.icon, name: label(g), sub: '${AppData.formatCount(g.coins)} Coins', onTap: () => _sendGift(g, 1), tint: g.colors.first),
-          _giftChip(icon: Icons.more_horiz_rounded, name: 'More', sub: ' ', onTap: _openMoreSheet),
+            _giftChip(
+              icon: g.icon,
+              name: label(g),
+              sub: '${AppData.formatCount(g.coins)} Coins',
+              onTap: () => _sendGift(g, 1),
+              tint: g.colors.first,
+            ),
+          _giftChip(
+            icon: Icons.more_horiz_rounded,
+            name: 'More',
+            sub: ' ',
+            onTap: _openMoreSheet,
+          ),
         ],
       ),
     );
   }
 
-  Widget _giftChip({required IconData icon, required String name, required String sub, required VoidCallback onTap, Color? tint}) {
+  Widget _giftChip({
+    required IconData icon,
+    required String name,
+    required String sub,
+    required VoidCallback onTap,
+    Color? tint,
+  }) {
     return Expanded(
       child: Pressable(
         onTap: onTap,
@@ -2032,19 +2745,39 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             Container(
               width: 40,
               height: 40,
-              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.38), shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.38),
+                shape: BoxShape.circle,
+              ),
               child: Icon(icon, size: 20, color: tint ?? Colors.white),
             ),
             const SizedBox(height: 3),
-            Text(name, style: ts(10.5, FontWeight.w800, Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(sub, style: ts(9, FontWeight.w600, AppColors.onMediaMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(
+              name,
+              style: ts(10.5, FontWeight.w800, Colors.white),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              sub,
+              style: ts(9, FontWeight.w600, AppColors.onMediaMuted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _roundBtn(IconData icon, VoidCallback onTap, {Gradient? gradient, Color? color, String? badge, bool outlineGreen = false}) {
+  Widget _roundBtn(
+    IconData icon,
+    VoidCallback onTap, {
+    Gradient? gradient,
+    Color? color,
+    String? badge,
+    bool outlineGreen = false,
+  }) {
     return Pressable(
       onTap: onTap,
       child: Stack(
@@ -2055,12 +2788,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             height: 46,
             decoration: BoxDecoration(
               gradient: gradient,
-              color: gradient == null ? (color ?? Colors.black.withValues(alpha: 0.38)) : null,
+              color: gradient == null
+                  ? (color ?? Colors.black.withValues(alpha: 0.38))
+                  : null,
               shape: BoxShape.circle,
               // Batch 10 (design picture): dark round buttons
               // carry a thin light rim; the host's three-dots
               // get the green outline instead.
-              border: Border.all(color: outlineGreen ? AppColors.pakGreen : Colors.white.withValues(alpha: 0.22), width: outlineGreen ? 1.5 : 1),
+              border: Border.all(
+                color: outlineGreen
+                    ? AppColors.pakGreen
+                    : Colors.white.withValues(alpha: 0.22),
+                width: outlineGreen ? 1.5 : 1,
+              ),
             ),
             child: Icon(icon, size: 21, color: Colors.white),
           ),
@@ -2069,9 +2809,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               top: -5,
               right: -6,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                child: Text(badge, style: ts(9.5, FontWeight.w900, AppColors.rose)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badge,
+                  style: ts(9.5, FontWeight.w900, AppColors.rose),
+                ),
               ),
             ),
         ],
@@ -2092,14 +2841,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         builder: (context, t, child) => Transform.scale(scale: t, child: child),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          decoration: BoxDecoration(gradient: AppColors.giftGradient, borderRadius: BorderRadius.circular(16), boxShadow: AppShadows.raised),
+          decoration: BoxDecoration(
+            gradient: AppColors.giftGradient,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: AppShadows.raised,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(g.icon, size: 20, color: Colors.white),
               const SizedBox(width: 7),
               Text('${g.name} ', style: ts(13, FontWeight.w800, Colors.white)),
-              Text('x$_comboCount', style: ts(16, FontWeight.w900, Colors.white)),
+              Text(
+                'x$_comboCount',
+                style: ts(16, FontWeight.w900, Colors.white),
+              ),
             ],
           ),
         ),
@@ -2117,7 +2873,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       isScrollControlled: true,
       builder: (sctx) => Container(
         height: MediaQuery.of(sctx).size.height * 0.82,
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: SafeArea(
           top: false,
@@ -2125,7 +2884,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+                Container(
+                  width: 44,
+                  height: 4.5,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 if (_iAmHost) ...[
                   _sheetRow(Icons.auto_fix_high_outlined, 'Filters', () {
@@ -2136,35 +2902,59 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     Navigator.of(sctx).pop();
                     _showModeratorsSheet();
                   }),
-                  _sheetRow(Icons.push_pin_outlined, _pinnedMsg != null ? 'Unpin message' : 'Pin welcome message', () {
-                    Navigator.of(sctx).pop();
-                    setState(() {
-                      _pinnedMsg = _pinnedMsg != null
-                          ? null
-                          : ChatMsg(user: _host.name, text: 'Welcome to the live! Be kind and enjoy the show.', seed: _host.seed, level: _host.level);
-                    });
-                  }),
+                  _sheetRow(
+                    Icons.push_pin_outlined,
+                    _pinnedMsg != null
+                        ? 'Unpin message'
+                        : 'Pin welcome message',
+                    () {
+                      Navigator.of(sctx).pop();
+                      setState(() {
+                        _pinnedMsg = _pinnedMsg != null
+                            ? null
+                            : ChatMsg(
+                                user: _host.name,
+                                text: 'Welcome to the live! Be kind and enjoy the show.',
+                                seed: _host.seed,
+                                level: _host.level,
+                              );
+                      });
+                    },
+                  ),
                 ],
                 // Batch 8 (H-11): Viewers and Fans live next to
                 // the End button now, not inside this menu.
                 if (_iAmHost)
-                  _sheetRow(Icons.sports_kabaddi_rounded, _pkOpponentName != null ? 'End PK challenge' : 'Send PK challenge', () {
-                    Navigator.of(sctx).pop();
-                    if (_pkOpponentName != null) {
-                      _stopPkTimer();
-                      setState(() => _pkOpponentName = null);
-                    } else {
-                      _showPkSheet();
-                    }
-                  }),
+                  _sheetRow(
+                    Icons.sports_kabaddi_rounded,
+                    _pkOpponentName != null
+                        ? 'End PK challenge'
+                        : 'Send PK challenge',
+                    () {
+                      Navigator.of(sctx).pop();
+                      if (_pkOpponentName != null) {
+                        _stopPkTimer();
+                        setState(() => _pkOpponentName = null);
+                      } else {
+                        _showPkSheet();
+                      }
+                    },
+                  ),
                 _sheetRow(Icons.share_outlined, 'Share this live', () {
                   Navigator.of(sctx).pop();
-                  ShareSheet.showAsPage(context, title: 'Share this live', link: AppConfig.profileLink(_host.id));
+                  ShareSheet.showAsPage(
+                    context,
+                    title: 'Share this live',
+                    link: AppConfig.profileLink(_host.id),
+                  );
                 }),
                 if (!_iAmHost)
                   _sheetRow(Icons.flag_outlined, 'Report', () {
                     Navigator.of(sctx).pop();
-                    showAppSnack(context, 'Thanks — our team will review this live.');
+                    showAppSnack(
+                      context,
+                      'Thanks — our team will review this live.',
+                    );
                   }),
               ],
             ),
@@ -2219,9 +3009,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         builder: (sctx, setSheetState) {
           final mods = AppState.instance.moderators.toList();
           return Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(sctx).viewInsets.bottom),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(sctx).viewInsets.bottom,
+            ),
             child: Container(
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(26),
+                ),
+              ),
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
               child: SafeArea(
                 top: false,
@@ -2229,11 +3026,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+                    Container(
+                      width: 44,
+                      height: 4.5,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
                     const SizedBox(height: 14),
-                    Text('Moderators', style: ts(16, FontWeight.w900, AppColors.textPrimary)),
+                    Text(
+                      'Moderators',
+                      style: ts(16, FontWeight.w900, AppColors.textPrimary),
+                    ),
                     const SizedBox(height: 4),
-                    Text('Moderators help you manage the room chat. Add them by username.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary, height: 1.4)),
+                    Text(
+                      'Moderators help you manage the room chat. Add them by username.',
+                      style: ts(
+                        12.5,
+                        FontWeight.w500,
+                        AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -2246,7 +3061,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                               controller.clear();
                               setSheetState(() {});
                             },
-                            decoration: const InputDecoration(labelText: 'Username', hintText: 'e.g. ayesha_live', prefixIcon: Icon(Icons.person_add_alt_1, size: 20)),
+                            decoration: const InputDecoration(
+                              labelText: 'Username',
+                              hintText: 'e.g. ayesha_live',
+                              prefixIcon: Icon(
+                                Icons.person_add_alt_1,
+                                size: 20,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 9),
@@ -2259,40 +3081,91 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                           child: Container(
                             height: 48,
                             padding: const EdgeInsets.symmetric(horizontal: 16),
-                            decoration: const BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.all(Radius.circular(24))),
-                            child: Center(child: Text('Add', style: ts(13.5, FontWeight.w800, Colors.white))),
+                            decoration: const BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(24),
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Add',
+                                style: ts(13.5, FontWeight.w800, Colors.white),
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     if (mods.isEmpty)
-                      Text('No moderators yet.', style: ts(12.5, FontWeight.w600, AppColors.textMuted))
+                      Text(
+                        'No moderators yet.',
+                        style: ts(12.5, FontWeight.w600, AppColors.textMuted),
+                      )
                     else
                       for (final m in mods)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Container(
-                            decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceAlt,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                             child: Column(
                               children: [
                                 Pressable(
-                                  onTap: () => setSheetState(() => expandedMod = expandedMod == m ? null : m),
+                                  onTap: () => setSheetState(
+                                    () => expandedMod = expandedMod == m
+                                        ? null
+                                        : m,
+                                  ),
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
                                     child: Row(
                                       children: [
-                                        Icon(Icons.shield_outlined, size: 18, color: AppColors.primaryText),
+                                        Icon(
+                                          Icons.shield_outlined,
+                                          size: 18,
+                                          color: AppColors.primaryText,
+                                        ),
                                         const SizedBox(width: 9),
-                                        Expanded(child: Text(m, style: ts(13.5, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                        Icon(expandedMod == m ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, size: 20, color: AppColors.textMuted),
+                                        Expanded(
+                                          child: Text(
+                                            m,
+                                            style: ts(
+                                              13.5,
+                                              FontWeight.w700,
+                                              AppColors.textPrimary,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        Icon(
+                                          expandedMod == m
+                                              ? Icons.keyboard_arrow_up_rounded
+                                              : Icons
+                                                    .keyboard_arrow_down_rounded,
+                                          size: 20,
+                                          color: AppColors.textMuted,
+                                        ),
                                         const SizedBox(width: 6),
                                         Pressable(
                                           onTap: () {
-                                            AppState.instance.removeModerator(m);
+                                            AppState.instance.removeModerator(
+                                              m,
+                                            );
                                             setSheetState(() {});
                                           },
-                                          child: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.rose),
+                                          child: const Icon(
+                                            Icons.remove_circle_outline,
+                                            size: 20,
+                                            color: AppColors.rose,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -2301,24 +3174,57 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                 if (expandedMod == m) ...[
                                   const Divider(height: 1),
                                   Padding(
-                                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 6),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      4,
+                                      4,
+                                      6,
+                                    ),
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                                          child: Text('Permissions for @$m', style: ts(11.5, FontWeight.w800, AppColors.textMuted)),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 6,
+                                          ),
+                                          child: Text(
+                                            'Permissions for @$m',
+                                            style: ts(
+                                              11.5,
+                                              FontWeight.w800,
+                                              AppColors.textMuted,
+                                            ),
+                                          ),
                                         ),
-                                        for (final key in AppState.moderatorPermissionKeys)
+                                        for (final key
+                                            in AppState.moderatorPermissionKeys)
                                           SwitchListTile(
-                                            value: AppState.instance.moderatorCan(m, key),
+                                            value: AppState.instance
+                                                .moderatorCan(m, key),
                                             onChanged: (v) {
-                                              AppState.instance.setModeratorPermission(m, key, v);
+                                              AppState.instance
+                                                  .setModeratorPermission(
+                                                    m,
+                                                    key,
+                                                    v,
+                                                  );
                                               setSheetState(() {});
                                             },
-                                            title: Text(permLabels[key]!, style: ts(13, FontWeight.w700, AppColors.textPrimary)),
+                                            title: Text(
+                                              permLabels[key]!,
+                                              style: ts(
+                                                13,
+                                                FontWeight.w700,
+                                                AppColors.textPrimary,
+                                              ),
+                                            ),
                                             dense: true,
-                                            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                ),
                                             activeThumbColor: AppColors.primary,
                                           ),
                                       ],
@@ -2350,7 +3256,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             Container(
               width: 38,
               height: 38,
-              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Icon(icon, size: 19, color: AppColors.primaryText),
             ),
             const SizedBox(width: 12),
@@ -2374,8 +3283,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     return [
       (host: _host, isMe: false, name: _host.name, sub: 'Host'),
       for (final seat in _guests.seats)
-        if (seat.guest != null) (host: seat.guest, isMe: false, name: seat.guest!.name, sub: 'Guest • Seat ${seat.index + 1}'),
-      if (!_iAmHost && _guests.mySeat == null) (host: null, isMe: true, name: 'You', sub: 'Watching'),
+        if (seat.guest != null)
+          (
+            host: seat.guest,
+            isMe: false,
+            name: seat.guest!.name,
+            sub: 'Guest • Seat ${seat.index + 1}',
+          ),
+      if (!_iAmHost && _guests.mySeat == null)
+        (host: null, isMe: true, name: 'You', sub: 'Watching'),
     ];
   }
 
@@ -2386,7 +3302,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       isScrollControlled: true,
       builder: (_) => Container(
         height: MediaQuery.of(context).size.height * 0.6,
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
         child: AnimatedBuilder(
           animation: _guests,
@@ -2395,11 +3314,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 SectionHeader(title: 'People in this room • ${entries.length}'),
                 const SizedBox(height: 4),
-                Text('Live — updates as people join and take seats.', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+                Text(
+                  'Live — updates as people join and take seats.',
+                  style: ts(12, FontWeight.w600, AppColors.textMuted),
+                ),
                 const SizedBox(height: 10),
                 Expanded(
                   child: ListView.builder(
@@ -2410,14 +3341,33 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 7),
                         child: Row(
                           children: [
-                            if (e.isMe) const UserAvatar(size: 38) else AvatarCircle(host: e.host!, size: 38),
+                            if (e.isMe)
+                              const UserAvatar(size: 38)
+                            else
+                              AvatarCircle(host: e.host!, size: 38),
                             const SizedBox(width: 11),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(e.name, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  Text(e.sub, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                                  Text(
+                                    e.name,
+                                    style: ts(
+                                      13.5,
+                                      FontWeight.w800,
+                                      AppColors.textPrimary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    e.sub,
+                                    style: ts(
+                                      11.5,
+                                      FontWeight.w600,
+                                      AppColors.textMuted,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -2445,16 +3395,31 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
         height: 340,
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(child: Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4)))),
+            Center(
+              child: Container(
+                width: 44,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
             const SizedBox(height: 14),
             const SectionHeader(title: 'Fans in this live'),
             const SizedBox(height: 4),
-            Text('People in this live.', style: ts(12, FontWeight.w600, AppColors.textMuted)),
+            Text(
+              'People in this live.',
+              style: ts(12, FontWeight.w600, AppColors.textMuted),
+            ),
             const SizedBox(height: 10),
             Expanded(
               child: ListView.builder(
@@ -2465,14 +3430,33 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     child: Row(
                       children: [
-                        if (e.isMe) const UserAvatar(size: 38) else AvatarCircle(host: e.host!, size: 38),
+                        if (e.isMe)
+                          const UserAvatar(size: 38)
+                        else
+                          AvatarCircle(host: e.host!, size: 38),
                         const SizedBox(width: 11),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(e.name, style: ts(13.5, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              Text(e.sub, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                              Text(
+                                e.name,
+                                style: ts(
+                                  13.5,
+                                  FontWeight.w800,
+                                  AppColors.textPrimary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                e.sub,
+                                style: ts(
+                                  11.5,
+                                  FontWeight.w600,
+                                  AppColors.textMuted,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -2508,13 +3492,22 @@ class _PkBattleBadge extends StatelessWidget {
             shape: BoxShape.circle,
             gradient: AppColors.goldGradient,
             border: Border.all(color: Colors.white, width: 2.5),
-            boxShadow: [BoxShadow(color: AppColors.gold.withValues(alpha: 0.55), blurRadius: 14, spreadRadius: 2)],
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.gold.withValues(alpha: 0.55),
+                blurRadius: 14,
+                spreadRadius: 2,
+              ),
+            ],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text('PK', style: ts(18, FontWeight.w900, AppColors.premiumInk)),
-              Text('BATTLE', style: ts(8, FontWeight.w900, AppColors.premiumInk)),
+              Text(
+                'BATTLE',
+                style: ts(8, FontWeight.w900, AppColors.premiumInk),
+              ),
             ],
           ),
         ),
@@ -2559,7 +3552,11 @@ class _CrownPainter extends CustomPainter {
     canvas.drawCircle(Offset(0, h * 0.32), w * 0.07, paint);
     canvas.drawCircle(Offset(w * 0.5, 0), w * 0.07, paint);
     canvas.drawCircle(Offset(w, h * 0.32), w * 0.07, paint);
-    canvas.drawCircle(Offset(w * 0.5, h * 0.58), w * 0.06, Paint()..color = const Color(0xFFE5484D));
+    canvas.drawCircle(
+      Offset(w * 0.5, h * 0.58),
+      w * 0.06,
+      Paint()..color = const Color(0xFFE5484D),
+    );
   }
 
   @override

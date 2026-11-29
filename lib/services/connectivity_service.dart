@@ -38,6 +38,15 @@ class ConnectivityService {
   /// been offline (not on the first listen). Set by main.dart.
   VoidCallback? onReconnected;
 
+  /// Test-only override (Batch 15 test fixes). When non-null,
+  /// [isOnline] returns it at once without touching the platform
+  /// channel — `connectivity_plus` has no implementation in
+  /// flutter_test, so the real check never completes and its
+  /// 5-second timeout timer is still pending when the test ends
+  /// (the framework then fails the test). The app never sets it,
+  /// so production behaviour is unchanged while it stays `null`.
+  static bool? testOnline;
+
   static bool _isOnlineResult(List<ConnectivityResult> results) =>
       results.any((r) => r != ConnectivityResult.none);
 
@@ -46,8 +55,12 @@ class ConnectivityService {
   /// internet) yahan true de sakta hai — us surat mein asal API
   /// call apni SocketException se error dikhata hai.
   Future<bool> isOnline() async {
+    final test = testOnline;
+    if (test != null) return test;
     try {
-      final results = await _connectivity.checkConnectivity().timeout(const Duration(seconds: 5));
+      final results = await _connectivity.checkConnectivity().timeout(
+        const Duration(seconds: 5),
+      );
       return _isOnlineResult(results);
     } catch (_) {
       return false;
@@ -57,6 +70,13 @@ class ConnectivityService {
   /// Starts listening for connectivity changes. Idempotent.
   void startListening() {
     if (_listening) return;
+    // Test-only: the platform event stream has no implementation
+    // in flutter_test — subscribing throws MissingPluginException
+    // while activating the stream. Tests drive connectivity
+    // through `testOnline` instead, so there is nothing to listen
+    // to. Production never sets `testOnline`, so this changes
+    // nothing there.
+    if (testOnline != null) return;
     _listening = true;
     _subscription = _connectivity.onConnectivityChanged.listen((results) {
       final online = _isOnlineResult(results);
@@ -85,13 +105,18 @@ class ConnectivityService {
       barrierDismissible: false,
       builder: (dctx) => StatefulBuilder(
         builder: (bctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           title: Row(
             children: [
               const Icon(Icons.wifi_off_rounded, size: 24),
               const SizedBox(width: 10),
               const Expanded(
-                child: Text('Internet Connect Nahi Hai', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                child: Text(
+                  'Internet Connect Nahi Hai',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
               ),
             ],
           ),
@@ -109,7 +134,8 @@ class ConnectivityService {
                   ? null
                   : () async {
                       setState(() => checking = true);
-                      final online = await ConnectivityService.instance.isOnline();
+                      final online = await ConnectivityService.instance
+                          .isOnline();
                       if (!bctx.mounted) return;
                       if (online) {
                         Navigator.of(dctx).pop(true);
@@ -117,11 +143,19 @@ class ConnectivityService {
                       }
                       setState(() => checking = false);
                       ScaffoldMessenger.of(bctx).showSnackBar(
-                        const SnackBar(content: Text('Abhi bhi internet nahi hai — connect kar ke dobara try karein.')),
+                        const SnackBar(
+                          content: Text(
+                            'Abhi bhi internet nahi hai — connect kar ke dobara try karein.',
+                          ),
+                        ),
                       );
                     },
               child: checking
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Text('Dobara try karein'),
             ),
           ],

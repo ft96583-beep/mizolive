@@ -29,28 +29,66 @@ Future<void> showServiceUnavailableSheet(
           Container(
             width: 74,
             height: 74,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.primarySoft, border: Border.all(color: AppColors.primary.withValues(alpha: 0.14))),
-            child: Icon(Icons.cloud_off_rounded, size: 34, color: AppColors.primary),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.primarySoft,
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.14),
+              ),
+            ),
+            child: Icon(
+              Icons.cloud_off_rounded,
+              size: 34,
+              color: AppColors.primary,
+            ),
           ),
           const SizedBox(height: 16),
-          Text(title, textAlign: TextAlign.center, style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: ts(17.5, FontWeight.w900, AppColors.textPrimary),
+          ),
           const SizedBox(height: 7),
-          Text(message, textAlign: TextAlign.center, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: ts(
+              13.5,
+              FontWeight.w500,
+              AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
           if (summaryLabel != null && summaryValue != null) ...[
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceAlt,
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: Row(
                 children: [
-                  Expanded(child: Text(summaryLabel, style: ts(13, FontWeight.w600, AppColors.textSecondary), overflow: TextOverflow.ellipsis)),
-                  Text(summaryValue, style: ts(13.5, FontWeight.w900, AppColors.textPrimary)),
+                  Expanded(
+                    child: Text(
+                      summaryLabel,
+                      style: ts(13, FontWeight.w600, AppColors.textSecondary),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    summaryValue,
+                    style: ts(13.5, FontWeight.w900, AppColors.textPrimary),
+                  ),
                 ],
               ),
             ),
           ],
           const SizedBox(height: 18),
-          GradientButton(label: tr('common.gotIt'), onTap: () => Navigator.of(context).pop()),
+          GradientButton(
+            label: tr('common.gotIt'),
+            onTap: () => Navigator.of(context).pop(),
+          ),
           const SizedBox(height: 4),
         ],
       ),
@@ -65,14 +103,24 @@ class _SheetShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       child: SafeArea(
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(width: 44, height: 4.5, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+            Container(
+              width: 44,
+              height: 4.5,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
             const SizedBox(height: 18),
             // Scrollable so the sheet can never overflow vertically,
             // even mid-animation or on short screens.
@@ -103,7 +151,12 @@ Future<bool> showCheckoutSheet(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    builder: (_) => _CheckoutSheet(kind: kind, refId: refId, itemTitle: itemTitle, amountRs: amountRs),
+    builder: (_) => _CheckoutSheet(
+      kind: kind,
+      refId: refId,
+      itemTitle: itemTitle,
+      amountRs: amountRs,
+    ),
   );
   return result ?? false;
 }
@@ -115,19 +168,28 @@ class _CheckoutSheet extends StatefulWidget {
   final String refId;
   final String itemTitle;
   final int amountRs;
-  const _CheckoutSheet({required this.kind, required this.refId, required this.itemTitle, required this.amountRs});
+  const _CheckoutSheet({
+    required this.kind,
+    required this.refId,
+    required this.itemTitle,
+    required this.amountRs,
+  });
 
   @override
   State<_CheckoutSheet> createState() => _CheckoutSheetState();
 }
 
-class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProviderStateMixin {
+class _CheckoutSheetState extends State<_CheckoutSheet>
+    with SingleTickerProviderStateMixin {
   PaymentGateway _gateway = PaymentGateway.jazzcash;
   _Phase _phase = _Phase.gateway;
   String? _orderId;
   String? _paymentUrl;
   String _errorText = '';
-  late final AnimationController _checkAnim = AnimationController(vsync: this, duration: const Duration(milliseconds: 550));
+  late final AnimationController _checkAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  );
 
   @override
   void dispose() {
@@ -135,16 +197,30 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
     super.dispose();
   }
 
-  bool get _paymentsLive => PaymentConfig.anyRouteConfigured && ApiConfig.isConfigured;
+  bool get _paymentsLive =>
+      PaymentConfig.anyRouteConfigured && ApiConfig.isConfigured;
 
   Future<void> _createOrder() async {
     setState(() => _phase = _Phase.creating);
-    final r = await PaymentService.createOrder(kind: widget.kind, refId: widget.refId, amountRs: widget.amountRs, gateway: _gateway);
+    final r = await PaymentService.createOrder(
+      kind: widget.kind,
+      refId: widget.refId,
+      amountRs: widget.amountRs,
+      gateway: _gateway,
+    );
     if (!mounted) return;
     if (r.isUnavailable) {
+      // REAL BUG (found by the Batch 15 test run): the checkout
+      // sheet is popped first, so its own context is unmounted by
+      // the time the next sheet opens — the "Got it" button inside
+      // it calls Navigator.of(that dead context) and throws a null
+      // check, so the "Payments are not live yet" sheet never
+      // appears at all. The Navigator's own context survives the
+      // pop, so the sheet is shown with that instead.
+      final liveContext = Navigator.of(context).context;
       Navigator.of(context).pop(false);
       await showServiceUnavailableSheet(
-        context,
+        liveContext,
         title: 'Payments are not live yet',
         message: 'Recharge and purchases will be available as soon as payment services are connected. No amount has been charged.',
         summaryLabel: widget.itemTitle,
@@ -191,7 +267,8 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
     if (r.isSuccess && r.data == 'failed') {
       setState(() {
         _phase = _Phase.failed;
-        _errorText = 'The payment was not completed. No amount has been charged.';
+        _errorText =
+            'The payment was not completed. No amount has been charged.';
       });
       return;
     }
@@ -210,30 +287,64 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
             Container(
               width: 74,
               height: 74,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.goldTint, border: Border.all(color: AppColors.gold.withValues(alpha: 0.4))),
-              child: Icon(Icons.payments_outlined, size: 34, color: AppColors.goldText),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.goldTint,
+                border: Border.all(
+                  color: AppColors.gold.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Icon(
+                Icons.payments_outlined,
+                size: 34,
+                color: AppColors.goldText,
+              ),
             ),
             const SizedBox(height: 16),
-            Text('Payments are not live yet', textAlign: TextAlign.center, style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
+            Text(
+              'Payments are not live yet',
+              textAlign: TextAlign.center,
+              style: ts(17.5, FontWeight.w900, AppColors.textPrimary),
+            ),
             const SizedBox(height: 7),
             Text(
               'JazzCash and EasyPaisa payments will be available here as soon as payment services are connected. No amount has been charged.',
               textAlign: TextAlign.center,
-              style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
+              style: ts(
+                13.5,
+                FontWeight.w500,
+                AppColors.textSecondary,
+                height: 1.5,
+              ),
             ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceAlt,
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: Row(
                 children: [
-                  Expanded(child: Text(widget.itemTitle, style: ts(13, FontWeight.w600, AppColors.textSecondary), overflow: TextOverflow.ellipsis)),
-                  Text(AppConfig.money(widget.amountRs), style: ts(13.5, FontWeight.w900, AppColors.textPrimary)),
+                  Expanded(
+                    child: Text(
+                      widget.itemTitle,
+                      style: ts(13, FontWeight.w600, AppColors.textSecondary),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    AppConfig.money(widget.amountRs),
+                    style: ts(13.5, FontWeight.w900, AppColors.textPrimary),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 18),
-            GradientButton(label: 'Got it', onTap: () => Navigator.of(context).pop(false)),
+            GradientButton(
+              label: 'Got it',
+              onTap: () => Navigator.of(context).pop(false),
+            ),
             const SizedBox(height: 4),
           ],
         ),
@@ -248,7 +359,10 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
           _Phase.gateway => _gatewayView(),
           _Phase.creating => _workingView('Creating your order…'),
           _Phase.handoff => _handoffView(),
-          _Phase.checking => _workingView('Confirming with the server…', showCancel: true),
+          _Phase.checking => _workingView(
+            'Confirming with the server…',
+            showCancel: true,
+          ),
           _Phase.pending => _pendingView(),
           _Phase.paid => _paidView(),
           _Phase.failed => _failedView(),
@@ -262,9 +376,15 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Choose payment method', style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
+        Text(
+          'Choose payment method',
+          style: ts(17.5, FontWeight.w900, AppColors.textPrimary),
+        ),
         const SizedBox(height: 6),
-        Text('${widget.itemTitle} • ${AppConfig.money(widget.amountRs)}', style: ts(13, FontWeight.w600, AppColors.textSecondary)),
+        Text(
+          '${widget.itemTitle} • ${AppConfig.money(widget.amountRs)}',
+          style: ts(13, FontWeight.w600, AppColors.textSecondary),
+        ),
         const SizedBox(height: 16),
         for (final g in PaymentGateway.values) ...[
           Pressable(
@@ -273,19 +393,39 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
               duration: AppMotion.fast,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(
-                color: _gateway == g ? AppColors.primarySoft : AppColors.surface,
+                color: _gateway == g
+                    ? AppColors.primarySoft
+                    : AppColors.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: _gateway == g ? AppColors.primary : AppColors.border, width: _gateway == g ? 1.6 : 1),
+                border: Border.all(
+                  color: _gateway == g ? AppColors.primary : AppColors.border,
+                  width: _gateway == g ? 1.6 : 1,
+                ),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.account_balance_wallet, size: 21, color: _gateway == g ? AppColors.primary : AppColors.textMuted),
+                  Icon(
+                    Icons.account_balance_wallet,
+                    size: 21,
+                    color: _gateway == g
+                        ? AppColors.primary
+                        : AppColors.textMuted,
+                  ),
                   const SizedBox(width: 11),
-                  Expanded(child: Text(g.label, style: ts(14.5, FontWeight.w800, AppColors.textPrimary))),
+                  Expanded(
+                    child: Text(
+                      g.label,
+                      style: ts(14.5, FontWeight.w800, AppColors.textPrimary),
+                    ),
+                  ),
                   AnimatedScale(
                     scale: _gateway == g ? 1 : 0.4,
                     duration: AppMotion.fast,
-                    child: Icon(Icons.check_circle, size: 20, color: AppColors.primary),
+                    child: Icon(
+                      Icons.check_circle,
+                      size: 20,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ],
               ),
@@ -294,9 +434,18 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
           const SizedBox(height: 10),
         ],
         const SizedBox(height: 6),
-        GradientButton(label: 'Continue to payment', icon: Icons.lock_outline, onTap: _createOrder),
+        GradientButton(
+          label: 'Continue to payment',
+          icon: Icons.lock_outline,
+          onTap: _createOrder,
+        ),
         const SizedBox(height: 8),
-        Center(child: Text('Payments are processed securely by ${_gateway.label}.', style: ts(11, FontWeight.w500, AppColors.textMuted))),
+        Center(
+          child: Text(
+            'Payments are processed securely by ${_gateway.label}.',
+            style: ts(11, FontWeight.w500, AppColors.textMuted),
+          ),
+        ),
         const SizedBox(height: 4),
       ],
     );
@@ -308,12 +457,25 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(width: 40, height: 40, child: CircularProgressIndicator(strokeWidth: 3.2, color: AppColors.primary)),
+          const SizedBox(
+            width: 40,
+            height: 40,
+            child: CircularProgressIndicator(
+              strokeWidth: 3.2,
+              color: AppColors.primary,
+            ),
+          ),
           const SizedBox(height: 16),
           Text(label, style: ts(14.5, FontWeight.w700, AppColors.textPrimary)),
           if (showCancel) ...[
             const SizedBox(height: 10),
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('Cancel', style: ts(13, FontWeight.w700, AppColors.textSecondary))),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(
+                'Cancel',
+                style: ts(13, FontWeight.w700, AppColors.textSecondary),
+              ),
+            ),
           ],
         ],
       ),
@@ -327,21 +489,46 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
         Container(
           width: 66,
           height: 66,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.primarySoft),
-          child: Icon(Icons.open_in_new_rounded, size: 30, color: AppColors.primary),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.primarySoft,
+          ),
+          child: Icon(
+            Icons.open_in_new_rounded,
+            size: 30,
+            color: AppColors.primary,
+          ),
         ),
         const SizedBox(height: 14),
-        Text('Order created', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+        Text(
+          'Order created',
+          style: ts(17, FontWeight.w900, AppColors.textPrimary),
+        ),
         const SizedBox(height: 6),
         Text(
           'Complete your payment on the ${_gateway.label} page. Your balance updates only after the payment is confirmed.',
           textAlign: TextAlign.center,
-          style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
+          style: ts(
+            13.5,
+            FontWeight.w500,
+            AppColors.textSecondary,
+            height: 1.5,
+          ),
         ),
         const SizedBox(height: 18),
-        GradientButton(label: 'Pay with ${_gateway.label}', icon: Icons.payments, onTap: _openGateway),
+        GradientButton(
+          label: 'Pay with ${_gateway.label}',
+          icon: Icons.payments,
+          onTap: _openGateway,
+        ),
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('Cancel order', style: ts(13, FontWeight.w700, AppColors.textSecondary))),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(
+            'Cancel order',
+            style: ts(13, FontWeight.w700, AppColors.textSecondary),
+          ),
+        ),
       ],
     );
   }
@@ -353,21 +540,46 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
         Container(
           width: 66,
           height: 66,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.goldTint),
-          child: Icon(Icons.hourglass_top_rounded, size: 30, color: AppColors.goldText),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.goldTint,
+          ),
+          child: Icon(
+            Icons.hourglass_top_rounded,
+            size: 30,
+            color: AppColors.goldText,
+          ),
         ),
         const SizedBox(height: 14),
-        Text('Payment not confirmed yet', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+        Text(
+          'Payment not confirmed yet',
+          style: ts(17, FontWeight.w900, AppColors.textPrimary),
+        ),
         const SizedBox(height: 6),
         Text(
           'The server has not confirmed this payment yet. If you have paid, wait a moment and check again — nothing is credited before confirmation.',
           textAlign: TextAlign.center,
-          style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5),
+          style: ts(
+            13.5,
+            FontWeight.w500,
+            AppColors.textSecondary,
+            height: 1.5,
+          ),
         ),
         const SizedBox(height: 18),
-        GradientButton(label: 'Check again', icon: Icons.refresh, onTap: _checkStatus),
+        GradientButton(
+          label: 'Check again',
+          icon: Icons.refresh,
+          onTap: _checkStatus,
+        ),
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('Close', style: ts(13, FontWeight.w700, AppColors.textSecondary))),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(
+            'Close',
+            style: ts(13, FontWeight.w700, AppColors.textSecondary),
+          ),
+        ),
       ],
     );
   }
@@ -381,16 +593,33 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
           child: Container(
             width: 76,
             height: 76,
-            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppColors.primaryGradient),
-            child: const Icon(Icons.check_rounded, size: 40, color: Colors.white),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: AppColors.primaryGradient,
+            ),
+            child: const Icon(
+              Icons.check_rounded,
+              size: 40,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(height: 14),
-        Text('Payment confirmed', style: ts(17.5, FontWeight.w900, AppColors.textPrimary)),
+        Text(
+          'Payment confirmed',
+          style: ts(17.5, FontWeight.w900, AppColors.textPrimary),
+        ),
         const SizedBox(height: 6),
-        Text('Your ${widget.itemTitle} is now active.', textAlign: TextAlign.center, style: ts(13.5, FontWeight.w500, AppColors.textSecondary)),
+        Text(
+          'Your ${widget.itemTitle} is now active.',
+          textAlign: TextAlign.center,
+          style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
+        ),
         const SizedBox(height: 18),
-        GradientButton(label: 'Done', onTap: () => Navigator.of(context).pop(true)),
+        GradientButton(
+          label: 'Done',
+          onTap: () => Navigator.of(context).pop(true),
+        ),
         const SizedBox(height: 4),
       ],
     );
@@ -403,17 +632,47 @@ class _CheckoutSheetState extends State<_CheckoutSheet> with SingleTickerProvide
         Container(
           width: 66,
           height: 66,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.rose.withValues(alpha: 0.10)),
-          child: Icon(Icons.error_outline_rounded, size: 32, color: AppColors.rose),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.rose.withValues(alpha: 0.10),
+          ),
+          child: Icon(
+            Icons.error_outline_rounded,
+            size: 32,
+            color: AppColors.rose,
+          ),
         ),
         const SizedBox(height: 14),
-        Text('Payment could not be completed', style: ts(17, FontWeight.w900, AppColors.textPrimary)),
+        Text(
+          'Payment could not be completed',
+          style: ts(17, FontWeight.w900, AppColors.textPrimary),
+        ),
         const SizedBox(height: 6),
-        Text(_errorText.isEmpty ? 'Something went wrong. No amount has been charged.' : _errorText, textAlign: TextAlign.center, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+        Text(
+          _errorText.isEmpty
+              ? 'Something went wrong. No amount has been charged.'
+              : _errorText,
+          textAlign: TextAlign.center,
+          style: ts(
+            13.5,
+            FontWeight.w500,
+            AppColors.textSecondary,
+            height: 1.5,
+          ),
+        ),
         const SizedBox(height: 18),
-        GradientButton(label: 'Try again', onTap: () => setState(() => _phase = _Phase.gateway)),
+        GradientButton(
+          label: 'Try again',
+          onTap: () => setState(() => _phase = _Phase.gateway),
+        ),
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('Close', style: ts(13, FontWeight.w700, AppColors.textSecondary))),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(
+            'Close',
+            style: ts(13, FontWeight.w700, AppColors.textSecondary),
+          ),
+        ),
       ],
     );
   }

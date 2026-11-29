@@ -75,8 +75,13 @@ class ApiResult<T> {
   final int? statusCode;
   const ApiResult._(this.status, this.data, this.message, [this.statusCode]);
   factory ApiResult.success(T data) => ApiResult._(ApiStatus.success, data, '');
-  factory ApiResult.unavailable([String message = 'This service is not available yet.']) => ApiResult._(ApiStatus.unavailable, null, message);
-  factory ApiResult.error([String message = 'Something went wrong. Please try again.', int? statusCode]) => ApiResult._(ApiStatus.error, null, message, statusCode);
+  factory ApiResult.unavailable([
+    String message = 'This service is not available yet.',
+  ]) => ApiResult._(ApiStatus.unavailable, null, message);
+  factory ApiResult.error([
+    String message = 'Something went wrong. Please try again.',
+    int? statusCode,
+  ]) => ApiResult._(ApiStatus.error, null, message, statusCode);
   bool get isSuccess => status == ApiStatus.success;
   bool get isUnavailable => status == ApiStatus.unavailable;
   bool get isError => status == ApiStatus.error;
@@ -94,15 +99,28 @@ class AgoraToken {
   final int uid;
   final String appId;
   final int expiresIn;
-  const AgoraToken({required this.token, required this.channel, required this.uid, required this.appId, required this.expiresIn});
+  const AgoraToken({
+    required this.token,
+    required this.channel,
+    required this.uid,
+    required this.appId,
+    required this.expiresIn,
+  });
 
   static AgoraToken? fromJson(Map<String, dynamic> j) {
     final token = '${j['token'] ?? ''}'.trim();
     final channel = '${j['channel'] ?? ''}'.trim();
     final appId = '${j['app_id'] ?? ''}'.trim();
     final uid = (j['uid'] as num?)?.toInt();
-    if (token.isEmpty || channel.isEmpty || appId.isEmpty || uid == null) return null;
-    return AgoraToken(token: token, channel: channel, uid: uid, appId: appId, expiresIn: (j['expires_in'] as num?)?.toInt() ?? 3600);
+    if (token.isEmpty || channel.isEmpty || appId.isEmpty || uid == null)
+      return null;
+    return AgoraToken(
+      token: token,
+      channel: channel,
+      uid: uid,
+      appId: appId,
+      expiresIn: (j['expires_in'] as num?)?.toInt() ?? 3600,
+    );
   }
 }
 
@@ -154,6 +172,26 @@ class SecureTokenStore implements AuthTokenStore {
   }
 }
 
+/// Test-only transport override (Batch 15 test fixes).
+///
+/// A handler that answers an API call without touching the
+/// network. It receives the same method/path/body the real
+/// transport would send and returns the wire-shaped result
+/// ([ApiResult] over the decoded `data` payload, exactly like
+/// [_request] returns) — or `null` to fall through to the real
+/// transport. The app never sets it, so production behaviour is
+/// byte-for-byte unchanged while it stays `null` (the default).
+/// Widget tests install a fake backend here (see
+/// test/api_fake.dart): the live backend at [ApiConfig.baseUrl]
+/// is not reachable from the test runner, and demo mode no
+/// longer exists now that the base URL is configured.
+typedef ApiTestTransport = Future<ApiResult<dynamic>?> Function(
+  String method,
+  String path, {
+  Map<String, dynamic>? body,
+  bool money,
+});
+
 /// The single API layer for the whole app. Every screen's data
 /// flows through here — no screen talks to the network directly
 /// and no screen invents its own data.
@@ -163,6 +201,10 @@ class SecureTokenStore implements AuthTokenStore {
 ///   failure: { "ok": false, "error": "..." }
 class ApiService {
   ApiService._();
+
+  /// Test-only transport override — see [ApiTestTransport].
+  /// `null` (the default) = the real HttpClient transport.
+  static ApiTestTransport? testTransport;
 
   static String? _sessionToken;
   static final AuthTokenStore _tokenStore = SecureTokenStore();
@@ -187,11 +229,13 @@ class ApiService {
       return s == 'blocked' || s == 'banned' || s == 'suspended';
     }
 
-    if (blockedValue(d['status']) || blockedValue(d['account_status'])) return true;
+    if (blockedValue(d['status']) || blockedValue(d['account_status']))
+      return true;
     final user = d['user'];
     if (user is Map) {
       final u = user.cast<String, dynamic>();
-      if (blockedValue(u['status']) || blockedValue(u['account_status'])) return true;
+      if (blockedValue(u['status']) || blockedValue(u['account_status']))
+        return true;
     }
     return false;
   }
@@ -214,6 +258,38 @@ class ApiService {
   static Future<void> signOut() async {
     _sessionToken = null;
     await _tokenStore.clear();
+  }
+
+  // ---------------------------------------------------------------
+  // Push notifications — FCM device token (2026-11-29 §11).
+  // POST /push/token (backend strips the optional /v1 prefix, so
+  // this is the same endpoint as POST /v1/push/token): the
+  // signed-in user's device token, user-isolated on the server.
+  // 401 when signed out — the caller (PushService) only calls
+  // this while signed in.
+  // ---------------------------------------------------------------
+  static Future<ApiResult<bool>> registerPushToken(String token) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request(
+      'POST',
+      '/push/token',
+      body: {'token': token, 'platform': 'android'},
+    );
+    return r.isSuccess
+        ? ApiResult.success(true)
+        : ApiResult.error(r.message, r.statusCode);
+  }
+
+  /// DELETE /push/token — unregister on sign-out so a signed-out
+  /// phone stops receiving that account's pushes. Best-effort:
+  /// the server also moves tokens between users and cleans up
+  /// dead ones, so a missed delete is never fatal.
+  static Future<ApiResult<bool>> unregisterPushToken(String token) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('DELETE', '/push/token', body: {'token': token});
+    return r.isSuccess
+        ? ApiResult.success(true)
+        : ApiResult.error(r.message, r.statusCode);
   }
 
   /// Single place a token is ever set: memory + secure storage.
@@ -243,7 +319,9 @@ class ApiService {
   /// CertificatePinner). Either way, a fake/example PEM is never
   /// pasted: an unmatched pin bricks every call.
   static SecurityContext? _pinnedContext() {
-    final pem = ApiConfig.pinnedCertificatePem.isNotEmpty ? ApiConfig.pinnedCertificatePem : CertificatePinner.pinnedPem;
+    final pem = ApiConfig.pinnedCertificatePem.isNotEmpty
+        ? ApiConfig.pinnedCertificatePem
+        : CertificatePinner.pinnedPem;
     if (pem.isEmpty) return null;
     final ctx = SecurityContext(withTrustedRoots: false);
     ctx.setTrustedCertificatesBytes(utf8.encode(pem));
@@ -252,15 +330,20 @@ class ApiService {
 
   /// Batch 14 — true when any certificate pin is active
   /// (compile-time PEM or learned PEM).
-  static bool get _pinActive => ApiConfig.pinnedCertificatePem.isNotEmpty || CertificatePinner.hasPin;
+  static bool get _pinActive =>
+      ApiConfig.pinnedCertificatePem.isNotEmpty || CertificatePinner.hasPin;
 
   /// Batch 14 — money calls fail CLOSED while the backend is
   /// configured but no certificate pin has been learned yet
   /// (see CertificatePinner.moneyCallAllowed).
-  static bool get _moneyAllowed => CertificatePinner.moneyCallAllowed(backendConfigured: ApiConfig.isConfigured, pinKnown: _pinActive);
+  static bool get _moneyAllowed => CertificatePinner.moneyCallAllowed(
+    backendConfigured: ApiConfig.isConfigured,
+    pinKnown: _pinActive,
+  );
 
   static HttpClient _newClient() {
-    final client = HttpClient(context: _pinnedContext())..connectionTimeout = ApiConfig.timeout;
+    final client = HttpClient(context: _pinnedContext())
+      ..connectionTimeout = ApiConfig.timeout;
     if (_pinActive) {
       // With a pin, an untrusted chain is never acceptable.
       client.badCertificateCallback = (_, __, ___) => false;
@@ -271,11 +354,24 @@ class ApiService {
   // ---------------------------------------------------------------
   // Transport (dart:io HttpClient — zero third-party packages)
   // ---------------------------------------------------------------
-  static Future<ApiResult<dynamic>> _request(String method, String path, {Map<String, dynamic>? body, bool money = false}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
-    if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
+  static Future<ApiResult<dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool money = false,
+  }) async {
+    final test = testTransport;
+    if (test != null) {
+      final fake = await test(method, path, body: body, money: money);
+      if (fake != null) return fake;
+    }
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Backend is not connected yet.');
+    if (!_baseUrlOk())
+      return ApiResult.error('The server address must use HTTPS.');
     // Batch 14 — fail-closed: money calls need a learned pin.
-    if (money && !_moneyAllowed) return ApiResult.error(CertificatePinner.pinMissingMessage);
+    if (money && !_moneyAllowed)
+      return ApiResult.error(CertificatePinner.pinMissingMessage);
     final client = _newClient();
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
@@ -286,27 +382,48 @@ class ApiService {
       };
       req.headers.contentType = ContentType.json;
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (ApiConfig.apiKey.isNotEmpty) req.headers.set('X-Api-Key', ApiConfig.apiKey);
-      if (_sessionToken != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_sessionToken');
+      if (ApiConfig.apiKey.isNotEmpty)
+        req.headers.set('X-Api-Key', ApiConfig.apiKey);
+      if (_sessionToken != null)
+        req.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $_sessionToken',
+        );
       if (body != null) req.write(jsonEncode(body));
       final res = await req.close().timeout(ApiConfig.timeout);
-      final text = await res.transform(utf8.decoder).join().timeout(ApiConfig.timeout);
+      final text = await res
+          .transform(utf8.decoder)
+          .join()
+          .timeout(ApiConfig.timeout);
       if (text.isEmpty) {
-        return res.statusCode >= 200 && res.statusCode < 300 ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.', res.statusCode);
+        return res.statusCode >= 200 && res.statusCode < 300
+            ? ApiResult.success(null)
+            : ApiResult.error(
+                'Server returned ${res.statusCode}.',
+                res.statusCode,
+              );
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
         // Batch 12 — admin block: 403 + error_code
         // 'account_blocked' bhi block hai, chahe `ok` false ho.
-        if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
+        if (decoded['error_code'] == 'account_blocked')
+          onAccountBlocked?.call();
         if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
-        return ApiResult.error('${decoded['error'] ?? 'Request failed.'}', res.statusCode);
+        return ApiResult.error(
+          '${decoded['error'] ?? 'Request failed.'}',
+          res.statusCode,
+        );
       }
       return ApiResult.success(decoded);
     } on TimeoutException {
-      return ApiResult.error('The server took too long to respond. Please try again.');
+      return ApiResult.error(
+        'The server took too long to respond. Please try again.',
+      );
     } on SocketException {
-      return ApiResult.error('Could not reach the server. Check your connection and try again.');
+      return ApiResult.error(
+        'Could not reach the server. Check your connection and try again.',
+      );
     } catch (_) {
       return ApiResult.error();
     } finally {
@@ -316,7 +433,10 @@ class ApiService {
 
   static List<Map<String, dynamic>> _listOf(dynamic data) {
     if (data is List) {
-      return data.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+      return data
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
     }
     return const [];
   }
@@ -331,36 +451,61 @@ class ApiService {
     Map<String, String> files, {
     bool money = false,
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Backend is not connected yet.');
-    if (!_baseUrlOk()) return ApiResult.error('The server address must use HTTPS.');
+    final test = testTransport;
+    if (test != null) {
+      final fake = await test('MULTIPART', path, body: fields, money: money);
+      if (fake != null) return fake;
+    }
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Backend is not connected yet.');
+    if (!_baseUrlOk())
+      return ApiResult.error('The server address must use HTTPS.');
     // Batch 14 — fail-closed: money calls need a learned pin.
-    if (money && !_moneyAllowed) return ApiResult.error(CertificatePinner.pinMissingMessage);
+    if (money && !_moneyAllowed)
+      return ApiResult.error(CertificatePinner.pinMissingMessage);
     final boundary = '----mizolive${DateTime.now().microsecondsSinceEpoch}';
     final client = _newClient();
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
       final req = await client.postUrl(uri);
-      req.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'multipart/form-data; boundary=$boundary',
+      );
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (ApiConfig.apiKey.isNotEmpty) req.headers.set('X-Api-Key', ApiConfig.apiKey);
-      if (_sessionToken != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_sessionToken');
+      if (ApiConfig.apiKey.isNotEmpty)
+        req.headers.set('X-Api-Key', ApiConfig.apiKey);
+      if (_sessionToken != null)
+        req.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $_sessionToken',
+        );
       void writeText(String text) => req.write(text);
       fields.forEach((name, value) {
-        writeText('--$boundary\r\nContent-Disposition: form-data; name="$name"\r\n\r\n$value\r\n');
+        writeText(
+          '--$boundary\r\nContent-Disposition: form-data; name="$name"\r\n\r\n$value\r\n',
+        );
       });
       for (final entry in files.entries) {
         final file = File(entry.value);
         final bytes = await file.readAsBytes();
         final fileName = entry.value.split(Platform.pathSeparator).last;
-        writeText('--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"; filename="$fileName"\r\nContent-Type: application/octet-stream\r\n\r\n');
+        writeText(
+          '--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"; filename="$fileName"\r\nContent-Type: application/octet-stream\r\n\r\n',
+        );
         req.add(bytes);
         writeText('\r\n');
       }
       writeText('--$boundary--\r\n');
       final res = await req.close().timeout(ApiConfig.timeout);
-      final text = await res.transform(utf8.decoder).join().timeout(ApiConfig.timeout);
+      final text = await res
+          .transform(utf8.decoder)
+          .join()
+          .timeout(ApiConfig.timeout);
       if (text.isEmpty) {
-        return res.statusCode >= 200 && res.statusCode < 300 ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.');
+        return res.statusCode >= 200 && res.statusCode < 300
+            ? ApiResult.success(null)
+            : ApiResult.error('Server returned ${res.statusCode}.');
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
@@ -369,9 +514,13 @@ class ApiService {
       }
       return ApiResult.success(decoded);
     } on TimeoutException {
-      return ApiResult.error('The server took too long to respond. Please try again.');
+      return ApiResult.error(
+        'The server took too long to respond. Please try again.',
+      );
     } on SocketException {
-      return ApiResult.error('Could not reach the server. Check your connection and try again.');
+      return ApiResult.error(
+        'Could not reach the server. Check your connection and try again.',
+      );
     } catch (_) {
       return ApiResult.error();
     } finally {
@@ -386,20 +535,33 @@ class ApiService {
     if (!ApiConfig.isConfigured) {
       // Review mode: no SMS/email is actually sent yet (no backend),
       // the OTP screen itself explains the testing rule.
-      return ApiConfig.allowReviewAuth ? ApiResult.success(true) : ApiResult.unavailable('Sign-in service is not available yet.');
+      return ApiConfig.allowReviewAuth
+          ? ApiResult.success(true)
+          : ApiResult.unavailable('Sign-in service is not available yet.');
     }
-    final r = await _request('POST', '/auth/request-otp', body: {'target': target});
+    final r = await _request(
+      'POST',
+      '/auth/request-otp',
+      body: {'target': target},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
   static Future<ApiResult<bool>> verifyOtp(String target, String code) async {
     if (!ApiConfig.isConfigured) {
-      if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-in service is not available yet.');
+      if (!ApiConfig.allowReviewAuth)
+        return ApiResult.unavailable('Sign-in service is not available yet.');
       // Client testing rule: any COMPLETE 4-digit code is accepted
       // in review mode only. Incomplete codes never pass.
-      return code.length == 4 ? ApiResult.success(true) : ApiResult.error('Please enter the complete 4-digit code.');
+      return code.length == 4
+          ? ApiResult.success(true)
+          : ApiResult.error('Please enter the complete 4-digit code.');
     }
-    final r = await _request('POST', '/auth/verify-otp', body: {'target': target, 'code': code});
+    final r = await _request(
+      'POST',
+      '/auth/verify-otp',
+      body: {'target': target, 'code': code},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
@@ -412,17 +574,27 @@ class ApiService {
   // Login identifier aik hi field hai: username, phone ya email —
   // jo bhi user type kare. Server tino ko pehchanta hai.
   // ---------------------------------------------------------------
-  static Future<ApiResult<bool>> loginWithPassword(String identifier, String password) async {
+  static Future<ApiResult<bool>> loginWithPassword(
+    String identifier,
+    String password,
+  ) async {
     if (!ApiConfig.isConfigured) {
-      if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-in service is not available yet.');
+      if (!ApiConfig.allowReviewAuth)
+        return ApiResult.unavailable('Sign-in service is not available yet.');
       // Review mode (client testing rule): mukammal credentials
       // qabool hain; backend connect hote hi asal checking server
       // par hogi — app kabhi khud password store nahi karti.
       return (identifier.trim().length >= 3 && password.length >= 4)
           ? ApiResult.success(true)
-          : ApiResult.error('Please enter your username, phone or email and your password.');
+          : ApiResult.error(
+              'Please enter your username, phone or email and your password.',
+            );
     }
-    final r = await _request('POST', '/auth/login', body: {'identifier': identifier.trim(), 'password': password});
+    final r = await _request(
+      'POST',
+      '/auth/login',
+      body: {'identifier': identifier.trim(), 'password': password},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
@@ -439,16 +611,22 @@ class ApiService {
     String? referralCode,
   }) async {
     if (!ApiConfig.isConfigured) {
-      if (!ApiConfig.allowReviewAuth) return ApiResult.unavailable('Sign-up service is not available yet.');
+      if (!ApiConfig.allowReviewAuth)
+        return ApiResult.unavailable('Sign-up service is not available yet.');
       return ApiResult.success(true);
     }
-    final r = await _request('POST', '/auth/register', body: {
-      'name': name,
-      'username': username,
-      if (contactIsPhone) 'phone': contact else 'email': contact,
-      'password': password,
-      if (referralCode != null && referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim(),
-    });
+    final r = await _request(
+      'POST',
+      '/auth/register',
+      body: {
+        'name': name,
+        'username': username,
+        if (contactIsPhone) 'phone': contact else 'email': contact,
+        'password': password,
+        if (referralCode != null && referralCode.trim().isNotEmpty)
+          'referral_code': referralCode.trim(),
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
@@ -475,25 +653,31 @@ class ApiService {
     String purpose = 'recharge',
     String itemTitle = '',
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Top-up service is not connected yet.');
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Top-up service is not connected yet.');
     // P14 (2026-11-29): the backend REQUIRES the payment screenshot
     // as a real multipart FILE (field `screenshot`) — the old
     // has_screenshot flag alone gets HTTP 400. No file, no request.
     if (screenshotPath == null || screenshotPath.isEmpty) {
       return ApiResult.error('Payment screenshot is required.');
     }
-    final r = await _multipart(SecureEndpoints.topUpPath, {
-      'method_id': methodId,
-      'amount_rs': amountRs.toString(),
-      'coins': coins.toString(),
-      'transaction_id': transactionId.trim(),
-      'purpose': purpose,
-      if (itemTitle.isNotEmpty) 'item_title': itemTitle,
-    }, {
-      'screenshot': screenshotPath,
-    }, money: true);
+    final r = await _multipart(
+      SecureEndpoints.topUpPath,
+      {
+        'method_id': methodId,
+        'amount_rs': amountRs.toString(),
+        'coins': coins.toString(),
+        'transaction_id': transactionId.trim(),
+        'purpose': purpose,
+        if (itemTitle.isNotEmpty) 'item_title': itemTitle,
+      },
+      {'screenshot': screenshotPath},
+      money: true,
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   // ---------------------------------------------------------------
@@ -501,12 +685,17 @@ class ApiService {
   // a reason first; the report reaches the admin. Unconnected: the
   // report is stored locally (pending) instead.
   // ---------------------------------------------------------------
-  static Future<ApiResult<bool>> reportMarketListing({required String listingId, required String reason}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Report service is not connected yet.');
-    final r = await _request('POST', '/market/reports', body: {
-      'listing_id': listingId,
-      'reason': reason,
-    });
+  static Future<ApiResult<bool>> reportMarketListing({
+    required String listingId,
+    required String reason,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Report service is not connected yet.');
+    final r = await _request(
+      'POST',
+      '/market/reports',
+      body: {'listing_id': listingId, 'reason': reason},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(true);
   }
@@ -526,18 +715,27 @@ class ApiService {
     required String subject,
     required String message,
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Support service is not connected yet.');
-    final r = await _request('POST', '/support/tickets', body: {
-      'category': category,
-      'subject': subject.trim(),
-      'message': message.trim(),
-    });
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Support service is not connected yet.');
+    final r = await _request(
+      'POST',
+      '/support/tickets',
+      body: {
+        'category': category,
+        'subject': subject.trim(),
+        'message': message.trim(),
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
-  static Future<ApiResult<List<Map<String, dynamic>>>> getMySupportTickets() async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Support service is not connected yet.');
+  static Future<ApiResult<List<Map<String, dynamic>>>>
+  getMySupportTickets() async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Support service is not connected yet.');
     final r = await _request('GET', '/support/tickets/mine');
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(_listOf(r.data));
@@ -548,12 +746,17 @@ class ApiService {
   // first message to a stranger goes as a request; the recipient
   // accepts or rejects it. Unconnected: stored locally instead.
   // ---------------------------------------------------------------
-  static Future<ApiResult<bool>> sendMessageRequest({required String peerId, required String message}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Messaging service is not connected yet.');
-    final r = await _request('POST', '/chats/requests', body: {
-      'peer_id': peerId,
-      'message': message,
-    });
+  static Future<ApiResult<bool>> sendMessageRequest({
+    required String peerId,
+    required String message,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Messaging service is not connected yet.');
+    final r = await _request(
+      'POST',
+      '/chats/requests',
+      body: {'peer_id': peerId, 'message': message},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(true);
   }
@@ -586,7 +789,14 @@ class ApiService {
       // sakta hai). Live mein block `status` se aata hai.
       if (AppConfig.accountBlockedDemo) onAccountBlocked?.call();
       final s = AppState.instance;
-      return ApiResult.success({'name': s.userName, 'handle': s.userHandle, 'id': s.userId, 'level': s.userLevel, 'coins': s.coins, 'diamonds': s.diamonds});
+      return ApiResult.success({
+        'name': s.userName,
+        'handle': s.userHandle,
+        'id': s.userId,
+        'level': s.userLevel,
+        'coins': s.coins,
+        'diamonds': s.diamonds,
+      });
     }
     final r = await _request('GET', '/users/me');
     if (!r.isSuccess) return ApiResult.error(r.message);
@@ -614,7 +824,10 @@ class ApiService {
     final holder = d['is_agency_holder'];
     if (holder is bool) AppState.instance.setAgencyHolder(holder);
     if (holder is num) AppState.instance.setAgencyHolder(holder.toInt() != 0);
-    if (holder is String) AppState.instance.setAgencyHolder(holder == '1' || holder.toLowerCase() == 'true');
+    if (holder is String)
+      AppState.instance.setAgencyHolder(
+        holder == '1' || holder.toLowerCase() == 'true',
+      );
     return ApiResult.success(d);
   }
 
@@ -625,19 +838,33 @@ class ApiService {
   // Batch 7 (F-15): WhatsApp + social links travel with the
   // profile update (whatsapp_number / facebook_url / instagram_url
   // / youtube_url) so the backend stores them once connected.
-  static Future<ApiResult<bool>> updateProfile({String? name, String? handle, String? bio, int? age, String? gender, String? whatsappNumber, String? facebookUrl, String? instagramUrl, String? youtubeUrl}) async {
+  static Future<ApiResult<bool>> updateProfile({
+    String? name,
+    String? handle,
+    String? bio,
+    int? age,
+    String? gender,
+    String? whatsappNumber,
+    String? facebookUrl,
+    String? instagramUrl,
+    String? youtubeUrl,
+  }) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(true);
-    final r = await _request('POST', '/users/me', body: {
-      if (name != null) 'name': name,
-      if (handle != null) 'username': handle,
-      if (bio != null) 'bio': bio,
-      if (age != null) 'age': age,
-      if (gender != null) 'gender': gender,
-      if (whatsappNumber != null) 'whatsapp_number': whatsappNumber,
-      if (facebookUrl != null) 'facebook_url': facebookUrl,
-      if (instagramUrl != null) 'instagram_url': instagramUrl,
-      if (youtubeUrl != null) 'youtube_url': youtubeUrl,
-    });
+    final r = await _request(
+      'POST',
+      '/users/me',
+      body: {
+        if (name != null) 'name': name,
+        if (handle != null) 'username': handle,
+        if (bio != null) 'bio': bio,
+        if (age != null) 'age': age,
+        if (gender != null) 'gender': gender,
+        if (whatsappNumber != null) 'whatsapp_number': whatsappNumber,
+        if (facebookUrl != null) 'facebook_url': facebookUrl,
+        if (instagramUrl != null) 'instagram_url': instagramUrl,
+        if (youtubeUrl != null) 'youtube_url': youtubeUrl,
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;
     if (d is Map) {
@@ -661,27 +888,62 @@ class ApiService {
   // the seat state itself always lives in RoomGuestController and
   // is never invented by this layer.
   // ---------------------------------------------------------------
-  static Future<ApiResult<bool>> requestSeat(String roomId, int seatIndex) async {
+  static Future<ApiResult<bool>> requestSeat(
+    String roomId,
+    int seatIndex,
+  ) async {
     if (!ApiConfig.isConfigured) {
-      return ApiConfig.allowReviewAuth ? ApiResult.success(true) : ApiResult.unavailable('Guest seats will be available when the service is connected.');
+      return ApiConfig.allowReviewAuth
+          ? ApiResult.success(true)
+          : ApiResult.unavailable(
+              'Guest seats will be available when the service is connected.',
+            );
     }
-    final r = await _request('POST', '/rooms/$roomId/seats/request', body: {'seat': seatIndex});
+    final r = await _request(
+      'POST',
+      '/rooms/$roomId/seats/request',
+      body: {'seat': seatIndex},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
-  static Future<ApiResult<bool>> acceptSeat(String roomId, String userId, int seatIndex) async {
+  static Future<ApiResult<bool>> acceptSeat(
+    String roomId,
+    String userId,
+    int seatIndex,
+  ) async {
     if (!ApiConfig.isConfigured) {
-      return ApiConfig.allowReviewAuth ? ApiResult.success(true) : ApiResult.unavailable('Guest seats will be available when the service is connected.');
+      return ApiConfig.allowReviewAuth
+          ? ApiResult.success(true)
+          : ApiResult.unavailable(
+              'Guest seats will be available when the service is connected.',
+            );
     }
-    final r = await _request('POST', '/rooms/$roomId/seats/accept', body: {'userId': userId, 'seat': seatIndex});
+    final r = await _request(
+      'POST',
+      '/rooms/$roomId/seats/accept',
+      body: {'userId': userId, 'seat': seatIndex},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
-  static Future<ApiResult<bool>> declineSeat(String roomId, String userId, int seatIndex) async {
+  static Future<ApiResult<bool>> declineSeat(
+    String roomId,
+    String userId,
+    int seatIndex,
+  ) async {
     if (!ApiConfig.isConfigured) {
-      return ApiConfig.allowReviewAuth ? ApiResult.success(true) : ApiResult.unavailable('Guest seats will be available when the service is connected.');
+      return ApiConfig.allowReviewAuth
+          ? ApiResult.success(true)
+          : ApiResult.unavailable(
+              'Guest seats will be available when the service is connected.',
+            );
     }
-    final r = await _request('POST', '/rooms/$roomId/seats/decline', body: {'userId': userId, 'seat': seatIndex});
+    final r = await _request(
+      'POST',
+      '/rooms/$roomId/seats/decline',
+      body: {'userId': userId, 'seat': seatIndex},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
@@ -696,10 +958,15 @@ class ApiService {
       final List<LiveRoom> list;
       switch (category) {
         case 'Popular':
-          list = List<LiveRoom>.from(all)..sort((a, b) => b.viewers.compareTo(a.viewers));
+          list = List<LiveRoom>.from(all)
+            ..sort((a, b) => b.viewers.compareTo(a.viewers));
           break;
         case 'Following':
-          list = all.where((r) => AppState.instance.followedHostIds.contains(r.host.id)).toList();
+          list = all
+              .where(
+                (r) => AppState.instance.followedHostIds.contains(r.host.id),
+              )
+              .toList();
           break;
         case 'New':
           list = all.where((r) => r.host.level < 25).toList();
@@ -715,7 +982,10 @@ class ApiService {
       }
       return ApiResult.success(list);
     }
-    final r = await _request('GET', '/rooms/live?category=${Uri.encodeQueryComponent(category)}');
+    final r = await _request(
+      'GET',
+      '/rooms/live?category=${Uri.encodeQueryComponent(category)}',
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(_listOf(r.data).map(LiveRoom.fromJson).toList());
   }
@@ -730,11 +1000,16 @@ class ApiService {
     final r = await _request('GET', '/rooms/$id');
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;
-    return ApiResult.success(d is Map ? LiveRoom.fromJson(d.cast<String, dynamic>()) : null);
+    return ApiResult.success(
+      d is Map ? LiveRoom.fromJson(d.cast<String, dynamic>()) : null,
+    );
   }
 
   static Future<ApiResult<bool>> joinRoom(String id) async {
-    if (!ApiConfig.isConfigured) return ApiResult.success(true); // viewing UI is local; presence joins with the RTC backend
+    if (!ApiConfig.isConfigured)
+      return ApiResult.success(
+        true,
+      ); // viewing UI is local; presence joins with the RTC backend
     final r = await _request('POST', '/rooms/$id/join');
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
@@ -754,12 +1029,26 @@ class ApiService {
   // ignores any client-sent uid (no RTC impersonation). 503 =
   // Agora is not configured yet (admin must add credentials).
   // ---------------------------------------------------------------
-  static Future<ApiResult<AgoraToken>> fetchAgoraToken({required String channel, required bool publisher}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Live streaming is not connected yet.');
-    final r = await _request('POST', SecureEndpoints.agoraTokenPath, body: {'channel': channel, 'role': publisher ? 'publisher' : 'subscriber'});
+  static Future<ApiResult<AgoraToken>> fetchAgoraToken({
+    required String channel,
+    required bool publisher,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Live streaming is not connected yet.');
+    final r = await _request(
+      'POST',
+      SecureEndpoints.agoraTokenPath,
+      body: {
+        'channel': channel,
+        'role': publisher ? 'publisher' : 'subscriber',
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    final t = AgoraToken.fromJson((r.data as Map?)?.cast<String, dynamic>() ?? const {});
-    if (t == null) return ApiResult.error('The server did not return a streaming token.');
+    final t = AgoraToken.fromJson(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+    if (t == null)
+      return ApiResult.error('The server did not return a streaming token.');
     return ApiResult.success(t);
   }
 
@@ -767,9 +1056,17 @@ class ApiService {
   /// Returns the battle id on success. Demo opponents (seed ids)
   /// never reach here — the screen keeps the local demo PK for
   /// them; this is only for real opponents once live.
-  static Future<ApiResult<String>> challengePk({required String roomId, required String opponentId}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('PK needs the live backend.');
-    final r = await _request('POST', '/pk/challenge', body: {'room_id': roomId, 'opponent_id': opponentId});
+  static Future<ApiResult<String>> challengePk({
+    required String roomId,
+    required String opponentId,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('PK needs the live backend.');
+    final r = await _request(
+      'POST',
+      '/pk/challenge',
+      body: {'room_id': roomId, 'opponent_id': opponentId},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     return ApiResult.success('${d['id'] ?? ''}');
@@ -785,9 +1082,14 @@ class ApiService {
   /// backend ko add karne hain taake ye live chale. Asal waqt par
   /// (mid-PK) block ki enforcement ko Agora RTC + server push
   /// chahiye — app-side check PK shuru hone se pehle hota hai.
-  static Future<ApiResult<bool>> checkPkBlocked({required String roomId, required String opponentId}) async {
+  static Future<ApiResult<bool>> checkPkBlocked({
+    required String roomId,
+    required String opponentId,
+  }) async {
     if (!ApiConfig.isConfigured) {
-      return ApiResult.success(AppConfig.demoBlockedOpponentIds.contains(opponentId));
+      return ApiResult.success(
+        AppConfig.demoBlockedOpponentIds.contains(opponentId),
+      );
     }
     final r = await _request('GET', '/rooms/$roomId');
     if (!r.isSuccess) return ApiResult.error(r.message);
@@ -797,7 +1099,8 @@ class ApiService {
       return s == 'blocked' || s == 'banned' || s == 'suspended';
     }
 
-    final blocked = d['host_blocked'] == true ||
+    final blocked =
+        d['host_blocked'] == true ||
         d['opponent_blocked'] == true ||
         blockedValue(d['host_status']) ||
         blockedValue(d['opponent_status']);
@@ -807,11 +1110,22 @@ class ApiService {
   /// POST /rooms — publishes a live room (requires the streaming
   /// backend; without it the room runs as an on-device preview so
   /// the host UI can be reviewed honestly with zero audience).
-  static Future<ApiResult<Map<String, dynamic>>> createRoom(String title, String category, bool audio) async {
-    if (!ApiConfig.isConfigured) return ApiResult.success({'roomId': 'preview', 'published': false});
-    final r = await _request('POST', '/rooms', body: {'title': title, 'category': category, 'audio': audio});
+  static Future<ApiResult<Map<String, dynamic>>> createRoom(
+    String title,
+    String category,
+    bool audio,
+  ) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.success({'roomId': 'preview', 'published': false});
+    final r = await _request(
+      'POST',
+      '/rooms',
+      body: {'title': title, 'category': category, 'audio': audio},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   // ---------------------------------------------------------------
@@ -819,16 +1133,31 @@ class ApiService {
   // A gift is sent ONLY when the server confirms it. There is no
   // local coin deduction path anywhere in the app.
   // ---------------------------------------------------------------
-  static Future<ApiResult<List<GiftItem>>> getGifts() async => ApiResult.success(AppData.gifts);
+  static Future<ApiResult<List<GiftItem>>> getGifts() async =>
+      ApiResult.success(AppData.gifts);
 
-  static Future<ApiResult<Map<String, dynamic>>> sendGift({required String roomId, required String giftId, required int qty}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Gifting will be available as soon as the service is connected.');
-    final r = await _request('POST', '/gifts/send', money: true, body: {'roomId': roomId, 'giftId': giftId, 'qty': qty});
+  static Future<ApiResult<Map<String, dynamic>>> sendGift({
+    required String roomId,
+    required String giftId,
+    required int qty,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Gifting will be available as soon as the service is connected.',
+      );
+    final r = await _request(
+      'POST',
+      '/gifts/send',
+      money: true,
+      body: {'roomId': roomId, 'giftId': giftId, 'qty': qty},
+    );
+    if (r.isUnavailable) return ApiResult.unavailable(r.message);
     if (!r.isSuccess) return ApiResult.error(r.message);
     // Server confirms the send AND returns the new wallet balance;
     // only then does the app apply it.
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
-    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    if (d['coins'] is num)
+      AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
     return ApiResult.success(d);
   }
 
@@ -846,7 +1175,10 @@ class ApiService {
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     if (d['coins'] is num && d['diamonds'] is num) {
-      AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt(), diamonds: (d['diamonds'] as num).toInt());
+      AppState.instance.applyServerWallet(
+        coins: (d['coins'] as num).toInt(),
+        diamonds: (d['diamonds'] as num).toInt(),
+      );
     }
     return ApiResult.success(d);
   }
@@ -878,20 +1210,31 @@ class ApiService {
     required String accountNumber,
     String? bankName,
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payouts will be available as soon as the service is connected.');
-    final r = await _request('POST', SecureEndpoints.payoutPath, money: true, body: {
-      'diamonds': diamonds,
-      'method': method,
-      'holder_name': holderName.trim(),
-      'account_name': holderName.trim(),
-      'name': holderName.trim(),
-      'phone': phone.trim(),
-      'account_number': accountNumber.trim(),
-      'number': accountNumber.trim(),
-      if (bankName != null && bankName.trim().isNotEmpty) 'bank_name': bankName.trim(),
-    });
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Payouts will be available as soon as the service is connected.',
+      );
+    final r = await _request(
+      'POST',
+      SecureEndpoints.payoutPath,
+      money: true,
+      body: {
+        'diamonds': diamonds,
+        'method': method,
+        'holder_name': holderName.trim(),
+        'account_name': holderName.trim(),
+        'name': holderName.trim(),
+        'phone': phone.trim(),
+        'account_number': accountNumber.trim(),
+        'number': accountNumber.trim(),
+        if (bankName != null && bankName.trim().isNotEmpty)
+          'bank_name': bankName.trim(),
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   /// GET /wallet/payouts — my payout requests, newest first
@@ -900,13 +1243,22 @@ class ApiService {
   /// not serve this route yet — the screen says so honestly
   /// instead of inventing a history.
   static Future<ApiResult<List<PayoutRequest>>> getMyPayouts() async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payout history will be available as soon as the service is connected.');
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Payout history will be available as soon as the service is connected.',
+      );
     final r = await _request('GET', '/wallet/payouts');
     if (!r.isSuccess) {
-      if (r.isNotFound) return ApiResult.error('Payout history is not available yet — the server update is pending.', 404);
+      if (r.isNotFound)
+        return ApiResult.error(
+          'Payout history is not available yet — the server update is pending.',
+          404,
+        );
       return ApiResult.error(r.message, r.statusCode);
     }
-    return ApiResult.success(_listOf(r.data).map(PayoutRequest.fromJson).toList());
+    return ApiResult.success(
+      _listOf(r.data).map(PayoutRequest.fromJson).toList(),
+    );
   }
 
   // ---------------------------------------------------------------
@@ -923,7 +1275,10 @@ class ApiService {
     if (!ApiConfig.isConfigured) return ApiResult.success(AppConfig.agencies);
     final r = await _request('GET', '/agencies');
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
-    final parsed = _listOf(r.data).map(AgencyInfo.fromJson).whereType<AgencyInfo>().toList();
+    final parsed = _listOf(r.data)
+        .map(AgencyInfo.fromJson)
+        .whereType<AgencyInfo>()
+        .toList();
     if (parsed.isNotEmpty) AppConfig.agencies = parsed;
     return ApiResult.success(parsed);
   }
@@ -936,17 +1291,31 @@ class ApiService {
     required String description,
     String? logoUrl,
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Agency creation will be available as soon as the service is connected.');
-    final r = await _request('POST', '/agencies/request', body: {
-      'name': name.trim(),
-      'description': description.trim(),
-      if (logoUrl != null && logoUrl.trim().isNotEmpty) 'logo_url': logoUrl.trim(),
-    });
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Agency creation will be available as soon as the service is connected.',
+      );
+    final r = await _request(
+      'POST',
+      '/agencies/request',
+      body: {
+        'name': name.trim(),
+        'description': description.trim(),
+        if (logoUrl != null && logoUrl.trim().isNotEmpty)
+          'logo_url': logoUrl.trim(),
+      },
+    );
     if (!r.isSuccess) {
-      if (r.isNotFound) return ApiResult.error('Agency creation is not available yet — the server update is pending.', 404);
+      if (r.isNotFound)
+        return ApiResult.error(
+          'Agency creation is not available yet — the server update is pending.',
+          404,
+        );
       return ApiResult.error(r.message, r.statusCode);
     }
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   /// Join an agency. Contract route first:
@@ -955,8 +1324,13 @@ class ApiService {
   /// {agency_id} -> 201 (immediate member, live-verified).
   /// Either way the agency-holder flag is applied from the
   /// server's answer, never set locally.
-  static Future<ApiResult<Map<String, dynamic>>> joinAgency(String agencyId) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Joining an agency will be available as soon as the service is connected.');
+  static Future<ApiResult<Map<String, dynamic>>> joinAgency(
+    String agencyId,
+  ) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Joining an agency will be available as soon as the service is connected.',
+      );
     final id = agencyId.trim();
     var r = await _request('POST', '/agencies/$id/join');
     if (!r.isSuccess && r.isNotFound) {
@@ -984,7 +1358,8 @@ class ApiService {
     final map = (d as Map?)?.cast<String, dynamic>() ?? const {};
     if (map.isEmpty) return ApiResult.success(null);
     final status = '${map['status'] ?? ''}'.toLowerCase();
-    if (status == 'active' || status == 'approved') AppState.instance.setAgencyHolder(true);
+    if (status == 'active' || status == 'approved')
+      AppState.instance.setAgencyHolder(true);
     return ApiResult.success(map);
   }
 
@@ -1025,43 +1400,63 @@ class ApiService {
   // ---------------------------------------------------------------
 
   /// POST /live/goal — host sets (or replaces) the room goal.
-  static Future<ApiResult<LiveGoal?>> setLiveGoal({required String roomId, required int targetDiamonds}) async {
+  static Future<ApiResult<LiveGoal?>> setLiveGoal({
+    required String roomId,
+    required int targetDiamonds,
+  }) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(null);
-    final r = await _request('POST', '/live/goal', body: {'roomId': roomId, 'target_diamonds': targetDiamonds});
+    final r = await _request(
+      'POST',
+      '/live/goal',
+      body: {'roomId': roomId, 'target_diamonds': targetDiamonds},
+    );
     if (!r.isSuccess) {
       if (r.isNotFound) return ApiResult.success(null);
       return ApiResult.error(r.message, r.statusCode);
     }
     final d = r.data;
     if (d is! Map) return ApiResult.success(null);
-    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+    return ApiResult.success(
+      LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()),
+    );
   }
 
   /// GET /live/goal — latest goal + server-computed progress.
   /// Null when the room has no goal yet.
   static Future<ApiResult<LiveGoal?>> getLiveGoal(String roomId) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(null);
-    final r = await _request('GET', '/live/goal?roomId=${Uri.encodeQueryComponent(roomId)}');
+    final r = await _request(
+      'GET',
+      '/live/goal?roomId=${Uri.encodeQueryComponent(roomId)}',
+    );
     if (!r.isSuccess) {
       if (r.isNotFound) return ApiResult.success(null);
       return ApiResult.error(r.message, r.statusCode);
     }
     final d = r.data;
     if (d is! Map) return ApiResult.success(null);
-    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+    return ApiResult.success(
+      LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()),
+    );
   }
 
   /// POST /live/goal/cancel — host cancels the active goal.
   static Future<ApiResult<LiveGoal?>> cancelLiveGoal(String roomId) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(null);
-    final r = await _request('POST', '/live/goal/cancel', body: {'roomId': roomId});
+    final r = await _request(
+      'POST',
+      '/live/goal/cancel',
+      body: {'roomId': roomId},
+    );
     if (!r.isSuccess) {
       if (r.isNotFound) return ApiResult.success(null);
       return ApiResult.error(r.message, r.statusCode);
     }
     final d = r.data;
     if (d is! Map) return ApiResult.success(null);
-    return ApiResult.success(LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()));
+    return ApiResult.success(
+      LiveGoal.fromJson((d['goal'] as Map?)?.cast<String, dynamic>()),
+    );
   }
 
   // ---------------------------------------------------------------
@@ -1078,7 +1473,10 @@ class ApiService {
     if (!ApiConfig.isConfigured) return ApiResult.success(AppConfig.shopItems);
     final r = await _request('GET', '/shop/items');
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
-    final parsed = _listOf(r.data).map(ShopItem.fromJson).whereType<ShopItem>().toList();
+    final parsed = _listOf(r.data)
+        .map(ShopItem.fromJson)
+        .whereType<ShopItem>()
+        .toList();
     if (parsed.isNotEmpty) AppConfig.shopItems = parsed;
     return ApiResult.success(parsed);
   }
@@ -1087,24 +1485,47 @@ class ApiService {
   /// expires_at, coins (new balance)}. 400 "Not enough coins"
   /// when the server balance is short — the local balance is
   /// never deducted first.
-  static Future<ApiResult<Map<String, dynamic>>> buyShopItem(String itemId) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('The shop will be available as soon as the service is connected.');
-    final r = await _request('POST', '/shop/buy', money: true, body: {'item_id': itemId});
+  static Future<ApiResult<Map<String, dynamic>>> buyShopItem(
+    String itemId,
+  ) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'The shop will be available as soon as the service is connected.',
+      );
+    final r = await _request(
+      'POST',
+      '/shop/buy',
+      money: true,
+      body: {'item_id': itemId},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
-    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    if (d['coins'] is num)
+      AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
     return ApiResult.success(d);
   }
 
   /// POST /shop/send {item_id, friend_id} -> 201 (grant to the
   /// friend; sender pays). `friend_id` is the friend's public
   /// id (e.g. ML-10001) or username.
-  static Future<ApiResult<Map<String, dynamic>>> sendShopItem({required String itemId, required String friendId}) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Sending items will be available as soon as the service is connected.');
-    final r = await _request('POST', '/shop/send', money: true, body: {'item_id': itemId, 'friend_id': friendId});
+  static Future<ApiResult<Map<String, dynamic>>> sendShopItem({
+    required String itemId,
+    required String friendId,
+  }) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Sending items will be available as soon as the service is connected.',
+      );
+    final r = await _request(
+      'POST',
+      '/shop/send',
+      money: true,
+      body: {'item_id': itemId, 'friend_id': friendId},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
-    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    if (d['coins'] is num)
+      AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
     return ApiResult.success(d);
   }
 
@@ -1116,11 +1537,16 @@ class ApiService {
   // only and nothing ever approved it.
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> applyForSeller() async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Seller applications will be available as soon as the service is connected.');
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Seller applications will be available as soon as the service is connected.',
+      );
     final r = await _request('POST', '/market/seller-applications');
     if (!r.isSuccess) return ApiResult.error(r.message, r.statusCode);
     AppState.instance.applySellerApplication('pending');
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   // ---------------------------------------------------------------
@@ -1137,18 +1563,34 @@ class ApiService {
     required int amountRs,
     required String gateway,
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payments are not live yet.');
-    final r = await _request('POST', '/payments/orders', money: true, body: {'kind': kind, 'refId': refId, 'amountRs': amountRs, 'gateway': gateway});
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Payments are not live yet.');
+    final r = await _request(
+      'POST',
+      '/payments/orders',
+      money: true,
+      body: {
+        'kind': kind,
+        'refId': refId,
+        'amountRs': amountRs,
+        'gateway': gateway,
+      },
+    );
+    if (r.isUnavailable) return ApiResult.unavailable(r.message);
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   static Future<ApiResult<String>> paymentOrderStatus(String orderId) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Payments are not live yet.');
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('Payments are not live yet.');
     final r = await _request('GET', '/payments/orders/$orderId');
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;
-    if (d is Map && d['status'] != null) return ApiResult.success('${d['status']}');
+    if (d is Map && d['status'] != null)
+      return ApiResult.success('${d['status']}');
     return ApiResult.error('Unexpected response from the server.');
   }
 
@@ -1164,17 +1606,31 @@ class ApiService {
   // on its own.
   // ---------------------------------------------------------------
   static Future<ApiResult<Map<String, dynamic>>> claimCheckIn() async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Rewards will be available as soon as the service is connected.');
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Rewards will be available as soon as the service is connected.',
+      );
     final r = await _request('POST', '/rewards/checkin');
+    if (r.isUnavailable) return ApiResult.unavailable(r.message);
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
-  static Future<ApiResult<Map<String, dynamic>>> claimTask(String taskId) async {
-    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Rewards will be available as soon as the service is connected.');
+  static Future<ApiResult<Map<String, dynamic>>> claimTask(
+    String taskId,
+  ) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable(
+        'Rewards will be available as soon as the service is connected.',
+      );
     final r = await _request('POST', '/rewards/tasks/$taskId/claim');
+    if (r.isUnavailable) return ApiResult.unavailable(r.message);
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   // ---------------------------------------------------------------
@@ -1228,7 +1684,8 @@ class ApiService {
     );
     DateTime? etaAt;
     final etaRaw = d['eta_at'];
-    if (etaRaw is String && etaRaw.isNotEmpty) etaAt = DateTime.tryParse(etaRaw);
+    if (etaRaw is String && etaRaw.isNotEmpty)
+      etaAt = DateTime.tryParse(etaRaw);
     AppState.instance.applyLiveApproval(
       status: status,
       etaText: d['eta_text']?.toString(),
@@ -1250,16 +1707,19 @@ class ApiService {
     required String selfiePath,
   }) async {
     final digits = cnicNumber.replaceAll(RegExp(r'[^0-9]'), '');
-    final last4 = digits.length >= 4 ? digits.substring(digits.length - 4) : digits;
+    final last4 = digits.length >= 4
+        ? digits.substring(digits.length - 4)
+        : digits;
     if (!ApiConfig.isConfigured) {
       AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
       return ApiResult.success(true);
     }
-    final r = await _multipart(SecureEndpoints.kycSubmitPath, {'cnic_number': digits}, {
-      'cnic_front': frontPath,
-      'cnic_back': backPath,
-      'selfie': selfiePath,
-    }, money: true);
+    final r = await _multipart(
+      SecureEndpoints.kycSubmitPath,
+      {'cnic_number': digits},
+      {'cnic_front': frontPath, 'cnic_back': backPath, 'selfie': selfiePath},
+      money: true,
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     AppState.instance.applyKyc(status: KycStatus.pending, cnicLast4: last4);
     return ApiResult.success(true);
@@ -1269,14 +1729,20 @@ class ApiService {
   static Future<ApiResult<Map<String, dynamic>>> getKycStatus() async {
     if (!ApiConfig.isConfigured) {
       final s = AppState.instance;
-      return ApiResult.success({'status': s.kycStatus.name, 'reason': s.kycRejectReason});
+      return ApiResult.success({
+        'status': s.kycStatus.name,
+        'reason': s.kycRejectReason,
+      });
     }
     final r = await _request('GET', '/kyc/status');
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     final raw = '${d['status'] ?? ''}';
     AppState.instance.applyKyc(
-      status: KycStatus.values.firstWhere((e) => e.name == raw, orElse: () => KycStatus.none),
+      status: KycStatus.values.firstWhere(
+        (e) => e.name == raw,
+        orElse: () => KycStatus.none,
+      ),
       reason: d['reason']?.toString(),
     );
     return ApiResult.success(d);
@@ -1284,9 +1750,12 @@ class ApiService {
 
   /// GET /verification/plans — admin-set plans (price + duration).
   /// Demo: the AppConfig defaults (admin overrides via /config).
-  static Future<ApiResult<List<Map<String, dynamic>>>> getVerificationPlans() async {
+  static Future<ApiResult<List<Map<String, dynamic>>>>
+  getVerificationPlans() async {
     if (!ApiConfig.isConfigured) {
-      return ApiResult.success(AppConfig.verificationPlans.map((p) => p.toJson()).toList());
+      return ApiResult.success(
+        AppConfig.verificationPlans.map((p) => p.toJson()).toList(),
+      );
     }
     final r = await _request('GET', '/verification/plans');
     if (!r.isSuccess) return ApiResult.error(r.message);
@@ -1298,11 +1767,20 @@ class ApiService {
   /// Demo: payments are NOT live, so this is always
   /// "unavailable" — a purchase is never faked. Connected: the
   /// server confirms the payment and returns the active plan.
-  static Future<ApiResult<Map<String, dynamic>>> buyVerification(String planId) async {
+  static Future<ApiResult<Map<String, dynamic>>> buyVerification(
+    String planId,
+  ) async {
     if (!ApiConfig.isConfigured) {
-      return ApiResult.unavailable('Blue tick purchase will be available once payments are connected. Your request has not been charged.');
+      return ApiResult.unavailable(
+        'Blue tick purchase will be available once payments are connected. Your request has not been charged.',
+      );
     }
-    final r = await _request('POST', SecureEndpoints.verificationBuyPath, money: true, body: {'plan': planId});
+    final r = await _request(
+      'POST',
+      SecureEndpoints.verificationBuyPath,
+      money: true,
+      body: {'plan': planId},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     _applyVerificationJson(d);
@@ -1360,16 +1838,27 @@ class ApiService {
     required bool isVideo,
     String caption = '',
   }) async {
-    if (!ApiConfig.isConfigured) return ApiResult.success(const {'local': true});
-    final r = await _multipart('/posts', {'caption': caption, 'type': isVideo ? 'video' : 'photo'}, {'media': path});
+    if (!ApiConfig.isConfigured)
+      return ApiResult.success(const {'local': true});
+    final r = await _multipart(
+      '/posts',
+      {'caption': caption, 'type': isVideo ? 'video' : 'photo'},
+      {'media': path},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   /// POST /posts/:id/like { like: bool } -> { likes_count }.
   static Future<ApiResult<int?>> likePost(String postId, bool like) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(null);
-    final r = await _request('POST', '/posts/$postId/like', body: {'like': like});
+    final r = await _request(
+      'POST',
+      '/posts/$postId/like',
+      body: {'like': like},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = r.data;
     final count = d is Map ? (d['likes_count'] as num?)?.toInt() : null;
@@ -1377,20 +1866,34 @@ class ApiService {
   }
 
   /// POST /posts/:id/comments { text } -> { comment, comments_count }.
-  static Future<ApiResult<Map<String, dynamic>>> commentPost(String postId, String text, {String? imagePath}) async {
+  static Future<ApiResult<Map<String, dynamic>>> commentPost(
+    String postId,
+    String text, {
+    String? imagePath,
+  }) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(const {});
-    final r = await _request('POST', '/posts/$postId/comments', body: {
-      'text': text,
-      if (imagePath != null && imagePath.isNotEmpty) 'image_path': imagePath,
-    });
+    final r = await _request(
+      'POST',
+      '/posts/$postId/comments',
+      body: {
+        'text': text,
+        if (imagePath != null && imagePath.isNotEmpty) 'image_path': imagePath,
+      },
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success((r.data as Map?)?.cast<String, dynamic>() ?? const {});
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
   }
 
   /// POST /posts/:id/save { save: bool }.
   static Future<ApiResult<bool>> savePost(String postId, bool save) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(true);
-    final r = await _request('POST', '/posts/$postId/save', body: {'save': save});
+    final r = await _request(
+      'POST',
+      '/posts/$postId/save',
+      body: {'save': save},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
@@ -1407,12 +1910,18 @@ class ApiService {
   // ---------------------------------------------------------------
   // Social — follow, chats, notifications, search
   // ---------------------------------------------------------------
-  static Future<ApiResult<bool>> toggleFollow(String hostId, bool follow) async {
+  static Future<ApiResult<bool>> toggleFollow(
+    String hostId,
+    bool follow,
+  ) async {
     if (!ApiConfig.isConfigured) {
       // Follow state is a local UI preference until accounts sync.
       return ApiResult.success(true);
     }
-    final r = await _request(follow ? 'POST' : 'DELETE', '/users/$hostId/follow');
+    final r = await _request(
+      follow ? 'POST' : 'DELETE',
+      '/users/$hostId/follow',
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
@@ -1420,43 +1929,85 @@ class ApiService {
     if (!ApiConfig.isConfigured) {
       // The pinned welcome conversation (created once at
       // registration) always sits on top of the local list.
-      final local = AppState.instance.hasWelcomeThread ? [welcomeThread, ...AppData.threads] : AppData.threads;
+      final local = AppState.instance.hasWelcomeThread
+          ? [welcomeThread, ...AppData.threads]
+          : AppData.threads;
       return ApiResult.success(local);
     }
     final r = await _request('GET', '/chats');
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success(_listOf(r.data).map(ChatThread.fromJson).toList());
+    final server = _listOf(r.data).map(ChatThread.fromJson).toList();
+    // REAL BUG (found by the Batch 15 test run): the pinned welcome
+    // conversation — created once at registration — "always sits on
+    // top of the local list", but only the unconfigured path
+    // prepended it; once the backend was connected the welcome
+    // thread vanished from Chats entirely. Prepend it here too.
+    if (AppState.instance.hasWelcomeThread)
+      return ApiResult.success([welcomeThread, ...server]);
+    return ApiResult.success(server);
   }
 
-  static Future<ApiResult<bool>> sendChatMessage(String peerId, String text) async {
+  static Future<ApiResult<bool>> sendChatMessage(
+    String peerId,
+    String text,
+  ) async {
     if (!ApiConfig.isConfigured) {
       // Video issue #20: Chats did nothing at all. In review mode
       // (no backend yet) sending works locally so the chat flow
       // can be exercised; the message lives in the chat screen's
       // session state. Once the backend is connected, delivery is
       // always server-confirmed.
-      return ApiConfig.allowReviewAuth ? ApiResult.success(true) : ApiResult.unavailable('Messaging will be available as soon as the service is connected.');
+      return ApiConfig.allowReviewAuth
+          ? ApiResult.success(true)
+          : ApiResult.unavailable(
+              'Messaging will be available as soon as the service is connected.',
+            );
     }
-    final r = await _request('POST', '/chats/$peerId/messages', body: {'text': text});
+    final r = await _request(
+      'POST',
+      '/chats/$peerId/messages',
+      body: {'text': text},
+    );
     return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
   static Future<ApiResult<List<AppNotification>>> getNotifications() async {
-    if (!ApiConfig.isConfigured) return ApiResult.success(AppData.notifications);
+    if (!ApiConfig.isConfigured)
+      return ApiResult.success(AppData.notifications);
     final r = await _request('GET', '/notifications');
     if (!r.isSuccess) return ApiResult.error(r.message);
-    return ApiResult.success(_listOf(r.data).map(AppNotification.fromJson).toList());
+    return ApiResult.success(
+      _listOf(r.data).map(AppNotification.fromJson).toList(),
+    );
   }
 
-  static Future<ApiResult<({List<Host> hosts, List<LiveRoom> rooms})>> search(String query) async {
+  static Future<ApiResult<({List<Host> hosts, List<LiveRoom> rooms})>> search(
+    String query,
+  ) async {
     if (!ApiConfig.isConfigured) {
       final q = query.trim().toLowerCase();
-      if (q.isEmpty) return ApiResult.success((hosts: <Host>[], rooms: <LiveRoom>[]));
-      final hosts = AppData.hosts.where((h) => h.name.toLowerCase().contains(q) || h.username.toLowerCase().contains(q)).toList();
-      final rooms = AppData.rooms.where((r) => r.title.toLowerCase().contains(q) || r.host.name.toLowerCase().contains(q)).toList();
+      if (q.isEmpty)
+        return ApiResult.success((hosts: <Host>[], rooms: <LiveRoom>[]));
+      final hosts = AppData.hosts
+          .where(
+            (h) =>
+                h.name.toLowerCase().contains(q) ||
+                h.username.toLowerCase().contains(q),
+          )
+          .toList();
+      final rooms = AppData.rooms
+          .where(
+            (r) =>
+                r.title.toLowerCase().contains(q) ||
+                r.host.name.toLowerCase().contains(q),
+          )
+          .toList();
       return ApiResult.success((hosts: hosts, rooms: rooms));
     }
-    final r = await _request('GET', '/search?q=${Uri.encodeQueryComponent(query)}');
+    final r = await _request(
+      'GET',
+      '/search?q=${Uri.encodeQueryComponent(query)}',
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     return ApiResult.success((

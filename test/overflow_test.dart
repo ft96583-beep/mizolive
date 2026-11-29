@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mizolive/data/catalog.dart';
+
+import 'api_fake.dart';
+
 import 'package:mizolive/screens/audio_room_screen.dart';
 import 'package:mizolive/screens/chat_screen.dart';
 import 'package:mizolive/screens/host_profile_screen.dart';
@@ -37,9 +40,32 @@ void main() {
     tagline: 'Music & evening chat',
     verified: true,
   );
-  const roomVideo = LiveRoom(id: 'r1', host: host, title: 'Evening music & chat with everyone', category: 'Music', viewers: 1200, seed: 3);
-  const roomPk = LiveRoom(id: 'r2', host: host, title: 'PK battle night', category: 'PK', viewers: 800, seed: 5, isPk: true);
-  const roomAudio = LiveRoom(id: 'r3', host: host, title: 'Late night poetry', category: 'Audio', viewers: 300, seed: 1, isAudio: true);
+  const roomVideo = LiveRoom(
+    id: 'r1',
+    host: host,
+    title: 'Evening music & chat with everyone',
+    category: 'Music',
+    viewers: 1200,
+    seed: 3,
+  );
+  const roomPk = LiveRoom(
+    id: 'r2',
+    host: host,
+    title: 'PK battle night',
+    category: 'PK',
+    viewers: 800,
+    seed: 5,
+    isPk: true,
+  );
+  const roomAudio = LiveRoom(
+    id: 'r3',
+    host: host,
+    title: 'Late night poetry',
+    category: 'Audio',
+    viewers: 300,
+    seed: 1,
+    isAudio: true,
+  );
 
   final failures = <String>[];
 
@@ -52,7 +78,12 @@ void main() {
     }
   }
 
-  Future<void> pumpScreen(WidgetTester tester, Widget screen, String label, {int settleMs = 700}) async {
+  Future<void> pumpScreen(
+    WidgetTester tester,
+    Widget screen,
+    String label, {
+    int settleMs = 700,
+  }) async {
     await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: screen));
     await tester.pump();
     await tester.pump(Duration(milliseconds: settleMs));
@@ -64,13 +95,15 @@ void main() {
   }
 
   setUp(() {
+    installTestDoubles();
     failures.clear();
     final s = AppState.instance;
     s.coins = 2450;
     s.diamonds = 120;
     s.isPremium = false;
     s.premiumPlanName = '';
-    s.galleryAsked = true; // the first-launch explainer must not cover the shell here
+    s.galleryAsked =
+        true; // the first-launch explainer must not cover the shell here
     s.hasWelcomeThread = false;
     s.isNewAccount = false;
     s.checkInStreak = 0;
@@ -78,8 +111,12 @@ void main() {
     s.lastStreakDayKey = -1;
   });
 
+  tearDown(uninstallTestDoubles);
+
   for (final size in sizes) {
-    testWidgets('no overflow at ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+    testWidgets('no overflow at ${size.width.toInt()}x${size.height.toInt()}', (
+      tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -88,12 +125,29 @@ void main() {
       });
 
       // Auth screens.
-      await pumpScreen(tester, LoginScreen(onSignedIn: () {}, onRegistered: () {}), 'login @$size');
-      await pumpScreen(tester, OtpScreen(target: 'test@example.com', onVerified: () {}), 'otp @$size');
-      await pumpScreen(tester, OnboardingScreen(onDone: () {}), 'onboarding @$size');
+      await pumpScreen(
+        tester,
+        LoginScreen(onSignedIn: () {}, onRegistered: () {}),
+        'login @$size',
+      );
+      await pumpScreen(
+        tester,
+        OtpScreen(target: 'test@example.com', onVerified: () {}),
+        'otp @$size',
+      );
+      await pumpScreen(
+        tester,
+        OnboardingScreen(onDone: () {}),
+        'onboarding @$size',
+      );
 
       // Main shell + every bottom-nav tab.
-      await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: MainShell(onLogout: () {})));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: MainShell(onLogout: () {}),
+        ),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump();
@@ -120,15 +174,47 @@ void main() {
       await pumpScreen(tester, const WalletScreen(), 'wallet @$size');
       await pumpScreen(tester, const PremiumScreen(), 'premium @$size');
       await pumpScreen(tester, const RewardsScreen(), 'rewards @$size');
-      await pumpScreen(tester, const LiveRoomScreen(room: roomVideo), 'liveroom(video) @$size', settleMs: 900);
-      await pumpScreen(tester, const LiveRoomScreen(room: roomPk), 'liveroom(pk) @$size', settleMs: 900);
-      await pumpScreen(tester, const LiveRoomScreen(room: roomVideo, hostMode: true), 'liveroom(host) @$size', settleMs: 900);
-      await pumpScreen(tester, const AudioRoomScreen(room: roomAudio), 'audioroom @$size', settleMs: 900);
-      await pumpScreen(tester, HostProfileScreen(host: host, onOpenRoom: (_) {}, onMessage: (_) {}), 'hostprofile @$size');
+      await pumpScreen(
+        tester,
+        const LiveRoomScreen(room: roomVideo),
+        'liveroom(video) @$size',
+        settleMs: 900,
+      );
+      await pumpScreen(
+        tester,
+        const LiveRoomScreen(room: roomPk),
+        'liveroom(pk) @$size',
+        settleMs: 900,
+      );
+      await pumpScreen(
+        tester,
+        const LiveRoomScreen(room: roomVideo, hostMode: true),
+        'liveroom(host) @$size',
+        settleMs: 900,
+      );
+      await pumpScreen(
+        tester,
+        const AudioRoomScreen(room: roomAudio),
+        'audioroom @$size',
+        settleMs: 900,
+      );
+      await pumpScreen(
+        tester,
+        HostProfileScreen(host: host, onOpenRoom: (_) {}, onMessage: (_) {}),
+        'hostprofile @$size',
+      );
       await pumpScreen(tester, const ChatScreen(peer: host), 'chat @$size');
-      await pumpScreen(tester, SearchScreen(onOpenRoom: (_) {}, onOpenHost: (_) {}), 'search @$size');
+      await pumpScreen(
+        tester,
+        SearchScreen(onOpenRoom: (_) {}, onOpenHost: (_) {}),
+        'search @$size',
+      );
 
-      expect(failures, isEmpty, reason: '${failures.length} rendering exception(s) at $size');
+      expect(
+        failures,
+        isEmpty,
+        reason: '${failures.length} rendering exception(s) at $size',
+      );
     });
   }
 }
