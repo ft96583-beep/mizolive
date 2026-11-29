@@ -34,32 +34,15 @@ jobs:
           rm -rf /tmp/gradle-9.5.0 /tmp/gradle-9.5.0-bin.zip
           cd "$GITHUB_WORKSPACE/android"
           chmod +x gradlew
-          ls -la gradlew gradle/wrapper/
-      - name: Analyze (errors + warnings fail; info-level lints do not)
-        run: flutter analyze --no-fatal-infos
-      - name: Release signing keystore (from GitHub secrets)
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "No release keystore secret set — building with debug signing."
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/mizolive-release.keystore
-          cat > android/key.properties <<EOF
-          storePassword=$KEYSTORE_PASSWORD
-          keyPassword=$KEY_PASSWORD
-          keyAlias=$KEY_ALIAS
-          storeFile=mizolive-release.keystore
-          EOF
-      - name: Build release APK (split per ABI, smaller install size)
+      - name: Run tests
+        run: flutter test
+      - name: Build APK (arm64)
         run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols
-      - uses: softprops/action-gh-release@v2
+      - name: Create release and upload APK
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: batch12-13-14-apk
-          name: Mizo Live APK — Batch 12+13+14
-          files: build/app/outputs/flutter-apk/*.apk
-# Batch 11 R8 fix applied — trigger rebuild
+          tag_name: batch15-audit-goalbar-apk
+          release_name: "Mizo Live APK — Batch 15 Audit + Goal Bar"
+          files: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
