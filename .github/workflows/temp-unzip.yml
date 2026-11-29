@@ -1,7 +1,7 @@
 name: Temp Unzip
 on:
   push:
-    paths: [batch15-tour-02.zip]
+    paths: [batch15-tour-03.zip]
 permissions:
   contents: write
 jobs:
@@ -9,16 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and commit Batch 15 tour goldens part 3 of 4
+      - name: Unzip and commit Batch 15 tour goldens part 4 of 4
         run: |
-          if [ ! -f batch15-tour-02.zip ]; then
+          if [ ! -f batch15-tour-03.zip ]; then
             echo "No zip found, nothing to do."
             exit 0
           fi
-          unzip -o batch15-tour-02.zip
-          git rm batch15-tour-02.zip
+          unzip -o batch15-tour-03.zip
+          git rm batch15-tour-03.zip
           git add test/tour/
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Batch 15 tour goldens part 3 of 4"
+          git commit -m "Batch 15 tour goldens part 4 of 4"
           git push
