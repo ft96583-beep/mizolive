@@ -1,3 +1,9 @@
+// Batch 12+13+14 fix (2026-11-29): Agora RTC Engine reads the
+// root project's ext.compileSdkVersion (default 31) — its
+// androidx.fragment 1.7.1 dependency needs compileSdk 34+.
+// Set it to 36 to match the app's compileSdk.
+extra["compileSdkVersion"] = 36
+
 allprojects {
     repositories {
         google()
@@ -28,3 +34,29 @@ subprojects {
         enabled = false
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
