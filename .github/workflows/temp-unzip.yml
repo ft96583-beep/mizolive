@@ -1,7 +1,7 @@
 name: Temp Unzip
 on:
   push:
-    paths: [batch12-13-14-combined-push.zip]
+    paths: [audit-goalbar-push.zip]
 permissions:
   contents: write
 jobs:
@@ -9,17 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and commit Batch 12+13+14
+      - name: Unzip and commit Batch 15 Audit + Goal Bar
         run: |
-          if [ ! -f batch12-13-14-combined-push.zip ]; then
+          if [ ! -f audit-goalbar-push.zip ]; then
             echo "No zip found, nothing to do."
             exit 0
           fi
-          unzip -o batch12-13-14-combined-push.zip
-          git rm batch12-13-14-combined-push.zip
-          git add BACKEND-HANDOVER.md android/app/src/main/kotlin/com/mizolive/app/MainActivity.kt lib/data/app_config.dart lib/data/catalog.dart lib/main.dart lib/screens/cashout_screen.dart lib/screens/go_live_screen.dart lib/screens/id_transfer_screen.dart lib/screens/kyc_screen.dart lib/screens/live_room_screen.dart lib/screens/login_screen.dart lib/screens/manual_payment_screen.dart lib/screens/otp_screen.dart lib/screens/register_screen.dart lib/screens/settings_screen.dart lib/screens/support_screen.dart lib/screens/txn_history_screen.dart lib/screens/verification_screen.dart lib/services/agora_service.dart lib/services/api_service.dart lib/services/certificate_pinning.dart lib/services/connectivity_service.dart lib/services/device_integrity.dart lib/services/secure_store.dart lib/services/security.dart lib/services/support_service.dart lib/state/app_state.dart pubspec.yaml test/agora_test.dart test/device_integrity_test.dart test/support_test.dart
-          git add -f android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+          unzip -o audit-goalbar-push.zip
+          git rm audit-goalbar-push.zip
+          git add BACKEND-HANDOVER.md lib/data/app_config.dart lib/data/catalog.dart lib/data/live_goal.dart lib/data/vidlive.dart lib/main.dart lib/screens/agency_screen.dart lib/screens/cashout_screen.dart lib/screens/go_live_screen.dart lib/screens/host_center_screen.dart lib/screens/id_transfer_screen.dart lib/screens/kyc_screen.dart lib/screens/live_approval_screen.dart lib/screens/live_room_screen.dart lib/screens/market_screen.dart lib/screens/premium_screen.dart lib/screens/profile_screen.dart lib/screens/settings_screen.dart lib/screens/shop_screen.dart lib/screens/support_screen.dart lib/screens/verification_screen.dart lib/screens/wallet_screen.dart lib/services/api_service.dart lib/services/support_service.dart lib/state/app_state.dart lib/widgets/live_goal_bar.dart test/agency_payout_test.dart test/live_goal_test.dart
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Batch 12+13+14 + Support screen: offline gate, Agora RTC, APK hardening, support tickets, baseUrl mizolive.store, obfuscation"
+          git commit -m "Batch 15 Audit + Goal Bar: agency, withdrawal, config-driven pricing, goal bar"
           git push
