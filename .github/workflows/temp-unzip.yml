@@ -1,7 +1,7 @@
 name: Temp Unzip
 on:
   push:
-    paths: [batch15-code-push.zip]
+    paths: [batch15-tour-00.zip]
 permissions:
   contents: write
 jobs:
@@ -9,16 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and commit Batch 15 test fixes + FCM app patch
+      - name: Unzip and commit Batch 15 tour goldens part 1 of 4
         run: |
-          if [ ! -f batch15-code-push.zip ]; then
+          if [ ! -f batch15-tour-00.zip ]; then
             echo "No zip found, nothing to do."
             exit 0
           fi
-          unzip -o batch15-code-push.zip
-          git rm batch15-code-push.zip
-          git add test/batch2_test.dart test/app_flow_test.dart test/v12_test.dart test/overflow_test.dart test/zz_tour_test.dart test/api_fake.dart test/push_service_test.dart lib/services/api_service.dart lib/services/connectivity_service.dart lib/services/push_service.dart lib/screens/live_room_screen.dart lib/screens/audio_room_screen.dart lib/widgets/payment_flow.dart lib/main.dart pubspec.yaml pubspec.lock android/settings.gradle.kts android/app/build.gradle.kts android/app/google-services.json
+          unzip -o batch15-tour-00.zip
+          git rm batch15-tour-00.zip
+          git add test/tour/
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Batch 15 test fixes + FCM app patch"
+          git commit -m "Batch 15 tour goldens part 1 of 4"
           git push
