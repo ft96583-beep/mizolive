@@ -1,0 +1,24 @@
+name: Temp Unzip
+on:
+  push:
+    paths: [mizolive-code-push-20261130-2.zip]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit Mizo Live code push 20261130-2
+        run: |
+          if [ ! -f mizolive-code-push-20261130-2.zip ]; then
+            echo "No zip found, nothing to do."
+            exit 0
+          fi
+          unzip -o mizolive-code-push-20261130-2.zip
+          git rm mizolive-code-push-20261130-2.zip
+          git add lib/state/app_state.dart lib/services/post_service.dart pubspec.yaml pubspec.lock lib/main.dart android/app/build.gradle.kts android/settings.gradle.kts
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "Mizo Live code push 20261130-2"
+          git push
