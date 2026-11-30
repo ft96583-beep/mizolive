@@ -1381,11 +1381,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   /// Send a PK challenge (Batch 6, V1-F5): pick another host to
-  /// battle. Demo: the opponents are the demo hosts (seed authors
-  /// + the welcome team) — real PK challenges go through the
-  /// server once live streaming is connected.
-  void _showPkSheet() {
-    final opponents = <Host>[
+  /// battle. Server-connected (2026-11-30 wiring): the opponents
+  /// are the hosts who are LIVE right now (GET /rooms/live) — a
+  /// real challenge goes through POST /pk/challenge. Not
+  /// connected: the demo hosts (seed authors + the welcome team).
+  Future<void> _showPkSheet() async {
+    final demoOpponents = <Host>[
       const Host(
         id: 'seed-ayesha',
         name: 'Ayesha Khan',
@@ -1420,6 +1421,36 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         verified: true,
       ),
     ];
+    var opponents = demoOpponents;
+    var liveMode = false;
+    var emptyLive = false;
+    if (ApiConfig.isConfigured) {
+      // 'Popular' = every live room, viewers desc. An empty
+      // category would hit the backend's exact-match branch
+      // (rooms.category = '') and always come back empty.
+      final r = await ApiService.getLiveRooms('Popular');
+      if (!mounted) return;
+      if (!r.isSuccess) {
+        showAppSnack(context, r.message);
+        return;
+      }
+      // Only real, other hosts can be challenged — never myself
+      // and never this room's own host.
+      final seen = <String>{};
+      final live = <Host>[];
+      for (final room in r.data ?? const <LiveRoom>[]) {
+        final h = room.host;
+        if (h.id.isEmpty) continue;
+        if (h.id == AppState.instance.userId) continue;
+        if (h.id == widget.room.host.id) continue;
+        if (!seen.add(h.id)) continue;
+        live.add(h);
+      }
+      opponents = live;
+      liveMode = true;
+      emptyLive = live.isEmpty;
+    }
+    if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1450,7 +1481,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Demo hosts — real PK challenges go through the server once live streaming is connected.',
+                liveMode
+                    ? 'Live hosts — a real PK challenge goes through the server.'
+                    : 'Demo hosts — real PK challenges go through the server once live streaming is connected.',
                 style: ts(
                   12.5,
                   FontWeight.w500,
@@ -1459,10 +1492,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              for (final h in opponents)
-                _sheetRow(Icons.person_outline_rounded, h.name, () {
-                  unawaited(_challengePk(h, sctx));
-                }),
+              if (emptyLive)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    'No hosts live right now — try again later.',
+                    style: ts(13.5, FontWeight.w600, AppColors.textSecondary),
+                  ),
+                )
+              else
+                for (final h in opponents)
+                  _sheetRow(Icons.person_outline_rounded, h.name, () {
+                    unawaited(_challengePk(h, sctx));
+                  }),
             ],
           ),
         ),

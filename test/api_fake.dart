@@ -119,8 +119,34 @@ class FakeBackend {
   }) async {
     // Multipart uploads (KYC documents, post media) ride here:
     // the server confirms the upload; the screens then re-read
-    // the fresh status themselves.
-    if (method == 'MULTIPART') return ApiResult.success(const {});
+    // the fresh status themselves. POST /posts returns the
+    // created server post (2026-11-30 wiring) so PostService can
+    // insert it instead of saving locally.
+    if (method == 'MULTIPART') {
+      if (path.split('?').first == '/posts') {
+        final now = DateTime.now();
+        return ApiResult.success({
+          'id': 'p_fake_${now.microsecondsSinceEpoch}',
+          'user_id': AppState.instance.userId,
+          'author_name': AppState.instance.userName,
+          'author_handle': AppState.instance.userHandle,
+          'type': (body?['type'] as String?) ?? 'photo',
+          'media_url': 'https://cdn.test/posts/p_fake_1.jpg',
+          'caption': (body?['caption'] as String?) ?? '',
+          'likes_count': 0,
+          'comments_count': 0,
+          'shares_count': 0,
+          'liked': false,
+          'saved': false,
+          'following_author': false,
+          'allow_comments': body?['allow_comments'] != '0',
+          'is_private': body?['is_private'] == '1',
+          'comments': const [],
+          'created_at': now.toIso8601String(),
+        });
+      }
+      return ApiResult.success(const {});
+    }
 
     final clean = path.split('?').first;
     final s = AppState.instance;
@@ -209,6 +235,21 @@ class FakeBackend {
       case 'GET /posts':
         return ApiResult.success(seedPosts());
 
+      // Notifications — mark-all-read (2026-11-30 wiring).
+      case 'POST /notifications/read':
+        return ApiResult.success(const {'read': 1});
+
+      // Chat requests — empty by default (2026-11-30 wiring):
+      // most tests pump the Chats tab, and a canned request
+      // there would change its pixels (tour goldens) and height
+      // (overflow at 360x640). The wiring test injects its own
+      // canned request through its own transport instead.
+      case 'GET /chats/requests':
+        return ApiResult.success(const {
+          'incoming': [],
+          'outgoing': [],
+        });
+
       // Money endpoints — honestly unavailable, exactly as the
       // app promises while payments are not connected. Balances
       // never move and nothing is ever faked as paid/sent.
@@ -251,6 +292,20 @@ class FakeBackend {
       final next = liked ? current + 1 : (current - 1).clamp(0, 1 << 30);
       _likeCounts[id] = next;
       return ApiResult.success({'likes_count': next});
+    }
+
+    // Post delete (2026-11-30 wiring): the server confirms the
+    // delete; the local copy is dropped only then.
+    final deleteMatch = RegExp(r'^/posts/([^/]+)$').firstMatch(clean);
+    if (method == 'DELETE' && deleteMatch != null) {
+      return ApiResult.success(const {'deleted': true});
+    }
+
+    // Chat request decisions (2026-11-30 wiring).
+    final requestDecision =
+        RegExp(r'^/chats/requests/([^/]+)/(accept|reject)$').firstMatch(clean);
+    if (method == 'POST' && requestDecision != null) {
+      return ApiResult.success(const {});
     }
 
     // Unknown endpoint: loud error, never a real network call.

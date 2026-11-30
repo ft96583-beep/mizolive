@@ -150,6 +150,26 @@ class Tour {
     await shot();
   }
 
+  /// The profile's "Your recent lives" card prints each hosted
+  /// live's date (dd/MM/yyyy, profile_screen.dart). Part B hosts a
+  /// live stamped with DateTime.now(), and AppState is a
+  /// process-wide singleton, so that date leaks into parts C–F.
+  /// The goldens were generated on 29 Nov 2026 — without freezing,
+  /// every frame showing the card fails on any other day (CI re-run
+  /// 30 Nov: C, D, E, F all failed on the date alone, e.g. c0071
+  /// 0.02% / 249px; locally 85 frames failed, all on this one
+  /// date). Pin the stamp to the golden day (local noon, so the
+  /// formatted day is 29/11/2026 in any timezone).
+  void freezeRecentLivesDate() {
+    final lives = AppState.instance.hostedLives;
+    if (lives.isEmpty) return;
+    final frozen = DateTime(2026, 11, 29, 12).millisecondsSinceEpoch;
+    AppState.instance.hostedLives = [
+      for (final l in lives)
+        HostedLive(title: l.title, startedAtMs: frozen),
+    ];
+  }
+
   Future<void> loginFast() async {
     await hold(1900); // splash
     await type(find.byType(TextField).at(0), 'rohan_live', after: 200);
@@ -159,6 +179,10 @@ class Tour {
     await tap(find.text('Continue'), after: 500);
     await tap(find.text('Continue'), after: 500);
     await tap(find.text('Start watching'), after: 800);
+    // Freeze the hosted-live date before any profile visit
+    // (see freezeRecentLivesDate) — in part B this is a no-op
+    // (no live hosted yet); in C–F it pins the card to 29/11/2026.
+    freezeRecentLivesDate();
   }
 }
 

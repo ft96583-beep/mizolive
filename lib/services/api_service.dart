@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/app_config.dart';
 import '../data/catalog.dart';
+import '../data/chat_request.dart';
 import '../data/live_goal.dart';
 import '../state/app_state.dart';
 import 'certificate_pinning.dart';
@@ -759,6 +760,78 @@ class ApiService {
     );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(true);
+  }
+
+  // ---------------------------------------------------------------
+  // Chat message requests — list / accept / reject (2026-11-30
+  // app-backend wiring). The server owns the queue: GET returns
+  // pending incoming + outgoing requests; accept seeds the
+  // opening message as the first message of the thread
+  // server-side. Until the backend is connected the requests
+  // live on this device (AppState, SharedPreferences).
+  // ---------------------------------------------------------------
+  static Future<
+    ApiResult<({List<ChatRequest> incoming, List<ChatRequest> outgoing})>
+  >
+  getChatRequests() async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.success((incoming: <ChatRequest>[], outgoing: <ChatRequest>[]));
+    final r = await _request('GET', '/chats/requests');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
+    return ApiResult.success((
+      incoming: _listOf(d['incoming'])
+          .map((m) => _chatRequestFromServer(m, outgoing: false))
+          .whereType<ChatRequest>()
+          .toList(),
+      outgoing: _listOf(d['outgoing'])
+          .map((m) => _chatRequestFromServer(m, outgoing: true))
+          .whereType<ChatRequest>()
+          .toList(),
+    ));
+  }
+
+  /// Server shape: {id, from: {host}, to: {host}, message,
+  /// status, created_at}. Incoming = peer is `from`, outgoing =
+  /// peer is `to`.
+  static ChatRequest? _chatRequestFromServer(
+    Map<String, dynamic> j, {
+    required bool outgoing,
+  }) {
+    final peer = (j[outgoing ? 'to' : 'from'] as Map?)?.cast<String, dynamic>();
+    if (peer == null) return null;
+    final id = '${j['id'] ?? ''}';
+    final peerId = '${peer['id'] ?? ''}';
+    final peerName = '${peer['name'] ?? ''}';
+    if (id.isEmpty || peerId.isEmpty || peerName.isEmpty) return null;
+    final statusRaw = '${j['status'] ?? 'pending'}';
+    final status = ChatRequestStatus.values.firstWhere(
+      (e) => e.name == statusRaw,
+      orElse: () => ChatRequestStatus.pending,
+    );
+    final created = DateTime.tryParse('${j['created_at'] ?? ''}');
+    return ChatRequest(
+      id: id,
+      peerId: peerId,
+      peerName: peerName,
+      peerUsername: '${peer['username'] ?? ''}',
+      message: '${j['message'] ?? ''}',
+      outgoing: outgoing,
+      status: status,
+      createdAtMs: created?.millisecondsSinceEpoch ?? 0,
+    );
+  }
+
+  static Future<ApiResult<bool>> acceptChatRequest(String requestId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('POST', '/chats/requests/$requestId/accept');
+    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
+  }
+
+  static Future<ApiResult<bool>> rejectChatRequest(String requestId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('POST', '/chats/requests/$requestId/reject');
+    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
   // ---------------------------------------------------------------
@@ -1831,24 +1904,42 @@ class ApiService {
     return ApiResult.success(_listOf(r.data));
   }
 
-  /// POST /posts (multipart: media, caption, type). Demo: the
-  /// post is added to the local feed (PostService).
+  /// POST /posts (multipart: media, caption, type, allow_comments,
+  /// is_private). Demo: the post is added to the local feed
+  /// (PostService).
   static Future<ApiResult<Map<String, dynamic>>> createPost({
     required String path,
     required bool isVideo,
     String caption = '',
+    bool allowComments = true,
+    bool isPrivate = false,
   }) async {
     if (!ApiConfig.isConfigured)
       return ApiResult.success(const {'local': true});
     final r = await _multipart(
       '/posts',
-      {'caption': caption, 'type': isVideo ? 'video' : 'photo'},
+      {
+        'caption': caption,
+        'type': isVideo ? 'video' : 'photo',
+        'allow_comments': allowComments ? '1' : '0',
+        'is_private': isPrivate ? '1' : '0',
+      },
       {'media': path},
     );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(
       (r.data as Map?)?.cast<String, dynamic>() ?? const {},
     );
+  }
+
+  /// DELETE /posts/:id — owner only (server enforces 403 for
+  /// anyone else). Returns true only when the server confirms
+  /// the delete, so the local feed never drops a post the server
+  /// still has.
+  static Future<ApiResult<bool>> deletePost(String postId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('DELETE', '/posts/$postId');
+    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
   /// POST /posts/:id/like { like: bool } -> { likes_count }.
@@ -1979,6 +2070,21 @@ class ApiService {
     return ApiResult.success(
       _listOf(r.data).map(AppNotification.fromJson).toList(),
     );
+  }
+
+  /// POST /notifications/read {all: true} — marks every server
+  /// notification read. The local event list is marked separately
+  /// (NotificationService.markAllRead); this call only touches
+  /// the server rows, so the unread dot never comes back after
+  /// a reload.
+  static Future<ApiResult<bool>> markNotificationsRead() async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request(
+      'POST',
+      '/notifications/read',
+      body: {'all': true},
+    );
+    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
   }
 
   static Future<ApiResult<({List<Host> hosts, List<LiveRoom> rooms})>> search(

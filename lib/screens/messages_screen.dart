@@ -38,6 +38,20 @@ class _MessagesScreenState extends State<MessagesScreen> {
     });
     final r = await ApiService.getThreads();
     if (!mounted) return;
+    // Server-connected: the message-request queue comes from the
+    // backend too (GET /chats/requests) — the DEMO seed is
+    // replaced by real pending requests.
+    if (ApiConfig.isConfigured) {
+      final rq = await ApiService.getChatRequests();
+      if (mounted && rq.isSuccess) {
+        final d = rq.data;
+        AppState.instance.replaceChatRequests([
+          ...(d?.incoming ?? const []),
+          ...(d?.outgoing ?? const []),
+        ]);
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _loading = false;
       if (r.isSuccess) {
@@ -448,7 +462,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               children: [
                                 Expanded(
                                   child: Pressable(
-                                    onTap: () {
+                                    onTap: () async {
+                                      if (ApiConfig.isConfigured &&
+                                          AppState.instance.isServerChatRequest(r.id)) {
+                                        final res = await ApiService.acceptChatRequest(r.id);
+                                        if (!res.isSuccess) {
+                                          if (context.mounted) showAppSnack(context, res.message);
+                                          return;
+                                        }
+                                      }
                                       AppState.instance.acceptChatRequest(r.id);
                                       showAppSnack(context, 'You accepted — you can now chat with ${r.peerName}.');
                                     },
@@ -463,7 +485,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 const SizedBox(width: 9),
                                 Expanded(
                                   child: Pressable(
-                                    onTap: () {
+                                    onTap: () async {
+                                      if (ApiConfig.isConfigured &&
+                                          AppState.instance.isServerChatRequest(r.id)) {
+                                        final res = await ApiService.rejectChatRequest(r.id);
+                                        if (!res.isSuccess) {
+                                          if (context.mounted) showAppSnack(context, res.message);
+                                          return;
+                                        }
+                                      }
                                       AppState.instance.rejectChatRequest(r.id);
                                       showAppSnack(context, 'Request declined.');
                                     },
