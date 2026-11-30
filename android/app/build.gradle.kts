@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    // FCM push (2026-11-29 §11): applies the google-services
+    // plugin so Firebase reads android/app/google-services.json.
+    id("com.google.gms.google-services")
 }
 
 // Batch 3 — fixed release keystore: the CI workflow writes

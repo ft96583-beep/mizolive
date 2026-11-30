@@ -843,6 +843,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ids of requests that came from the server (GET
+  /// /chats/requests). Only those go through the server
+  /// accept/reject endpoints; device-local requests (incl. the
+  /// DEMO seed) are decided on-device only.
+  final Set<String> _serverRequestIds = {};
+
+  bool isServerChatRequest(String id) => _serverRequestIds.contains(id);
+
+  /// Replaces the local queue with the server's pending requests
+  /// (incoming + outgoing). Used when the backend is connected;
+  /// the DEMO seed disappears from the list (it is not a real
+  /// request). Persists so the last server list survives a
+  /// reload before the next fetch.
+  void replaceChatRequests(List<ChatRequest> server) {
+    final merged = [...server];
+    merged.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+    chatRequests = merged;
+    _serverRequestIds
+      ..clear()
+      ..addAll(merged.map((r) => r.id));
+    _persistChatRequests();
+    notifyListeners();
+  }
+
   void _persistChatRequests() {
     _persist((p) => p.setString(_kChatRequests, jsonEncode(chatRequests.map((e) => e.toJson()).toList())));
   }

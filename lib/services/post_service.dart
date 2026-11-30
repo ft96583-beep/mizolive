@@ -286,13 +286,34 @@ class PostService extends ChangeNotifier {
     ];
   }
 
-  Future<void> addPost({
+  /// Creates a post. Server-connected: the media is uploaded to
+  /// POST /posts (multipart) and the server-confirmed post is
+  /// inserted — the post then lives in the backend, not just on
+  /// this device. Returns false when the server refuses (nothing
+  /// is saved locally in that case — a failed upload must never
+  /// look posted). Not connected: the post is stored on-device
+  /// as before. Callers show the error snack when this is false.
+  Future<bool> addPost({
     required String path,
     required bool isVideo,
     String caption = '',
     bool allowComments = true,
     bool isPrivate = false,
   }) async {
+    if (ApiConfig.isConfigured) {
+      final r = await ApiService.createPost(
+        path: path,
+        isVideo: isVideo,
+        caption: caption,
+        allowComments: allowComments,
+        isPrivate: isPrivate,
+      );
+      if (!r.isSuccess) return false;
+      final d = r.data ?? const {};
+      if (d['id'] == null) return false;
+      await insertServerPost(LocalPost.fromJson(d));
+      return true;
+    }
     final s = AppState.instance;
     final post = LocalPost(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -309,12 +330,22 @@ class PostService extends ChangeNotifier {
     _posts.insert(0, post);
     notifyListeners();
     await _persist();
+    return true;
   }
 
-  Future<void> removePost(String id) async {
+  /// Deletes a post. Server-connected: DELETE /posts/:id must
+  /// confirm first — the local copy is removed only on success,
+  /// so a failed delete never drops a post the server still has.
+  /// Returns false when the server refuses.
+  Future<bool> removePost(String id) async {
+    if (ApiConfig.isConfigured) {
+      final r = await ApiService.deletePost(id);
+      if (!r.isSuccess) return false;
+    }
     _posts.removeWhere((p) => p.id == id);
     notifyListeners();
     await _persist();
+    return true;
   }
 
   /// Inserts a server-confirmed post (POST /posts response) into

@@ -42,6 +42,10 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   connectivity_plus: ^7.3.2
   agora_rtc_engine: ^6.6.4
+  # FCM push (2026-11-29 §11): Firebase project "Mizo Live"
+  # (mizo-live). google-services.json lives in android/app/.
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
   # Batch 14: SHA-256 fingerprints (certificate pinning docs,
   # integrity helpers). Pure Dart, no native code.
   crypto: ^3.0.6

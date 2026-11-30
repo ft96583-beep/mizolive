@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,10 +12,14 @@ import 'data/app_config.dart';
 import 'services/api_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/localization.dart';
+import 'services/push_service.dart';
 import 'services/security.dart';
 import 'theme/app_theme.dart';
 import 'services/notification_service.dart';
 import 'state/app_state.dart';
+import 'screens/audio_room_screen.dart';
+import 'screens/live_room_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
@@ -34,10 +39,20 @@ Future<void> main() async {
   // dark-mode users.
   await AppState.instance.loadPrefs();
   await NotificationService.instance.load();
+  // FCM push (2026-11-29 §11): Firebase first — PushService.init
+  // needs it. Guarded: a Firebase problem must never stop the
+  // app from starting; push is best-effort.
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
   // Batch 11 (APK hardening): restore the saved session token
   // from secure storage (never SharedPreferences) before the
   // first frame, so a signed-in user stays signed in.
   await ApiService.init();
+  // FCM push (§11): register the device token (only while signed
+  // in — otherwise PushService remembers it until sign-in) and
+  // subscribe to foreground messages, taps and token refreshes.
+  await PushService.instance.init();
   // Batch 4B (Boss: the app closed when adding a profile photo):
   // Android can kill the app while the gallery/cropper is in
   // front. Recover here, before the first frame.
@@ -108,6 +123,12 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   /// Startup-enforcement dialogs, once per app run.
   bool _startupChecksDone = false;
 
+  /// FCM push tap (§11): a room id / notifications request that
+  /// arrived before the home stage existed (terminated launch).
+  /// Drained once home is showing (see [_openPendingPush]).
+  String? _pendingPushRoomId;
+  bool _pendingPushOpenNotifications = false;
+
   /// Batch 12 — admin block: once per app run (a second block
   /// signal while the popup is already up is ignored).
   bool _blockDialogShowing = false;
@@ -117,6 +138,28 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // FCM push tap (§11): route a tapped push. Home already
+    // showing → open at once; otherwise remember it and open
+    // once the home stage is reached ([_openPendingPush]).
+    PushService.instance.onOpenLiveRoom = (roomId) {
+      if (_stage == _Stage.home) {
+        unawaited(_openLiveRoomFromPush(roomId));
+      } else {
+        _pendingPushRoomId = roomId;
+      }
+    };
+    PushService.instance.onOpenNotifications = () {
+      if (_stage == _Stage.home) {
+        _openNotificationsFromPush();
+      } else {
+        _pendingPushOpenNotifications = true;
+      }
+    };
+    // Terminated launch via a push tap: the tap arrived before
+    // this shell existed — PushService kept it pending.
+    _pendingPushRoomId = PushService.instance.takePendingLiveRoomId();
+    _pendingPushOpenNotifications =
+        PushService.instance.takePendingOpenNotifications();
     // Batch 11 (APK hardening): rooted-device check, once per
     // cold start. Advisory only — the app warns, it never locks
     // the user out. Normal phones see nothing at all.
@@ -286,6 +329,52 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     if (AppState.instance.isSignedIn) unawaited(ApiService.getMe());
   }
 
+  /// FCM push tap (§11): open the live room a push pointed at.
+  /// The room may have ended by the time the user taps — then
+  /// nothing opens (the notification itself already landed in
+  /// the Notifications centre).
+  Future<void> _openLiveRoomFromPush(String roomId) async {
+    final r = await ApiService.getRoom(roomId);
+    final room = r.data;
+    if (room == null || !mounted) return;
+    final ctx = MizoLiveApp.navigatorKey.currentContext;
+    if (ctx == null) return;
+    Navigator.of(ctx).push(
+      MaterialPageRoute<void>(
+        builder: (_) => room.isAudio
+            ? AudioRoomScreen(room: room)
+            : LiveRoomScreen(room: room),
+      ),
+    );
+  }
+
+  /// FCM push tap (§11): open the Notifications screen.
+  void _openNotificationsFromPush() {
+    final ctx = MizoLiveApp.navigatorKey.currentContext;
+    if (ctx == null || !mounted) return;
+    Navigator.of(ctx).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const NotificationsScreen(),
+      ),
+    );
+  }
+
+  /// FCM push tap (§11): drain a tap that arrived before home
+  /// was showing (terminated launch). Called on every transition
+  /// into the home stage.
+  void _openPendingPush() {
+    final roomId = _pendingPushRoomId;
+    _pendingPushRoomId = null;
+    if (roomId != null && roomId.isNotEmpty) {
+      unawaited(_openLiveRoomFromPush(roomId));
+      return;
+    }
+    if (_pendingPushOpenNotifications) {
+      _pendingPushOpenNotifications = false;
+      _openNotificationsFromPush();
+    }
+  }
+
   /// Batch 12 — /config dobara fetch + apply (reconnect par).
   /// Sirf tab jab backend connected hai; demo mein getAppConfig
   /// khaali {} deta hai aur kuch nahi badalta.
@@ -407,7 +496,10 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
           home: switch (_stage) {
             // Batch 3: a signed-in session survives restarts — after
             // the splash, a signed-in user goes straight to Home.
-            _Stage.splash => SplashScreen(onFinished: () => setState(() => _stage = AppState.instance.isSignedIn ? _Stage.home : _Stage.auth)),
+            _Stage.splash => SplashScreen(onFinished: () {
+                  setState(() => _stage = AppState.instance.isSignedIn ? _Stage.home : _Stage.auth);
+                  if (_stage == _Stage.home) _openPendingPush();
+                }),
             _Stage.maintenance => Scaffold(
                 backgroundColor: AppColors.bg,
                 body: SafeArea(
@@ -443,6 +535,10 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
                 onSignedIn: () async {
                   await AppState.instance.markSignedIn();
                   if (mounted) setState(() => _stage = _Stage.home);
+                  // FCM push (§11): a token fetched while signed
+                  // out registers now.
+                  unawaited(PushService.instance.registerPendingToken());
+                  if (_stage == _Stage.home) _openPendingPush();
                   // Batch 12 — sign-in ke foran baad account status
                   // check (admin block foran pakra jaye).
                   _checkAccountStatus();
@@ -453,13 +549,19 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
                   // (photo + date of birth + gender, 15+ gate)
                   // before the category page.
                   if (mounted) setState(() => _stage = _Stage.profileSetup);
+                  // FCM push (§11): a token fetched while signed
+                  // out registers now.
+                  unawaited(PushService.instance.registerPendingToken());
                   // Batch 12 — sign-in ke foran baad account status
                   // check (admin block foran pakra jaye).
                   _checkAccountStatus();
                 },
               ),
             _Stage.profileSetup => ProfileSetupScreen(onDone: () => setState(() => _stage = _Stage.onboarding)),
-            _Stage.onboarding => OnboardingScreen(onDone: () => setState(() => _stage = _Stage.home)),
+            _Stage.onboarding => OnboardingScreen(onDone: () {
+                  setState(() => _stage = _Stage.home);
+                  _openPendingPush();
+                }),
             _Stage.home => MainShell(
                 onLogout: () {
                   // Batch 11: sign out forgets the session token in
