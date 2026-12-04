@@ -10,8 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          rm -rf test .github/workflows/build-apk.yml .metadata
-          unzip -o mizolive-v11-push.zip
+          rm -rf test .metadata
+          unzip -o -x ".github/*" mizolive-v11-push.zip
           rm -f mizolive-v11-push.zip
           git config user.name "mizolive-bot"
           git config user.email "bot@mizolive.store"
