@@ -39,3 +39,19 @@
 -keepclassmembers class * implements android.os.Parcelable {
     public static final android.os.Parcelable$Creator *;
 }
+
+# Agora RTC (live rooms / audio): the native engine reaches Java
+# classes through JNI by name, so R8 must not strip or rename them.
+# Without this the release APK can crash as soon as a room opens.
+-keep class io.agora.** { *; }
+-keep class org.webrtc.** { *; }
+-dontwarn io.agora.**
+
+# Firebase / Google Play services (push, Google Sign-In).
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+
+# Keep line numbers so crash reports from testers are readable.
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod

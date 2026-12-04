@@ -243,6 +243,7 @@ class _AudioRoomScreenState extends State<AudioRoomScreen> with SingleTickerProv
       icon: Icons.card_giftcard,
       color: AppColors.goldText,
     );
+    if (!mounted) return;
     setState(() {
       _chat.add(ChatMsg(user: AppState.instance.userName, text: '${gift.name} × $qty', seed: AppState.instance.userSeed, giftName: gift.name));
       _animGift = gift;

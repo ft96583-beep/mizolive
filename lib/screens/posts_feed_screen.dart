@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
-import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../services/post_service.dart';
 import '../services/security.dart';
@@ -67,29 +66,27 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
           : await picker.pickImage(source: source, maxWidth: 1280, maxHeight: 1280, imageQuality: 85);
       if (picked == null || !mounted) return;
       final caption = _caption.text;
-      if (ApiConfig.isConfigured) {
-        final r = await ApiService.createPost(path: picked.path, isVideo: isVideo, caption: caption);
-        if (!mounted) return;
-        if (r.isError) {
-          showAppSnack(context, r.message);
-          return;
-        }
-        final d = r.data ?? const {};
-        if (d['id'] != null) {
-          await PostService.instance.insertServerPost(LocalPost.fromJson(d));
-        } else {
-          await PostService.instance.addPost(path: picked.path, isVideo: isVideo, caption: caption);
-        }
-      } else {
-        await PostService.instance.addPost(path: picked.path, isVideo: isVideo, caption: caption);
-      }
+      // One path for every composer: PostService uploads to the
+      // server when connected (and reports false when the server
+      // refuses), stores on-device otherwise.
+      final ok = await PostService.instance.addPost(path: picked.path, isVideo: isVideo, caption: caption);
       if (!mounted) return;
+      if (!ok) {
+        showAppSnack(context, 'Could not post. Please try again.');
+        return;
+      }
       _caption.clear();
       Navigator.of(context).pop();
       showAppSnack(context, isVideo ? 'Video posted.' : 'Photo posted.');
     } catch (_) {
       if (mounted) showAppSnack(context, 'Could not open the gallery or camera. Please allow access and try again.');
     }
+  }
+
+  Future<void> _openCameraDirectly() async {
+    final m = await CameraScreen.open(context);
+    if (m == null || !mounted) return;
+    await NewReelScreen.openForMedia(context, m.path, m.isVideo);
   }
 
   void _showComposer() {
@@ -235,9 +232,12 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text(tr('common.keep'), style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(dctx).pop();
-              PostService.instance.removePost(post.id);
+              final ok = await PostService.instance.removePost(post.id);
+              if (!ok && context.mounted) {
+                showAppSnack(context, 'Could not delete the post. Please try again.');
+              }
             },
             child: Text(tr('common.delete'), style: ts(13.5, FontWeight.w800, AppColors.rose)),
           ),
@@ -254,7 +254,7 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
         title: Text(tr('batch.postsTitle'), style: ts(18, FontWeight.w900, AppColors.textPrimary)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
         actions: [
-          IconButton(icon: const Icon(Icons.add_a_photo_outlined, size: 22), tooltip: 'New post', onPressed: _showComposer),
+          IconButton(icon: const Icon(Icons.add_a_photo_outlined, size: 22), tooltip: 'Camera', onPressed: _openCameraDirectly),
         ],
       ),
       body: AnimatedBuilder(
@@ -292,7 +292,7 @@ class _PostsFeedScreenState extends State<PostsFeedScreen> {
         },
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _showComposer,
+        onPressed: _openCameraDirectly,
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.add_a_photo_outlined, color: Colors.white),
       ),
@@ -368,14 +368,6 @@ class _PostCard extends StatelessWidget {
                         Row(
                           children: [
                             Flexible(child: Text(post.authorName, style: ts(14, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            if (post.isSeed) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(color: AppColors.goldTint, borderRadius: BorderRadius.circular(6)),
-                                child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.goldText, spacing: 0.6)),
-                              ),
-                            ],
                             if (post.isPrivate) ...[
                               const SizedBox(width: 6),
                               Container(

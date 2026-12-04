@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../services/api_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/device_integrity.dart';
 import '../services/security.dart';
+import '../data/app_config.dart';
 import '../widgets/common.dart';
 import 'otp_screen.dart';
 
@@ -21,7 +23,8 @@ import 'otp_screen.dart';
 /// is removed — referral stays.)
 class RegisterScreen extends StatefulWidget {
   final VoidCallback onRegistered;
-  const RegisterScreen({super.key, required this.onRegistered});
+  final VoidCallback? onSignedIn;
+  const RegisterScreen({super.key, required this.onRegistered, this.onSignedIn});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -73,7 +76,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return 'Please enter a valid email address.';
     }
     if (!RegExp(r'^[a-zA-Z0-9_.]{3,20}$').hasMatch(_username.text.trim())) return 'Choose a username (3–20 characters: letters, numbers, _ or .).';
-    if (_password.text.length < 6) return 'Password must be at least 6 characters.';
+    if (_password.text.length < 8 || !RegExp(r'[A-Za-z]').hasMatch(_password.text) || !RegExp(r'[0-9]').hasMatch(_password.text)) return 'Password must be at least 8 characters with a letter and a number.';
     if (_confirm.text != _password.text) return 'Passwords do not match — please type the same password twice.';
     final ref = _referral.text.trim();
     if (ref.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]{4,20}$').hasMatch(ref)) {
@@ -105,7 +108,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final referral = _referral.text.trim();
     final r = await ApiService.registerWithPassword(
       name: _name.text.trim(),
-      username: _username.text.trim(),
+      username: _username.text.trim().toLowerCase(),
       contact: _emailText,
       contactIsPhone: false,
       password: _password.text,
@@ -130,7 +133,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!mounted) return;
     setState(() => _sending = false);
     if (!otp.isSuccess) {
-      showAppSnack(context, otp.message);
+      setState(() => _error = 'Account created, but the verification email could not be sent. Sign in with your password or try again later.');
       return;
     }
     HapticFeedback.mediumImpact();
@@ -144,11 +147,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
   /// (OtpScreen pops the auth stack back to the first route before
   /// calling this.)
   void _completeRegistration() {
-    AppState.instance.updateProfile(_name.text.trim(), '@${_username.text.trim()}');
+    AppState.instance.updateProfile(_name.text.trim(), '@${_username.text.trim().toLowerCase()}');
     AppState.instance.completeRegistration(
       referredByCode: _referral.text.trim().isEmpty ? null : _referral.text.trim(),
     );
     widget.onRegistered();
+  }
+
+
+  Future<void> _registerGoogle() async {
+    if (_sending) return;
+    if (!AppConfig.googleLoginEnabled || AppConfig.googleWebClientId.isEmpty) {
+      setState(() => _error = 'Google sign-in is not set up yet. Use email sign-up.');
+      return;
+    }
+    if (!await ConnectivityService.instance.requireOnline(context)) return;
+    if (!mounted) return;
+    if (!await SensitiveActionGate.requireSafe(context, action: 'Account creation')) return;
+    if (!mounted) return;
+    setState(() { _sending = true; _error = null; });
+    try {
+      final google = GoogleSignIn(scopes: const ['email', 'profile'], serverClientId: AppConfig.googleWebClientId);
+      final account = await google.signIn();
+      if (account == null) { if (mounted) setState(() => _sending = false); return; }
+      final auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.isEmpty) throw Exception('missing token');
+      final r = await ApiService.loginWithGoogle(idToken);
+      if (!mounted) return;
+      setState(() => _sending = false);
+      if (r.isUnavailable) { showAppSnack(context, r.message); return; }
+      if (r.isError) { setState(() => _error = r.message); return; }
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (r.data == true) { widget.onRegistered(); } else { (widget.onSignedIn ?? widget.onRegistered)(); }
+    } catch (_) {
+      if (mounted) setState(() { _sending = false; _error = 'Google sign-in failed. Try again.'; });
+    }
   }
 
   @override
@@ -215,7 +249,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       inputFormatters: [LengthLimitingTextInputFormatter(128)],
                       decoration: InputDecoration(
                         labelText: 'Password',
-                        hintText: 'At least 6 characters',
+                        hintText: '8+ characters, letter + number',
                         prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
                         suffixIcon: IconButton(
                           icon: Icon(_showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
@@ -294,6 +328,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ],
                     const SizedBox(height: 18),
                     GradientButton(label: 'Create account', icon: Icons.arrow_forward_rounded, loading: _sending, onTap: _sending ? null : _submit),
+                    const SizedBox(height: 10),
+                    Pressable(onTap: _sending ? null : _registerGoogle, child: Container(height: 48, decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.g_mobiledata, size: 20, color: AppColors.textPrimary), const SizedBox(width: 7), Text('Continue with Google', style: ts(13.5, FontWeight.w700, AppColors.textPrimary))]))),
                     const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,

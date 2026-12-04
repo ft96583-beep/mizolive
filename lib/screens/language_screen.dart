@@ -8,8 +8,8 @@ import '../widgets/common.dart';
 
 /// Settings → Language (Batch 2, system 6).
 ///
-/// Lists every language the admin offers (AppConfig.
-/// supportedLocales, default = all 14 built-in languages), with
+/// Lists only the languages the admin offers (AppConfig.
+/// supportedLocales, default English + Urdu), with
 /// search. Tapping a language applies it to the WHOLE app
 /// immediately — no restart: AppState notifies, MaterialApp
 /// rebuilds with the new locale, every `tr()` re-reads. The
@@ -38,10 +38,10 @@ class _LanguageScreenState extends State<LanguageScreen> {
   /// so it never vanishes from its own screen.
   List<AppLanguage> get _offered {
     final codes = AppConfig.supportedLocales.map((c) => c.trim().toLowerCase()).toSet();
-    final list = AppLanguages.all.where((l) => codes.contains(l.code)).toList();
-    final current = AppState.instance.languageCode;
-    if (AppLanguages.byCode(current) != null && !list.any((l) => l.code == current)) {
-      list.insert(0, AppLanguages.byCode(current)!);
+    final list = <AppLanguage>[];
+    for (final code in codes) {
+      final lang = AppLanguages.resolve(code);
+      if (lang != null) list.add(lang);
     }
     final q = _filter.trim().toLowerCase();
     if (q.isEmpty) return list;
@@ -139,9 +139,9 @@ class _LanguageScreenState extends State<LanguageScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(lang.nativeName, style: ts(15, FontWeight.w900, AppColors.textPrimary)),
+                                        Text(lang.nativeName, style: ts(15, FontWeight.w900, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
                                         const SizedBox(height: 1),
-                                        Text(lang.englishName, style: ts(12, FontWeight.w600, AppColors.textMuted)),
+                                        Text(lang.englishName, style: ts(12, FontWeight.w600, AppColors.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                                       ],
                                     ),
                                   ),

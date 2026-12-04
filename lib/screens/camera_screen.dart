@@ -97,6 +97,7 @@ class _CameraScreenState extends State<CameraScreen> {
       }
       _maxZoom = await controller.getMaxZoomLevel().catchError((_) => 4.0);
       _zoom = 1.0;
+      if (!mounted) return;
       setState(() => _controller = controller);
     } catch (_) {
       if (mounted) {

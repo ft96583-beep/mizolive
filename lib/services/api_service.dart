@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/app_config.dart';
@@ -25,13 +26,13 @@ import 'security.dart';
 class ApiConfig {
   ApiConfig._();
 
-  /// Backend base URL (Batch 12+13 build, 2026-11-29): Hostinger
-  /// backend LIVE at https://mizolive.store (verified — /v1/config
-  /// returns real JSON). The front controller strips an optional
-  /// /v1 prefix, so the root host is the correct base here; all
-  /// API paths below are appended as-is. Setting this ALSO turns
-  /// demo auth off — verification is always server-side now.
-  static const String baseUrl = 'https://mizolive.store';
+  /// Backend base URL (2026-12-04): live domain
+  /// https://mizolive.store.
+  /// The front controller strips an optional /v1 prefix, so the
+  /// root host is the correct base here; all API paths below are
+  /// appended as-is. Every app page uses this one base URL.
+  static const String baseUrl =
+      'https://mizolive.store';
 
   /// Optional bearer/API key the backend may require.
   static const String apiKey = '';
@@ -46,12 +47,12 @@ class ApiConfig {
   static const String pinnedCertificatePem = '';
 
   /// Client ka testing usool: jab tak backend connect nahi,
-  /// OTP screen koi bhi mukammal 4-digit code qabool karti hai
+  /// OTP screen mukammal 4-digit code qabool karti hai
   /// taake client har flow review kar sake. Backend connect
   /// hote hi (baseUrl set) verification hamesha server se hoti
   /// hai. Agar is se pehle sakhti chahiye to isay false kar dein —
   /// phir backend ke baghair login "unavailable" dikhayega.
-  static const bool allowReviewAuth = true;
+  static const bool allowReviewAuth = false;
 
   static const Duration timeout = Duration(seconds: 12);
 
@@ -83,6 +84,8 @@ class ApiResult<T> {
     String message = 'Something went wrong. Please try again.',
     int? statusCode,
   ]) => ApiResult._(ApiStatus.error, null, message, statusCode);
+  factory ApiResult.errorWithData(String message, int? statusCode, T? data) =>
+      ApiResult._(ApiStatus.error, data, message, statusCode);
   bool get isSuccess => status == ApiStatus.success;
   bool get isUnavailable => status == ApiStatus.unavailable;
   bool get isError => status == ApiStatus.error;
@@ -145,6 +148,12 @@ class SecureTokenStore implements AuthTokenStore {
   static const _key = 'mizolive_session_token';
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
+  void _logFallback(String op) {
+    if (kDebugMode) {
+      debugPrint('SecureTokenStore: $op fell back (secure storage unavailable)');
+    }
+  }
+
   @override
   Future<void> save(String token) async {
     try {
@@ -153,6 +162,7 @@ class SecureTokenStore implements AuthTokenStore {
       // Secure storage unavailable (web harness / emulator without
       // a keystore) — the in-memory token still works for the
       // session; it simply does not survive a restart.
+      _logFallback('save');
     }
   }
 
@@ -161,6 +171,7 @@ class SecureTokenStore implements AuthTokenStore {
     try {
       return await _storage.read(key: _key);
     } catch (_) {
+      _logFallback('read');
       return null;
     }
   }
@@ -169,7 +180,9 @@ class SecureTokenStore implements AuthTokenStore {
   Future<void> clear() async {
     try {
       await _storage.delete(key: _key);
-    } catch (_) {}
+    } catch (_) {
+      _logFallback('clear');
+    }
   }
 }
 
@@ -203,6 +216,11 @@ typedef ApiTestTransport = Future<ApiResult<dynamic>?> Function(
 class ApiService {
   ApiService._();
 
+  /// Set when a password login is refused because the account
+  /// is unverified: the email/phone the OTP code goes to. The
+  /// login screen reads (and clears) it to open OTP verification.
+  static String? pendingVerificationTarget;
+
   /// Test-only transport override — see [ApiTestTransport].
   /// `null` (the default) = the real HttpClient transport.
   static ApiTestTransport? testTransport;
@@ -216,9 +234,13 @@ class ApiService {
   /// response ke user `status`, ya 403 + error_code
   /// 'account_blocked'), ye callback chalta hai — main.dart foran
   /// sign-out kar ke "Aap ka account block kar diya gaya hai"
-  /// popup dikhata hai. Demo mein ye flag /config ke
-  /// `demo_account_blocked` se aata hai.
+  /// popup dikhata hai.
   static void Function()? onAccountBlocked;
+
+  /// Called when the server answers 401 to a signed-in request
+  /// (token expired / revoked). main.dart signs the user out and
+  /// shows the login screen.
+  static void Function()? onSessionExpired;
 
   /// True when a decoded server payload marks the account blocked.
   /// Accepts `status` / `account_status` == 'blocked' (or
@@ -256,7 +278,15 @@ class ApiService {
 
   /// Batch 11 — sign out: forget the token in memory AND in
   /// secure storage. Called from the logout path (main.dart).
+  /// Bumped every time the session changes (sign-out or a new
+  /// token). A request remembers the value it started with; if it
+  /// differs when the response arrives, the answer belongs to a
+  /// previous account and is discarded instead of being applied.
+  static int _sessionGeneration = 0;
+  static int get sessionGeneration => _sessionGeneration;
+
   static Future<void> signOut() async {
+    _sessionGeneration++;
     _sessionToken = null;
     await _tokenStore.clear();
   }
@@ -298,6 +328,7 @@ class ApiService {
   /// the keystore is briefly busy; the memory token still works
   /// for this session.
   static void _setToken(String token) {
+    if (token != _sessionToken) _sessionGeneration++;
     _sessionToken = token;
     unawaited(_tokenStore.save(token));
   }
@@ -374,6 +405,7 @@ class ApiService {
     if (money && !_moneyAllowed)
       return ApiResult.error(CertificatePinner.pinMissingMessage);
     final client = _newClient();
+    final startGeneration = _sessionGeneration;
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
       final req = switch (method) {
@@ -396,26 +428,32 @@ class ApiService {
           .transform(utf8.decoder)
           .join()
           .timeout(ApiConfig.timeout);
+      // The account changed while this request was in flight:
+      // never let the old account's answer touch the new session.
+      if (startGeneration != _sessionGeneration) {
+        return ApiResult.error('Your session changed. Please try again.');
+      }
+      if (res.statusCode == 401 && _sessionToken != null && !path.startsWith('/auth/')) {
+        onSessionExpired?.call();
+      }
+      final httpOk = res.statusCode >= 200 && res.statusCode < 300;
       if (text.isEmpty) {
-        return res.statusCode >= 200 && res.statusCode < 300
+        return httpOk
             ? ApiResult.success(null)
-            : ApiResult.error(
-                'Server returned ${res.statusCode}.',
-                res.statusCode,
-              );
+            : ApiResult.error('Server returned ${res.statusCode}.', res.statusCode);
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
-        // Batch 12 — admin block: 403 + error_code
-        // 'account_blocked' bhi block hai, chahe `ok` false ho.
-        if (decoded['error_code'] == 'account_blocked')
-          onAccountBlocked?.call();
-        if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
-        return ApiResult.error(
-          '${decoded['error'] ?? 'Request failed.'}',
+        // A body-level `ok:true` must never override an HTTP failure.
+        if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
+        if (httpOk && decoded['ok'] == true) return ApiResult.success(decoded['data']);
+        return ApiResult.errorWithData(
+          '${decoded['error'] ?? decoded['message'] ?? 'Request failed (${res.statusCode}).'}',
           res.statusCode,
+          decoded,
         );
       }
+      if (!httpOk) return ApiResult.errorWithData('Server returned ${res.statusCode}.', res.statusCode, decoded);
       return ApiResult.success(decoded);
     } on TimeoutException {
       return ApiResult.error(
@@ -425,6 +463,15 @@ class ApiService {
       return ApiResult.error(
         'Could not reach the server. Check your connection and try again.',
       );
+    } on TlsException {
+      // Pinned certificate mismatch or a bad HTTPS handshake.
+      return ApiResult.error(
+        'Secure connection failed. Please update the app or try again later.',
+      );
+    } on FormatException {
+      // The server answered with something that is not JSON
+      // (an HTML error page, a proxy page, a PHP warning...).
+      return ApiResult.error('The server sent an unexpected reply. Please try again.');
     } catch (_) {
       return ApiResult.error();
     } finally {
@@ -466,6 +513,7 @@ class ApiService {
       return ApiResult.error(CertificatePinner.pinMissingMessage);
     final boundary = '----mizolive${DateTime.now().microsecondsSinceEpoch}';
     final client = _newClient();
+    final startGeneration = _sessionGeneration;
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}$path');
       final req = await client.postUrl(uri);
@@ -489,12 +537,14 @@ class ApiService {
       });
       for (final entry in files.entries) {
         final file = File(entry.value);
-        final bytes = await file.readAsBytes();
+        if (!await file.exists()) {
+          return ApiResult.error('Selected upload file is no longer available.');
+        }
         final fileName = entry.value.split(Platform.pathSeparator).last;
         writeText(
           '--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"; filename="$fileName"\r\nContent-Type: application/octet-stream\r\n\r\n',
         );
-        req.add(bytes);
+        await req.addStream(file.openRead());
         writeText('\r\n');
       }
       writeText('--$boundary--\r\n');
@@ -503,16 +553,25 @@ class ApiService {
           .transform(utf8.decoder)
           .join()
           .timeout(ApiConfig.timeout);
+      // The account changed while this request was in flight:
+      // never let the old account's answer touch the new session.
+      if (startGeneration != _sessionGeneration) {
+        return ApiResult.error('Your session changed. Please try again.');
+      }
+      final httpOk = res.statusCode >= 200 && res.statusCode < 300;
+      if (res.statusCode == 401 && _sessionToken != null && !path.startsWith('/auth/')) {
+        onSessionExpired?.call();
+      }
       if (text.isEmpty) {
-        return res.statusCode >= 200 && res.statusCode < 300
-            ? ApiResult.success(null)
-            : ApiResult.error('Server returned ${res.statusCode}.');
+        return httpOk ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.', res.statusCode);
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
-        if (decoded['ok'] == true) return ApiResult.success(decoded['data']);
-        return ApiResult.error('${decoded['error'] ?? 'Request failed.'}');
+        if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
+        if (httpOk && decoded['ok'] == true) return ApiResult.success(decoded['data']);
+        return ApiResult.errorWithData('${decoded['error'] ?? decoded['message'] ?? 'Request failed (${res.statusCode}).'}', res.statusCode, decoded);
       }
+      if (!httpOk) return ApiResult.errorWithData('Server returned ${res.statusCode}.', res.statusCode, decoded);
       return ApiResult.success(decoded);
     } on TimeoutException {
       return ApiResult.error(
@@ -545,15 +604,20 @@ class ApiService {
       '/auth/request-otp',
       body: {'target': target},
     );
-    return r.isSuccess ? ApiResult.success(true) : ApiResult.error(r.message);
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final data = r.data;
+    if (data is Map && data['sent'] == false) {
+      return ApiResult.error('Verification email could not be sent. Please try again later.');
+    }
+    return ApiResult.success(true);
   }
 
   static Future<ApiResult<bool>> verifyOtp(String target, String code) async {
     if (!ApiConfig.isConfigured) {
       if (!ApiConfig.allowReviewAuth)
         return ApiResult.unavailable('Sign-in service is not available yet.');
-      // Client testing rule: any COMPLETE 4-digit code is accepted
-      // in review mode only. Incomplete codes never pass.
+      // Review branch (disabled in production): only a complete
+      // 4-digit code could pass; incomplete codes never pass.
       return code.length == 4
           ? ApiResult.success(true)
           : ApiResult.error('Please enter the complete 4-digit code.');
@@ -566,7 +630,9 @@ class ApiService {
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
-    if (data is Map && data['token'] != null) _setToken('${data['token']}');
+    final token = data is Map ? '${data['token'] ?? ''}'.trim() : '';
+    if (token.isEmpty) return ApiResult.error('OTP was accepted without an authentication session. Please sign in again.');
+    _setToken(token);
     return ApiResult.success(true);
   }
 
@@ -596,11 +662,44 @@ class ApiService {
       '/auth/login',
       body: {'identifier': identifier.trim(), 'password': password},
     );
-    if (!r.isSuccess) return ApiResult.error(r.message);
+    if (!r.isSuccess) {
+      // Preserve the backend error payload so unverified-account
+      // routing can use its actual target instead of losing it.
+      final d = r.data;
+      if (d is Map && d['needs_verification'] == true) {
+        pendingVerificationTarget = '${d['target'] ?? ''}';
+      }
+      return ApiResult.errorWithData(r.message, r.statusCode, r.data);
+    }
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
-    if (data is Map && data['token'] != null) _setToken('${data['token']}');
+    final token = data is Map ? '${data['token'] ?? ''}'.trim() : '';
+    if (token.isEmpty) return ApiResult.error('Login response did not include a valid authentication token.');
+    _setToken(token);
     return ApiResult.success(true);
+  }
+
+  /// Google sign-in: the app sends Google's ID token; the server
+  /// verifies it and returns true when a new account was created.
+  static Future<ApiResult<bool>> loginWithGoogle(String idToken) async {
+    if (!ApiConfig.isConfigured) return ApiResult.unavailable('Sign-in service is not available yet.');
+    final r = await _request('POST', '/auth/google', body: {'id_token': idToken});
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final data = r.data;
+    if (data is Map) {
+      final map = data.cast<String, dynamic>();
+      _reportBlockedIfAny(map);
+      final token = '${map['token'] ?? ''}'.trim();
+      if (token.isEmpty) return ApiResult.error('Google sign-in response did not include a valid authentication token.');
+      _setToken(token);
+      final user = map['user'];
+      if (user is Map) {
+        final u = user.cast<String, dynamic>();
+        AppState.instance.applyServerProfile(name: '${u['name'] ?? ''}', handle: '@${u['username'] ?? u['handle'] ?? ''}', id: '${u['id'] ?? ''}');
+      }
+      return ApiResult.success(map['is_new_user'] == true);
+    }
+    return ApiResult.error('Google sign-in failed. Try again.');
   }
 
   static Future<ApiResult<bool>> registerWithPassword({
@@ -855,12 +954,38 @@ class ApiService {
   // ---------------------------------------------------------------
   // Profile — GET /users/me
   // ---------------------------------------------------------------
+  /// Account deletion (required by Google Play): DELETE /users/me.
+  /// The backend must erase or anonymise the account and revoke
+  /// its tokens, then answer `{ok:true}`.
+  static Future<ApiResult<dynamic>> deleteAccount() async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.unavailable('Backend is not connected yet.');
+    }
+    return _request('DELETE', '/users/me');
+  }
+
+  /// Report a user: POST /users/:id/report {reason}.
+  static Future<ApiResult<dynamic>> reportUser(String userId, String reason) async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.unavailable('Backend is not connected yet.');
+    }
+    return _request(
+      'POST',
+      '/users/${Uri.encodeComponent(userId)}/report',
+      body: {'reason': reason},
+    );
+  }
+
+  /// Block a user: POST /users/:id/block.
+  static Future<ApiResult<dynamic>> blockUser(String userId) async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.unavailable('Backend is not connected yet.');
+    }
+    return _request('POST', '/users/${Uri.encodeComponent(userId)}/block');
+  }
+
   static Future<ApiResult<Map<String, dynamic>>> getMe() async {
     if (!ApiConfig.isConfigured) {
-      // Batch 12 — demo block test: /config ka
-      // `demo_account_blocked` flag (admin isay true/false kar
-      // sakta hai). Live mein block `status` se aata hai.
-      if (AppConfig.accountBlockedDemo) onAccountBlocked?.call();
       final s = AppState.instance;
       return ApiResult.success({
         'name': s.userName,
@@ -1094,6 +1219,29 @@ class ApiService {
   }
 
   // ---------------------------------------------------------------
+  // Rankings — GET /rankings?kind=hosts|gifters&period_days=
+  // Real server data only (gift diamonds / gift coins).
+  // ---------------------------------------------------------------
+  static Future<ApiResult<List<Map<String, dynamic>>>> getRankings({
+    required bool gifters,
+    required int periodDays,
+  }) async {
+    final r = await _request(
+      'GET',
+      '/rankings?kind=${gifters ? 'gifters' : 'hosts'}&period_days=$periodDays',
+    );
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    final d = r.data;
+    final items = d is Map ? d['items'] : null;
+    if (items is List) {
+      return ApiResult.success(
+        items.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList(),
+      );
+    }
+    return ApiResult.success(const []);
+  }
+
+  // ---------------------------------------------------------------
   // Agora RTC — token endpoint (path obfuscated — see
   // SecureEndpoints) {channel, role}.
   // The token is minted by the backend from the ACTIVE admin
@@ -1145,25 +1293,75 @@ class ApiService {
     return ApiResult.success('${d['id'] ?? ''}');
   }
 
+  /// POST /rooms/:id/end — the HOST ends the room on the server.
+  /// Without this the room stayed 'live' forever and kept
+  /// showing on Home after the host left.
+  static Future<ApiResult<bool>> endRoom(String roomId) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(true);
+    final r = await _request('POST', '/rooms/$roomId/end');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(true);
+  }
+
+  /// GET /pk/room/:room_id — the room's current battle, or null
+  /// when the room has never had one. Both sides poll this: the
+  /// challenged opponent sees the incoming challenge here, and
+  /// scores/winner always come from the server.
+  static Future<ApiResult<Map<String, dynamic>?>> getRoomPk(
+    String roomId,
+  ) async {
+    if (!ApiConfig.isConfigured) return ApiResult.success(null);
+    final r = await _request('GET', '/pk/room/$roomId');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    if (r.data == null) return ApiResult.success(null);
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  /// POST /pk/:id/accept — opponent only. Starts the 120s round.
+  static Future<ApiResult<Map<String, dynamic>>> acceptPk(String id) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('PK needs the live backend.');
+    final r = await _request('POST', '/pk/$id/accept');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  /// POST /pk/:id/decline — opponent only.
+  static Future<ApiResult<bool>> declinePk(String id) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('PK needs the live backend.');
+    final r = await _request('POST', '/pk/$id/decline');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(true);
+  }
+
+  /// POST /pk/:id/finish — room host only; winner from scores.
+  static Future<ApiResult<Map<String, dynamic>>> finishPk(String id) async {
+    if (!ApiConfig.isConfigured)
+      return ApiResult.unavailable('PK needs the live backend.');
+    final r = await _request('POST', '/pk/$id/finish');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    return ApiResult.success(
+      (r.data as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
   /// Batch 12 — PK block check. Returns success(true) = PK nahi
   /// ho sakta (host ya opponent block hai), success(false) = clear.
-  /// Demo: /config ka `demo_blocked_opponents` (user IDs) check
-  /// hota hai. Live: GET /rooms/:id se host/opponent ka block
-  /// state dekha jata hai (`host_blocked` / `opponent_blocked` /
-  /// `host_status` / `opponent_status` == 'blocked'). NOTE
-  /// (backend): rooms serializer mein ye fields abhi nahi hain —
-  /// backend ko add karne hain taake ye live chale. Asal waqt par
-  /// (mid-PK) block ki enforcement ko Agora RTC + server push
-  /// chahiye — app-side check PK shuru hone se pehle hota hai.
+  /// GET /rooms/:id se host/opponent ka block state dekha jata
+  /// hai (`host_blocked` / `opponent_blocked` / `host_status` /
+  /// `opponent_status` == 'blocked'). Asal waqt par (mid-PK)
+  /// block ki enforcement ko Agora RTC + server push chahiye —
+  /// app-side check PK shuru hone se pehle hota hai.
   static Future<ApiResult<bool>> checkPkBlocked({
     required String roomId,
     required String opponentId,
   }) async {
-    if (!ApiConfig.isConfigured) {
-      return ApiResult.success(
-        AppConfig.demoBlockedOpponentIds.contains(opponentId),
-      );
-    }
+    if (!ApiConfig.isConfigured) return ApiResult.success(false);
     final r = await _request('GET', '/rooms/$roomId');
     if (!r.isSuccess) return ApiResult.error(r.message);
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};

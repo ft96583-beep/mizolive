@@ -116,30 +116,23 @@ class PushService {
       final initial = await FirebaseMessaging.instance.getInitialMessage();
       if (initial != null) _handleOpenedMessage(initial);
     } catch (_) {}
-    try {
-      await FirebaseMessaging.instance.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-    } catch (_) {}
-    try {
-      // ignore: deprecated_member_use — see the note above: the
-      // backend needs the classic FCM registration token, not
-      // the FID that register()/onRegistered would yield.
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token != null && token.isNotEmpty) {
-        await _registerToken(token);
-      }
-    } catch (_) {}
   }
 
   /// Called by the shell right after sign-in / registration, so a
   /// token fetched while signed out still reaches the backend.
   Future<void> registerPendingToken() async {
-    final token = _pendingToken;
-    if (token == null || token.isEmpty) return;
     if (!AppState.instance.isSignedIn) return;
+    try {
+      await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
+    } catch (_) {}
+    var token = _pendingToken;
+    if (token == null || token.isEmpty) {
+      try {
+        // ignore: deprecated_member_use — backend needs the classic FCM token.
+        token = await FirebaseMessaging.instance.getToken();
+      } catch (_) {}
+    }
+    if (token == null || token.isEmpty) return;
     await _registerToken(token);
   }
 

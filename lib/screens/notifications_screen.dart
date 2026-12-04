@@ -58,7 +58,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             builder: (context, _) {
               if (NotificationService.instance.unreadCount == 0) return const SizedBox.shrink();
               return TextButton(
-                onPressed: () => NotificationService.instance.markAllRead(),
+                onPressed: () async {
+                  // Server rows first (so the unread dot never
+                  // comes back after a reload), then the local
+                  // in-app events. A failed server call still
+                  // marks the local list read.
+                  if (ApiConfig.isConfigured) {
+                    await ApiService.markNotificationsRead();
+                  }
+                  NotificationService.instance.markAllRead();
+                },
                 child: Text('Mark all read', style: ts(12.5, FontWeight.w800, AppColors.primaryText)),
               );
             },

@@ -11,6 +11,7 @@ import '../data/vidlive.dart';
 import '../data/groups.dart';
 import '../data/chat_request.dart';
 import '../services/notification_service.dart';
+import '../services/post_service.dart';
 import '../services/secure_store.dart';
 import '../theme/app_theme.dart';
 
@@ -95,7 +96,6 @@ class AppState extends ChangeNotifier {
   // Batch 5 — report reasons + chat requests + local chats + DOB.
   static const _kReportedReasons = 'pl_reported_reasons';
   static const _kChatRequests = 'pl_chat_requests';
-  static const _kChatRequestsSeeded = 'pl_chat_requests_seeded';
   static const _kLocalChats = 'pl_local_chats';
   static const _kDob = 'pl_user_dob';
   // Batch 4B — coin-seller application + trade history + a photo
@@ -337,22 +337,12 @@ class AppState extends ChangeNotifier {
 
   bool get canCheckInToday => lastCheckInDayKey != dayKeyOf(DateTime.now());
 
-  /// Claims today's check-in. Returns the coins granted (0 if already
-  /// claimed today). The streak continues when yesterday was the last
-  /// streak day, otherwise it restarts at day 1.
+  /// Legacy compatibility method. Daily rewards are server-authoritative;
+  /// this local method intentionally grants no coins or streak progress.
   int claimCheckIn([DateTime? when]) {
-    final now = when ?? DateTime.now();
-    final today = dayKeyOf(now);
-    if (lastCheckInDayKey == today) return 0;
-    final yesterday = dayKeyOf(now.subtract(const Duration(days: 1)));
-    checkInStreak = (lastStreakDayKey == yesterday) ? checkInStreak + 1 : 1;
-    lastStreakDayKey = today;
-    lastCheckInDayKey = today;
-    final reward = checkInRewards[(checkInStreak - 1) % checkInRewards.length];
-    coins += reward;
-    wealthXp += reward;
-    notifyListeners();
-    return reward;
+    // Rewards are server-authoritative. Kept as a compatibility
+    // shim for older callers; it intentionally grants nothing.
+    return 0;
   }
 
   // --- Daily tasks ---
@@ -363,10 +353,8 @@ class AppState extends ChangeNotifier {
   /// Marks a task claimed and pays out [reward] coins. Returns false
   /// when the task was already claimed.
   bool claimTask(String id, int reward) {
-    if (claimedTaskIds.contains(id)) return false;
+    if (reward != 0 || claimedTaskIds.contains(id)) return false;
     claimedTaskIds.add(id);
-    coins += reward;
-    wealthXp += reward;
     notifyListeners();
     return true;
   }
@@ -656,30 +644,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool spendCoins(int amount) {
-    if (coins < amount) return false;
-    coins -= amount;
-    wealthXp += amount; // spending grows your Wealth Level
-    totalCoinsSpent += amount;
-    notifyListeners();
-    return true;
-  }
-
-  void addCoins(int amount) {
-    coins += amount;
-    wealthXp += amount ~/ 2; // recharging grows wealth too, a bit slower
-    notifyListeners();
-  }
 
   // --- Batch 3 — VidLive -----------------------------------------
 
-  /// People who visited this profile. DEMO seeds until the backend
-  /// reports real visits.
-  List<ProfileVisitor> visitors = const [
-    ProfileVisitor(name: 'Ayesha Khan', handle: '@ayesha_live', visitedLabel: '2h ago'),
-    ProfileVisitor(name: 'Bilal Ahmed', handle: '@bilal_rocks', visitedLabel: '5h ago'),
-    ProfileVisitor(name: 'Sana Malik', handle: '@sana_m', visitedLabel: 'Yesterday'),
-  ];
+  /// People who visited this profile, reported by the backend.
+  List<ProfileVisitor> visitors = const [];
 
   int get visitorCount => visitors.length;
 
@@ -689,30 +658,15 @@ class AppState extends ChangeNotifier {
   /// The equipped frame's ShopItem id (null = no frame).
   String? equippedFrameId;
 
-  /// Coin-market listings. DEMO seeds until the backend serves
-  /// real ones; listings the user creates are persisted too.
-  List<MarketListing> marketListings = const [
-    MarketListing(id: 'demo-m1', sellerName: 'Coin Seller PK', sellerHandle: '@coins_pk', coins: 1000, priceRs: 550, paymentMethod: 'Easypaisa', badge: 'Official'),
-    MarketListing(id: 'demo-m2', sellerName: 'Hassan Raza', sellerHandle: '@hassan_r', coins: 500, priceRs: 280, paymentMethod: 'JazzCash', badge: 'New'),
-    MarketListing(id: 'demo-m3', sellerName: 'Fatima Noor', sellerHandle: '@fatima_n', coins: 5000, priceRs: 2600, paymentMethod: 'Easypaisa', badge: 'Old'),
-  ];
+  /// Coin-market listings from the backend/admin; listings the
+  /// user creates are persisted too.
+  List<MarketListing> marketListings = const [];
 
   /// Listing ids the user reported (anti-cheating).
   Set<String> reportedListingIds = {};
 
   /// ID transfers this user sent (newest first).
   List<IdTransfer> transferHistory = [];
-
-  /// Buys a shop item with coins. Returns false when already owned
-  /// or when the balance is too low — nothing is faked.
-  bool buyShopItem(ShopItem item) {
-    if (ownedShopItemIds.contains(item.id)) return false;
-    if (!spendCoins(item.priceCoins)) return false;
-    ownedShopItemIds.add(item.id);
-    _persist((p) => p.setStringList(_kOwnedShopItems, ownedShopItemIds.toList()));
-    notifyListeners();
-    return true;
-  }
 
   /// Server-confirmed shop purchase (POST /shop/buy -> 201):
   /// the server already charged the coins and granted the item,
@@ -926,16 +880,11 @@ class AppState extends ChangeNotifier {
 
   bool isFansClubMember(String hostId) => fansClubJoined.contains(hostId);
 
-  /// Joins a host's Fans Club for 10 coins. Returns false when
-  /// the balance is too low — nothing is charged then.
-  bool joinFansClub(String hostId) {
-    if (fansClubJoined.contains(hostId)) return true;
-    if (!spendCoins(10)) return false;
-    fansClubJoined.add(hostId);
-    _persist((p) => p.setStringList(_kFansClub, fansClubJoined.toList()));
-    notifyListeners();
-    return true;
-  }
+  /// Local-only membership is disabled. BACKEND-HANDOVER.md calls
+  /// for POST /fans-club/join, but this bundle has no verified API
+  /// method/response contract. Never debit coins or claim membership
+  /// locally; the UI must show the backend-dependent unavailable state.
+  bool joinFansClub(String hostId) => false;
 
   bool get canApplyForSeller => userLevel >= 10;
 
@@ -983,21 +932,11 @@ class AppState extends ChangeNotifier {
   /// is recorded in the history.
   String? sendIdTransfer({required String recipient, required int amountCoins}) {
     if (!AppConfig.idTransferEnabled) return 'ID transfer is turned off by the admin.';
-    final to = recipient.trim();
-    if (to.isEmpty) return 'Please enter the recipient ID or username.';
-    final clean = to.toLowerCase().replaceFirst('@', '');
-    final self = userHandle.toLowerCase().replaceFirst('@', '');
-    if (clean == self || to == userId) return 'You cannot send coins to yourself.';
+    if (recipient.trim().isEmpty) return 'Please enter the recipient ID or username.';
     if (amountCoins <= 0) return 'Please enter an amount greater than 0.';
-    if (amountCoins > coins) return 'Not enough coins — recharge first.';
-    if (!spendCoins(amountCoins)) return 'Not enough coins — recharge first.';
-    transferHistory = [
-      IdTransfer(id: 't-${DateTime.now().millisecondsSinceEpoch}', recipient: to, amountCoins: amountCoins, createdAtMs: DateTime.now().millisecondsSinceEpoch),
-      ...transferHistory,
-    ];
-    _persist((p) => p.setString(_kTransfers, jsonEncode(transferHistory.map((t) => t.toJson()).toList())));
-    notifyListeners();
-    return null;
+    // No ID-transfer endpoint/contract is present in BACKEND-HANDOVER.md.
+    // A local deduction would create unbacked coins and a false success.
+    return 'ID Transfer is not connected to a verified server service yet. No coins were deducted.';
   }
 
   // --- Batch 4 — chat groups ------------------------------------
@@ -1191,10 +1130,8 @@ class AppState extends ChangeNotifier {
     if (referredByCode != null && referredByCode.trim().isNotEmpty) {
       referredBy = referredByCode.trim();
       _persist((p) => p.setString(_kReferredBy, referredBy!));
-      // Batch 3 (video): a referral code entry gives a reward —
-      // the admin-set amount; 0 while the admin has not set one.
-      final reward = AppConfig.referralRewardCoins;
-      if (reward > 0) addCoins(reward);
+      // Referral rewards are server-authoritative. The client stores
+      // the attribution only; it must never mint coins locally.
     }
     createWelcomeThread();
     NotificationService.instance.add(
@@ -1213,11 +1150,129 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Account-owned preference keys. Device-wide settings (language,
+  /// alert toggles, gallery prompt, id counter) are NOT in this list.
+  static const List<String> _accountPrefKeys = [
+      _kAvatarPath,
+      _kBio,
+      _kAge,
+      _kGender,
+      _kWhatsapp,
+      _kFacebookUrl,
+      _kInstagramUrl,
+      _kYoutubeUrl,
+      _kPrivateAccount,
+      _kCallPricePerMin,
+      _kHostedLives,
+      _kReferredBy,
+      _kModerators,
+      _kModPermissions,
+      _kOwnedShopItems,
+      _kEquippedFrame,
+      _kMarketListings,
+      _kReportedListings,
+      _kReportedReasons,
+      _kChatRequests,
+      _kLocalChats,
+      _kDob,
+      _kSellerApplication,
+      _kAgencyHolder,
+      _kFansClub,
+      _kTradeHistory,
+      _kPendingAvatar,
+      _kTransfers,
+      _kLiveApproval,
+      _kLiveEtaText,
+      _kLiveEtaAt,
+      _kLiveRejectReason,
+      _kKycStatus,
+      _kKycReason,
+      _kKycCnicLast4,
+      _kVerifPlan,
+      _kVerifExpires,
+      _kVerifAdmin,
+      _kVerifRequested,
+      _kUserName,
+      _kUserHandle,
+      _kUserId,
+      _kGroups,
+  ];
+
+  /// Single, central logout wipe. Everything that belongs to the
+  /// signed-in ACCOUNT is reset here (memory + storage) so account A
+  /// can never appear in account B. Called with clearSignedIn().
   void resetSession() {
     isPremium = false;
     premiumPlanName = '';
     isNewAccount = false;
+
+    userName = 'New User';
+    userHandle = '@newuser';
+    userId = 'ML-10000';
+    bio = '';
+    age = null;
+    gender = null;
+    dateOfBirth = null;
+    avatarPath = null;
+    pendingAvatarPath = null;
+    whatsappNumber = '';
+    facebookUrl = '';
+    instagramUrl = '';
+    youtubeUrl = '';
+    isPrivateAccount = false;
+    referredBy = null;
+
+    coins = 0;
+    diamonds = 0;
+    followers = 0;
+    following = 0;
+    wealthXp = 0;
+    charmXp = 0;
+    giftsSentCount = 0;
+    roomsWatched = 0;
+    livesHosted = 0;
+    hostedLives = [];
+
+    pendingTopUps = [];
+    moderators.clear();
+    followedHostIds.clear();
+    fansClubJoined.clear();
+    visitors = const [];
+    marketListings = const [];
+    transferHistory = [];
+    tradeHistory = [];
+    chatRequests = [];
+    groups = [];
+
+    kycStatus = KycStatus.none;
+    kycRejectReason = null;
+    kycCnicLast4 = null;
+    sellerApplicationStatus = 'none';
+    liveApprovalStatus = LiveApprovalStatus.notRequested;
+    liveApprovalEtaText = null;
+    liveApprovalEtaAt = null;
+    liveApprovalRejectReason = null;
+    verificationPlan = null;
+    verificationExpiresAt = null;
+    verificationRequested = false;
+
+    NotificationService.instance.clear();
+    unawaited(PostService.instance.clearForLogout());
+    unawaited(_wipeAccountStorage());
     notifyListeners();
+  }
+
+  Future<void> _wipeAccountStorage() async {
+    await _persist((p) async {
+      for (final k in _accountPrefKeys) {
+        await p.remove(k);
+      }
+    });
+    try {
+      await SecureLocalStore.delete(_kTopUpRequests);
+    } catch (_) {
+      // Nothing more to remove if secure storage is unavailable.
+    }
   }
 
   // --- Persistence ------------------------------------------------
@@ -1318,7 +1373,7 @@ class AppState extends ChangeNotifier {
         try {
           final decoded = jsonDecode(marketRaw);
           if (decoded is List) {
-            marketListings = decoded.whereType<Map>().map((m) => MarketListing.fromJson(m.cast<String, dynamic>())).toList();
+            marketListings = decoded.whereType<Map>().map((m) => MarketListing.fromJson(m.cast<String, dynamic>())).where((m) => !m.isDemo).toList();
           }
         } catch (_) {}
       }
@@ -1339,31 +1394,9 @@ class AppState extends ChangeNotifier {
         try {
           final decoded = jsonDecode(reqRaw);
           if (decoded is List) {
-            chatRequests = decoded.whereType<Map>().map((m) => ChatRequest.fromJson(m.cast<String, dynamic>())).whereType<ChatRequest>().toList();
+            chatRequests = decoded.whereType<Map>().map((m) => ChatRequest.fromJson(m.cast<String, dynamic>())).whereType<ChatRequest>().where((r) => !r.isDemo).toList();
           }
         } catch (_) {}
-      }
-      // One DEMO incoming request so the Accept/Reject flow can be
-      // tried on the phone (labelled DEMO in the UI). Seeded once.
-      if ((prefs.getBool(_kChatRequestsSeeded) ?? false) == false) {
-        chatRequests = [
-          const ChatRequest(
-            id: 'cr_demo_ayesha',
-            peerId: 'host_ayesha',
-            peerName: 'Ayesha Khan',
-            peerUsername: '@ayesha_live',
-            message: 'Hi! I saw your profile and wanted to say hello.',
-            outgoing: false,
-            status: ChatRequestStatus.pending,
-            createdAtMs: 0,
-            isDemo: true,
-          ),
-          ...chatRequests,
-        ];
-        _persist((p) async {
-          await p.setString(_kChatRequests, jsonEncode(chatRequests.map((e) => e.toJson()).toList()));
-          await p.setBool(_kChatRequestsSeeded, true);
-        });
       }
       final chatsRaw = prefs.getString(_kLocalChats);
       if (chatsRaw != null && chatsRaw.isNotEmpty) {

@@ -33,11 +33,8 @@ import '../widgets/common.dart';
 ///    it can ever paint a stray line), and [_refocus] unfocuses
 ///    first then focuses on the next frame + TextInput.show so the
 ///    keyboard reliably reopens after being dismissed.
-/// Verification goes through ApiService.verifyOtp. Per the
-/// client's testing rule, while the backend is not connected any
-/// COMPLETE 4-digit code is accepted (review mode — labelled on
-/// screen); once the backend address is configured, the server
-/// verifies the code.
+/// Verification goes through ApiService.verifyOtp, and the server
+/// verifies the complete 4-digit code.
 class OtpScreen extends StatefulWidget {
   final String target;
   final VoidCallback onVerified;
@@ -289,10 +286,6 @@ class _OtpScreenState extends State<OtpScreen> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              if (!ApiConfig.isConfigured) ...[
-                const SizedBox(height: 10),
-                Text('Demo: any 4-digit code works until the backend is connected.', style: ts(11, FontWeight.w500, _muted), textAlign: TextAlign.center),
-              ],
               const SizedBox(height: 30),
               // Big green check, scale-in on success (video).
               AnimatedSwitcher(

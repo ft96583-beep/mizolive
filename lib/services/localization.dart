@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../data/app_config.dart';
 import '../state/app_state.dart';
 
 /// Map-based localization (Batch 2, system 6).
@@ -42,7 +43,11 @@ class AppLanguages {
     AppLanguage(code: 'fa', englishName: 'Persian', nativeName: 'فارسی', rtl: true),
   ];
 
-  static List<Locale> get supportedLocales => all.map((l) => Locale(l.code)).toList();
+  static List<Locale> get supportedLocales {
+    final codes = AppConfig.supportedLocales.map((c) => c.trim().toLowerCase()).where((c) => c.isNotEmpty).toSet();
+    if (codes.isEmpty) codes.add('en');
+    return codes.map((c) => Locale(c)).toList();
+  }
 
   static AppLanguage? byCode(String code) {
     for (final l in all) {
@@ -51,12 +56,31 @@ class AppLanguages {
     return null;
   }
 
-  static bool isSupported(String code) => byCode(code) != null;
+  /// Built-in language, or an admin-added one from /config
+  /// (`languages`) so panel-added languages work without an update.
+  static AppLanguage? resolve(String code) {
+    final clean = code.trim().toLowerCase();
+    final builtIn = byCode(clean);
+    if (builtIn != null) return builtIn;
+    for (final l in AppConfig.serverLanguages) {
+      if (l['code'] == clean) {
+        return AppLanguage(
+          code: clean,
+          englishName: l['name'] ?? clean,
+          nativeName: l['name'] ?? clean,
+          rtl: const {'ur', 'ar', 'fa', 'he', 'ps'}.contains(clean),
+        );
+      }
+    }
+    return null;
+  }
+
+  static bool isSupported(String code) => resolve(code) != null;
 
   /// Display name of a language code ("Urdu — اردو"), English
   /// fallback when the code is unknown.
   static String displayName(String code) {
-    final l = byCode(code);
+    final l = resolve(code);
     if (l == null) return code;
     return l.englishName == l.nativeName ? l.nativeName : '${l.englishName} — ${l.nativeName}';
   }
@@ -67,6 +91,9 @@ class AppLanguages {
 /// itself. Never returns an empty string.
 String tr(String key) {
   final code = AppState.instance.languageCode;
+  // Admin-edited strings win over the built-in tables.
+  final server = AppConfig.localizationStrings[code]?[key] ?? AppConfig.localizationStrings['en']?[key];
+  if (server != null && server.isNotEmpty) return server;
   final table = _localized[code];
   final value = table?[key] ?? _localized['en']![key];
   if (value == null || value.isEmpty) return key;
@@ -175,7 +202,7 @@ const Map<String, Map<String, String>> _localized = {
     'rankings.thisMonth': 'This month',
     'rankings.today': 'Today',
     'rankings.allTime': 'All time',
-    'rankings.demoNote': 'Demo leaderboard — real rankings arrive with the backend.',
+    'rankings.demoNote': 'Live rankings from real gifts.',
     'rankings.diamonds': 'diamonds',
     'rankings.coinsSpent': 'coins spent',
     'rankings.livesHosted': 'Lives hosted',
@@ -316,7 +343,7 @@ const Map<String, Map<String, String>> _localized = {
     'rankings.thisMonth': 'اس ماہ',
     'rankings.today': 'آج',
     'rankings.allTime': 'ہر وقت',
-    'rankings.demoNote': 'ڈیمو رینکنگ — اصل رینکنگ بیک اینڈ کے ساتھ آئے گی۔',
+    'rankings.demoNote': 'اصل تحائف سے لائیو رینکنگ۔',
     'rankings.diamonds': 'ڈائمنڈز',
     'rankings.coinsSpent': 'سکے خرچ کیے',
     'rankings.livesHosted': 'لائیو ہوسٹ کیے',
@@ -457,7 +484,7 @@ const Map<String, Map<String, String>> _localized = {
     'rankings.thisMonth': 'इस महीने',
     'rankings.today': 'आज',
     'rankings.allTime': 'हमेशा',
-    'rankings.demoNote': 'डेमो लीडरबोर्ड — असली रैंकिंग बैकएंड के साथ आएगी।',
+    'rankings.demoNote': 'असली उपहारों से लाइव रैंकिंग।',
     'rankings.diamonds': 'डायमंड्स',
     'rankings.coinsSpent': 'खर्च किए गए कॉइन्स',
     'rankings.livesHosted': 'होस्ट किए गए लाइव',

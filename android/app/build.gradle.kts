@@ -23,6 +23,13 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
+val releaseStorePath = keystoreProperties.getProperty("storeFile")
+val releaseStore = releaseStorePath?.let { file(it) }
+val releaseSigningReady = keystorePropertiesFile.exists() &&
+    !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
+    !keystoreProperties.getProperty("keyPassword").isNullOrBlank() &&
+    !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
+    releaseStore != null && releaseStore.isFile
 
 android {
     namespace = "com.mizolive.app"
@@ -36,16 +43,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.mizolive.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = 35
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // is added automatically by Flutter.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -61,9 +63,11 @@ android {
 
     buildTypes {
         release {
-            // Batch 3: sign with the fixed release keystore when
-            // key.properties exists (CI); debug keys otherwise.
-            signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Production release must never silently fall back to debug signing.
+            if (!releaseSigningReady) {
+                throw GradleException("Release signing is not configured. Supply a valid android/key.properties and release keystore.")
+            }
+            signingConfig = signingConfigs.getByName("release")
             // Batch 11 (APK hardening): R8 minification + resource
             // shrinking — dead code, debug symbols and unused
             // resources are stripped from the release APK, and

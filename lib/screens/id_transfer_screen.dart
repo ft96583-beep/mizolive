@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/app_config.dart';
+import '../data/chat_request.dart';
 import '../services/device_integrity.dart';
 import '../services/security.dart';
 import '../state/app_state.dart';
@@ -32,13 +33,12 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
   final _recipient = TextEditingController();
   final _amount = TextEditingController();
 
-  /// Suggested users (DEMO seeds, same people as the visitors
-  /// list) — Send fills the recipient field.
-  static const _suggested = [
-    ('Ayesha Khan', '@ayesha_live'),
-    ('Bilal Ahmed', '@bilal_rocks'),
-    ('Sana Malik', '@sana_m'),
-  ];
+  /// Suggested users: accepted chat peers — Send fills the
+  /// recipient field.
+  List<(String, String)> get _suggested => [
+        for (final r in AppState.instance.chatRequests)
+          if (r.status == ChatRequestStatus.accepted) (r.peerName, r.peerUsername),
+      ];
 
   @override
   void initState() {
@@ -96,8 +96,9 @@ class _IdTransferScreenState extends State<IdTransferScreen> {
       showAppSnack(context, err);
       return;
     }
-    _amount.clear();
-    showAppSnack(context, 'Sent $amount coins to $to.');
+    // This point is unreachable while the backend contract is absent;
+    // keep the form contents so the user can retry after deployment.
+    showAppSnack(context, 'Transfer was not completed. No coins were deducted.');
   }
 
   @override

@@ -18,6 +18,40 @@ class HostProfileScreen extends StatelessWidget {
   final void Function(Host) onMessage;
   const HostProfileScreen({super.key, required this.host, required this.onOpenRoom, required this.onMessage});
 
+  /// Report / block this user (Play Store UGC requirement).
+  void _reportOrBlock(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Report user'),
+              onTap: () async {
+                Navigator.of(sctx).pop();
+                final r = await ApiService.reportUser('${host.id}', 'inappropriate');
+                if (!context.mounted) return;
+                showAppSnack(context, r.isSuccess ? 'Thanks. We will review this report.' : (r.isUnavailable ? 'Reporting is not available yet.' : r.message));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: const Text('Block user'),
+              onTap: () async {
+                Navigator.of(sctx).pop();
+                final r = await ApiService.blockUser('${host.id}');
+                if (!context.mounted) return;
+                showAppSnack(context, r.isSuccess ? 'User blocked.' : (r.isUnavailable ? 'Blocking is not available yet.' : r.message));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
@@ -49,6 +83,10 @@ class HostProfileScreen extends StatelessWidget {
                             children: [
                               IconButton(icon: Icon(Icons.arrow_back_rounded, color: Colors.white), onPressed: () => Navigator.of(context).pop()),
                               const Spacer(),
+                              IconButton(
+                                icon: const Icon(Icons.flag_outlined, color: Colors.white),
+                                onPressed: () => _reportOrBlock(context),
+                              ),
                               IconButton(
                                 icon: const Icon(Icons.share_outlined, color: Colors.white),
                                 onPressed: () => ShareSheet.show(context, title: 'Share ${host.name}\'s profile', link: AppConfig.profileLink(host.id)),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// ============================================================
@@ -16,6 +17,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// for the session — they simply do not survive a restart there,
 /// and nothing throws. The session token store
 /// ([SecureTokenStore]) keeps its own strict behaviour.
+///
+/// When a fallback happens, a privacy-safe debug log is emitted
+/// (kDebugMode only) so developers can see persistence issues
+/// without leaking any key/value content.
 /// ============================================================
 
 class SecureLocalStore {
@@ -24,11 +29,19 @@ class SecureLocalStore {
   static const FlutterSecureStorage _storage = const FlutterSecureStorage();
   static final Map<String, String> _memoryFallback = {};
 
+  static void _logFallback(String op) {
+    if (kDebugMode) {
+      debugPrint('SecureLocalStore: $op fell back to in-memory (secure storage unavailable)');
+    }
+  }
+
   static Future<String?> read(String key) async {
     try {
       final v = await _storage.read(key: key);
       if (v != null) return v;
-    } catch (_) {}
+    } catch (_) {
+      _logFallback('read');
+    }
     return _memoryFallback[key];
   }
 
@@ -37,6 +50,7 @@ class SecureLocalStore {
       await _storage.write(key: key, value: value);
       _memoryFallback.remove(key);
     } catch (_) {
+      _logFallback('write');
       _memoryFallback[key] = value;
     }
   }
@@ -44,7 +58,9 @@ class SecureLocalStore {
   static Future<void> delete(String key) async {
     try {
       await _storage.delete(key: key);
-    } catch (_) {}
+    } catch (_) {
+      _logFallback('delete');
+    }
     _memoryFallback.remove(key);
   }
 }

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'services/local_files.dart';
 import 'widgets/common.dart';
 import 'data/app_config.dart';
@@ -25,6 +25,7 @@ import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_setup_screen.dart';
 import 'screens/main_shell.dart';
+import 'screens/posts_feed_screen.dart';
 
 /// Mizo Live — app entry.
 /// Flow: Splash → Login → (Register, via the link on Login) →
@@ -34,6 +35,16 @@ import 'screens/main_shell.dart';
 /// keys) — no other change is needed.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Global error nets: a stray error must be logged, never kill the
+  // app silently. (Plug Crashlytics/Sentry in here later.)
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Uncaught error: $error\n$stack');
+    return true;
+  };
   // Device-local preferences (theme mode, avatar, one-time flags)
   // load before the first frame so there is no light-flash for
   // dark-mode users.
@@ -63,6 +74,9 @@ Future<void> main() async {
   final config = await ApiService.getAppConfig();
   if (config.isSuccess && config.data != null) {
     AppConfig.applyFromJson(config.data!);
+    if (!AppConfig.supportedLocales.contains(AppState.instance.languageCode)) {
+      AppState.instance.setLanguage(AppConfig.defaultLocale);
+    }
   }
   runApp(const MizoLiveApp());
 }
@@ -115,10 +129,10 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
 
   /// Agency + payout wiring (2026-11-29): the running app's
-  /// version (pubspec 1.2.0+3; Settings shows '1.2.0'). The
+  /// version (pubspec 1.2.1+4; Settings shows '1.2.1'). The
   /// admin's min_app_version / apk_version are compared against
   /// this — keep it in sync with pubspec.yaml on release.
-  static const _appVersion = '1.2.0';
+  static const _appVersion = '1.2.3';
 
   /// Startup-enforcement dialogs, once per app run.
   bool _startupChecksDone = false;
@@ -167,6 +181,7 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     // Batch 12 — admin block: any server response that marks this
     // account blocked signs the user out at once + popup.
     ApiService.onAccountBlocked = _handleAccountBlocked;
+    ApiService.onSessionExpired = _handleSessionExpired;
     // Batch 12 — config auto-sync: internet wapas aate hi /config
     // dobara fetch ho (logo, banners, prices, gifts, payment
     // methods foran update hon — restart/update nahi chahiye).
@@ -175,12 +190,14 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     };
     ConnectivityService.instance.startListening();
     // Batch 12 — startup block check: signed-in session ke saath
-    // app khule to foran server se status lo (demo mein /config
-    // ka demo_account_blocked flag). Sign-in ke baad bhi yehi
-    // check onSignedIn/onRegistered se chalta hai — warna block
-    // kabhi pakra hi na jata (getMe app mein kahin aur call nahi
-    // hota).
+    // app khule to foran server se status lo. Sign-in ke baad bhi
+    // yehi check onSignedIn/onRegistered se chalta hai — warna
+    // block kabhi pakra hi na jata (getMe app mein kahin aur call
+    // nahi hota).
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkAccountStatus());
+    if (AppState.instance.isSignedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(PushService.instance.registerPendingToken()));
+    }
     // Agency + payout wiring (2026-11-29): startup enforcement
     // from the admin's /config — maintenance mode, force-update,
     // update notice and the one-time home popup.
@@ -212,8 +229,7 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   /// Startup enforcement, once per cold start, from the config
   /// main() already fetched: maintenance closes the app, a
   /// min_app_version above the running version forces an
-  /// update, a newer apk_version shows a dismissible notice,
-  /// and home_popup_text shows once per distinct text.
+  /// update, and a newer apk_version shows a dismissible notice.
   Future<void> _enforceStartupConfig() async {
     if (_startupChecksDone || !mounted) return;
     _startupChecksDone = true;
@@ -238,8 +254,8 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
             FilledButton(
               onPressed: () async {
                 if (url.isNotEmpty) {
-                  final uri = Uri.tryParse(url);
-                  if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  // Always go through the central allowlist (SafeLinks).
+                  await SafeLinks.openSafeLink(context, url);
                 }
               },
               child: const Text('Update now'),
@@ -273,31 +289,12 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
                   Navigator.of(dctx).pop();
                   final url = AppConfig.apkUrl;
                   if (url.isNotEmpty) {
-                    final uri = Uri.tryParse(url);
-                    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    // Always go through the central allowlist (SafeLinks).
+                    await SafeLinks.openSafeLink(context, url);
                   }
                 },
                 child: const Text('Download'),
               ),
-            ],
-          ),
-        );
-      }
-    }
-    final popup = AppConfig.homePopupText;
-    if (popup.isNotEmpty) {
-      final key = 'mizo_home_popup_${popup.hashCode}';
-      if (!(prefs.getBool(key) ?? false)) {
-        await prefs.setBool(key, true);
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (dctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text('Mizo Live', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            content: Text(popup, style: const TextStyle(fontSize: 14, height: 1.5)),
-            actions: [
-              FilledButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Got it')),
             ],
           ),
         );
@@ -324,7 +321,7 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
 
   /// Batch 12 — account status check (GET /users/me). Blocked
   /// ho to ApiService.onAccountBlocked chalta hai (sign-out +
-  /// popup). Demo mein /config ka demo_account_blocked flag.
+  /// popup).
   void _checkAccountStatus() {
     if (AppState.instance.isSignedIn) unawaited(ApiService.getMe());
   }
@@ -384,8 +381,6 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
       AppConfig.applyFromJson(config.data!);
       AppState.instance.refreshRemoteConfig();
     }
-    // Config ke saath aaya demo block flag bhi foran laagu ho.
-    if (AppConfig.accountBlockedDemo) ApiService.onAccountBlocked?.call();
     // Maintenance can switch on/off while the app runs: the
     // admin's flag wins over whatever stage we are on.
     if (mounted) {
@@ -434,6 +429,22 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
       );
     }
     _blockDialogShowing = false;
+  }
+
+  /// 401 from the server on a signed-in call: the saved token is
+  /// no longer valid. Sign out and show the login screen.
+  void _handleSessionExpired() {
+    if (!AppState.instance.isSignedIn) return;
+    unawaited(ApiService.signOut());
+    AppState.instance.clearSignedIn();
+    AppState.instance.resetSession();
+    if (mounted) setState(() => _stage = _Stage.auth);
+    final c = MizoLiveApp.navigatorKey.currentContext;
+    if (c != null && c.mounted) {
+      ScaffoldMessenger.maybeOf(c)?.showSnackBar(
+        const SnackBar(content: Text('Session expired. Please sign in again.')),
+      );
+    }
   }
 
   Future<void> _warnIfRooted() async {
@@ -493,6 +504,21 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
           // Batch 3 (Boss: system wala): the theme follows the
           // phone — light phone = light app, dark phone = dark app.
           themeMode: ThemeMode.system,
+          // App Links: a share link (/p/ post, /u/ profile,
+          // /r/ referral, /room/ live room) opens IN the app.
+          // /p/ lands on the posts feed; the others open the
+          // app home (profile/room deep targets resolve after
+          // sign-in from the same link data).
+          onGenerateRoute: (settings) {
+            final path = settings.name ?? '';
+            if (path.startsWith('/p/')) {
+              return MaterialPageRoute<void>(
+                builder: (_) => const PostsFeedScreen(),
+                settings: settings,
+              );
+            }
+            return null;
+          },
           home: switch (_stage) {
             // Batch 3: a signed-in session survives restarts — after
             // the splash, a signed-in user goes straight to Home.

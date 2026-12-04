@@ -1,15 +1,16 @@
 # Mizo Live — Flutter Frontend (v2, 2026-11-14)
 
-Premium live-streaming app frontend built with **Flutter** (Dart), using **zero
-third-party packages** — every animation and visual effect is hand-rolled with
-the Flutter framework (AnimationController, CustomPainter, Tween).
+Premium live-streaming app frontend built with **Flutter** (Dart), using a small set of
+packages (see `pubspec.yaml`: Agora, Firebase, camera, secure storage, etc.).
+Animations and visual effects are hand-rolled with the Flutter framework
+(AnimationController, CustomPainter, Tween).
 
 ## App flow
 
 **Splash → Login → Register (link on the Login page) → Onboarding → Home**
 
 - Login: phone/email tabs, Google & Facebook buttons, "Create an account" link.
-- OTP screen: 6-digit boxes with auto-advance and a resend timer. In this
+- OTP screen: 4-digit boxes with auto-advance and a resend timer. In this
   frontend phase the OTP is in **testing mode — any complete code is accepted**
   (real SMS/email verification connects in the backend phase).
 - Register collects name, username and contact, then OTP, then a 3-step
@@ -58,19 +59,9 @@ phase and behave exactly like the real thing — no placeholder buttons.
 
 ## Tests
 
-`flutter test` — **28/28 passing**:
-
-- `test/state_test.dart` (15 unit tests): level thresholds & XP math, coin
-  spend/earn rules, insufficient-funds safety, follow toggle + counter,
-  VIP activation, check-in streak rules (same-day, next-day, skipped day,
-  day-7 reward), one-time task rewards, activity counters.
-- `test/app_flow_test.dart` (10 widget tests): boot → login, login + OTP →
-  home, register → onboarding → home, all bottom-nav tabs, live room chat,
-  gift purchase & coin deduction, gift combo counter, insufficient-coins
-  refusal, follow toggle, fans sheet, VIP subscribe, daily check-in claim.
-- `test/overflow_test.dart` (3 device sizes — 360×640, 390×844, 430×932):
-  every main screen and both live-room modes must render with **zero
-  RenderFlex overflow exceptions**.
+`flutter test` — the `test/` folder was NOT included in the v6 source zip, so
+the old "28/28 passing" claim could not be verified. Tests are being rebuilt
+(see `test/`); run `flutter test` locally or in CI.
 
 `flutter analyze` — **0 errors, 0 warnings**.
 

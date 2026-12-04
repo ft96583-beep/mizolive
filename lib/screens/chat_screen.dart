@@ -135,12 +135,17 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     // Stranger: this first message IS the request (Batch 5).
     if (!s.isFriend(widget.peer.id)) {
-      s.sendChatRequest(peerId: widget.peer.id, peerName: widget.peer.name, peerUsername: widget.peer.username, message: text);
       if (ApiConfig.isConfigured) {
-        // Best effort — the local record is the source of truth
-        // until the backend owns requests.
-        await ApiService.sendMessageRequest(peerId: widget.peer.id, message: text);
+        // Server first — the request must exist on the backend
+        // before the local record claims it was sent.
+        final res = await ApiService.sendMessageRequest(peerId: widget.peer.id, message: text);
+        if (!mounted) return;
+        if (!res.isSuccess) {
+          showAppSnack(context, res.message);
+          return;
+        }
       }
+      s.sendChatRequest(peerId: widget.peer.id, peerName: widget.peer.name, peerUsername: widget.peer.username, message: text);
       if (!mounted) return;
       _input.clear();
       setState(() {
@@ -172,11 +177,11 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
     } else {
-      setState(() => _sending = false);
+      if (mounted) setState(() => _sending = false);
     }
     _input.clear();
     s.addLocalChatMessage(widget.peer.id, LocalChatMessage(text: text, mine: true, createdAtMs: DateTime.now().millisecondsSinceEpoch));
-    setState(() => _msgs.add(_Msg(text, mine: true)));
+    if (mounted) setState(() => _msgs.add(_Msg(text, mine: true)));
     NotificationService.instance.add(
       title: 'Message sent',
       body: 'You messaged ${widget.peer.name}.',
@@ -205,9 +210,11 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
     } catch (_) {
+      if (!mounted) return;
       showAppSnack(context, 'Could not start recording.');
       return;
     }
+    if (!mounted) return;
     setState(() {
       _recording = true;
       _recordSeconds = 0;
@@ -227,6 +234,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final path = await _recorder?.stop();
     _recordTimer?.cancel();
     final seconds = _recordSeconds;
+    if (!mounted) return;
     setState(() {
       _recording = false;
       _recordSeconds = 0;
@@ -256,11 +264,12 @@ class _ChatScreenState extends State<ChatScreen> {
     if (path == null || path.isEmpty) return;
     if (_playing && _playingPath == path) {
       await _player.pause();
-      setState(() => _playing = false);
+      if (mounted) setState(() => _playing = false);
       return;
     }
     try {
       await _player.play(DeviceFileSource(path));
+      if (!mounted) return;
       setState(() {
         _playing = true;
         _playingPath = path;
@@ -283,6 +292,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       return;
     }
+    if (!mounted) return;
     if (r.isError) {
       showAppSnack(context, r.message);
       return;
@@ -401,12 +411,6 @@ class _ChatScreenState extends State<ChatScreen> {
               Icon(Icons.mark_email_unread_outlined, size: 19, color: AppColors.primaryText),
               const SizedBox(width: 8),
               Expanded(child: Text('${r.peerName} wants to message you', style: ts(13.5, FontWeight.w800, AppColors.textPrimary))),
-              if (r.isDemo)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                  child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -416,7 +420,15 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Expanded(
                 child: Pressable(
-                  onTap: () {
+                  onTap: () async {
+                    if (ApiConfig.isConfigured &&
+                        AppState.instance.isServerChatRequest(r.id)) {
+                      final res = await ApiService.acceptChatRequest(r.id);
+                      if (!res.isSuccess) {
+                        if (context.mounted) showAppSnack(context, res.message);
+                        return;
+                      }
+                    }
                     AppState.instance.acceptChatRequest(r.id);
                     setState(() => _request = AppState.instance.requestForPeer(widget.peer.id));
                     showAppSnack(context, 'You accepted — you can now chat with ${r.peerName}.');
@@ -432,7 +444,15 @@ class _ChatScreenState extends State<ChatScreen> {
               const SizedBox(width: 9),
               Expanded(
                 child: Pressable(
-                  onTap: () {
+                  onTap: () async {
+                    if (ApiConfig.isConfigured &&
+                        AppState.instance.isServerChatRequest(r.id)) {
+                      final res = await ApiService.rejectChatRequest(r.id);
+                      if (!res.isSuccess) {
+                        if (context.mounted) showAppSnack(context, res.message);
+                        return;
+                      }
+                    }
                     AppState.instance.rejectChatRequest(r.id);
                     setState(() => _request = AppState.instance.requestForPeer(widget.peer.id));
                     showAppSnack(context, 'Request declined.');
@@ -540,8 +560,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _showCallSheet(bool isVideo) {
     final s = AppState.instance;
     final defaultPrice = AppConfig.defaultCallPricePerMinCoins;
-    final pricePerMin = defaultPrice > 0 ? defaultPrice : 10;
-    final isDemoPrice = defaultPrice <= 0;
+    final pricePerMin = defaultPrice;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -566,7 +585,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('${isVideo ? 'Video' : 'Voice'} call — ${widget.peer.name}', style: ts(15.5, FontWeight.w900, AppColors.textPrimary)),
-                        Text('$pricePerMin coins / minute${isDemoPrice ? ' (demo price — the host sets the real rate)' : ''}', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
+                        Text(pricePerMin > 0 ? '$pricePerMin coins / minute' : 'Call price is not set yet', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
                       ],
                     ),
                   ),
@@ -575,7 +594,7 @@ class _ChatScreenState extends State<ChatScreen> {
               const SizedBox(height: 14),
               // Batch 8 (H-18): no Premium gate any more — the
               // price is the host's own per-minute rate.
-              Text('You have ${s.coins} coins — 1 minute costs $pricePerMin coins.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary)),
+              Text(pricePerMin > 0 ? 'You have ${s.coins} coins — 1 minute costs $pricePerMin coins.' : 'The admin has not set a call price yet, so calls cannot start.', style: ts(12.5, FontWeight.w600, AppColors.textSecondary)),
               Text('Coins deduct per minute — one full minute is charged even if the call ends early.', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
               const SizedBox(height: 12),
               // Your rate — what others pay per minute to call you.
@@ -604,11 +623,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 label: 'Start ${isVideo ? 'video' : 'voice'} call',
                 onTap: () {
                   Navigator.of(bctx).pop();
+                  if (pricePerMin <= 0) {
+                    showAppSnack(context, 'Call price is not set yet.');
+                    return;
+                  }
                   showDialog<void>(
                     context: context,
                     builder: (dctx) => AlertDialog(
                       title: Text('${isVideo ? 'Video' : 'Voice'} call', style: ts(16.5, FontWeight.w800, AppColors.textPrimary)),
-                      content: Text('Calls start when the backend connects (Agora). This is a demo — no real call is placed and no coins are charged. When live, $pricePerMin coins deduct per minute, and one full minute is charged even if the call ends early.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
+                      content: Text('Calls use Agora live calling. If calling is not enabled yet, no call starts and no coins are charged. When a call connects, $pricePerMin coins deduct per minute, and one full minute is charged even if the call ends early.', style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
                       actions: [TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('OK', style: ts(13.5, FontWeight.w800, AppColors.primary)))],
                     ),
                   );

@@ -66,8 +66,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       // cache dir into the app documents dir so the post survives.
       final storedPath = await LocalFiles.copyToAppDir(File(picked.path), LocalFiles.postFileName(isVideo: isVideo));
       if (!mounted) return;
-      await PostService.instance.addPost(path: storedPath, isVideo: isVideo, caption: _caption.text);
+      // One path for every composer: PostService uploads to the
+      // server when connected (and reports false when the server
+      // refuses), stores on-device otherwise.
+      final ok = await PostService.instance.addPost(path: storedPath, isVideo: isVideo, caption: _caption.text);
       if (!mounted) return;
+      if (!ok) {
+        showAppSnack(context, 'Could not post. Please try again.');
+        return;
+      }
       _caption.clear();
       Navigator.of(context).pop();
       showAppSnack(context, isVideo ? 'Video posted.' : 'Photo posted.');
@@ -217,12 +224,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       ],
                     ),
                   ),
-                  if (post.isSeed)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                      child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -325,9 +326,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Keep it', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(dctx).pop();
-              PostService.instance.removePost(post.id);
+              final ok = await PostService.instance.removePost(post.id);
+              if (!ok && context.mounted) {
+                showAppSnack(context, 'Could not delete the post. Please try again.');
+              }
             },
             child: Text('Delete', style: ts(13.5, FontWeight.w800, AppColors.rose)),
           ),
@@ -353,7 +357,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(tr('nav.discover'), style: ts(24, FontWeight.w900, AppColors.textPrimary)),
+                      Row(children: [Expanded(child: Text(tr('nav.discover'), style: ts(24, FontWeight.w900, AppColors.textPrimary)))]),
                       const SizedBox(height: 4),
                       Text('Discover posts, hosts and photos you will love.', style: ts(13, FontWeight.w500, AppColors.textSecondary)),
                       const SizedBox(height: 16),
@@ -390,36 +394,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                      // ---- Posts feed (Batch 2, system 4) ----
-                      Pressable(
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PostsFeedScreen())),
-                        scaleTo: 0.98,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.border), boxShadow: AppShadows.card),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(gradient: AppColors.primaryGradient, borderRadius: BorderRadius.circular(12)),
-                                child: const Icon(Icons.photo_library_outlined, size: 19, color: Colors.white),
-                              ),
-                              const SizedBox(width: 11),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(tr('batch.postsFeed'), style: ts(13.5, FontWeight.w800, AppColors.textPrimary)),
-                                    Text('Photos & videos, likes, comments & follows', style: ts(11.5, FontWeight.w500, AppColors.textMuted)),
-                                  ],
-                                ),
-                              ),
-                              Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
-                            ],
-                          ),
-                        ),
-                      ),
                     const SizedBox(height: 10),
                       // ---- Share a post ----
                       Pressable(

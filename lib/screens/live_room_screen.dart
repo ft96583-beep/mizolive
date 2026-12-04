@@ -87,6 +87,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final ValueNotifier<bool> _useFront = ValueNotifier<bool>(true);
   bool _micMuted = false;
   String? _pkOpponentName;
+  // Proper PK (server-driven): the room's battle is polled from
+  // GET /pk/room/:id — challenge prompts, scores, the countdown
+  // and the winner all come from the server. RTC uids are
+  // user_id * 1000 + slot, matched via the *_uid_base fields.
+  Timer? _pkPollTimer;
+  String? _pkBattleId;
+  String? _pkPromptedId;
+  String? _pkFinishedId;
+  int? _pkHostUidBase;
+  int? _pkOpponentUidBase;
+  bool _pkCoHost = false;
+  bool _ended = false;
   // Batch 13 — Agora RTC. [_agoraLive] = the engine confirmed the
   // join and the room is REALLY streaming; false = the honest
   // local-preview fallback (demo mode, or the join failed). The
@@ -161,6 +173,156 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     // room keeps its honest local preview — nothing here blocks
     // on the join, and a failed join never crashes the room.
     unawaited(_tryAgoraJoin());
+    // Proper PK: poll the room's battle from the server — the
+    // challenged opponent gets the accept prompt here, scores
+    // and the winner always come from the server.
+    unawaited(_refreshPk());
+    _pkPollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_refreshPk()),
+    );
+  }
+
+  /// One PK poll: GET /pk/room/:id drives the whole PK UI.
+  Future<void> _refreshPk() async {
+    if (!mounted || !ApiConfig.isConfigured) return;
+    final r = await ApiService.getRoomPk(widget.room.id);
+    if (!mounted || !r.isSuccess || r.data == null) return;
+    final b = r.data!;
+    final status = '${b['status'] ?? ''}';
+    final id = '${b['id'] ?? ''}';
+    final host = (b['host'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final opp = (b['opponent'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final hostScore = (b['host_score'] as num?)?.toInt() ?? 0;
+    final oppScore = (b['opponent_score'] as num?)?.toInt() ?? 0;
+    _pkBattleId = id;
+    _pkHostUidBase = (b['host_uid_base'] as num?)?.toInt();
+    _pkOpponentUidBase = (b['opponent_uid_base'] as num?)?.toInt();
+    final iAmOpponent = '${opp['id'] ?? ''}' == AppState.instance.userId;
+    final otherName = _iAmHost
+        ? '${opp['name'] ?? 'Opponent'}'
+        : '${host['name'] ?? 'Host'}';
+
+    if (status == 'challenged') {
+      if (iAmOpponent && _pkPromptedId != id) {
+        _pkPromptedId = id;
+        unawaited(_showPkChallengePrompt(id, otherName));
+      }
+      if (_iAmHost) {
+        setState(() => _pkOpponentName = otherName);
+      }
+      return;
+    }
+    if (status == 'declined') {
+      if (_iAmHost && _pkOpponentName != null) {
+        setState(() {
+          _pkOpponentName = null;
+          _pkLeft = 0;
+          _pkRight = 0;
+        });
+        _stopPkTimer();
+        showAppSnack(context, '$otherName declined the PK challenge.');
+      }
+      return;
+    }
+    if (status == 'active') {
+      final endsAt = DateTime.tryParse('${b['ends_at'] ?? ''}');
+      final left = endsAt == null
+          ? _pkSecondsLeft
+          : endsAt.difference(DateTime.now().toUtc()).inSeconds;
+      setState(() {
+        _pkOpponentName = otherName;
+        _pkLeft = hostScore;
+        _pkRight = oppScore;
+        _pkSecondsLeft = left.clamp(0, 120);
+      });
+      if (_pkTimer == null) _startPkTimer();
+      // The accepted opponent publishes in the SAME channel:
+      // rejoin as broadcaster once (join() leaves + rejoins on
+      // a role change).
+      if (iAmOpponent && !_pkCoHost) {
+        _pkCoHost = true;
+        unawaited(
+          AgoraService.instance.join(
+            channel: AgoraService.channelFor(widget.room),
+            asHost: true,
+          ),
+        );
+      }
+      return;
+    }
+    if (status == 'finished') {
+      _stopPkTimer();
+      setState(() {
+        _pkLeft = hostScore;
+        _pkRight = oppScore;
+        _pkSecondsLeft = 0;
+      });
+      if (_pkFinishedId != id) {
+        _pkFinishedId = id;
+        final winnerId = '${b['winner'] ?? ''}';
+        final String msg;
+        if (winnerId.isEmpty) {
+          msg = 'PK ended — it is a draw.';
+        } else if (winnerId == AppState.instance.userId) {
+          msg = 'PK ended — you won!';
+        } else {
+          msg = 'PK ended — $otherName won.';
+        }
+        showAppSnack(context, msg);
+        Future<void>.delayed(const Duration(seconds: 4), () {
+          if (!mounted) return;
+          setState(() {
+            _pkOpponentName = null;
+            _pkLeft = 0;
+            _pkRight = 0;
+          });
+        });
+      }
+    }
+  }
+
+  /// The challenged opponent accepts/declines in the room.
+  Future<void> _showPkChallengePrompt(String id, String hostName) async {
+    if (!mounted) return;
+    final accept = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(
+          'PK challenge',
+          style: ts(16.5, FontWeight.w800, AppColors.textPrimary),
+        ),
+        content: Text(
+          '$hostName challenged you to a 2-minute PK battle. Gifts decide the winner.',
+          style: ts(13.5, FontWeight.w500, AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: Text(
+              'Decline',
+              style: ts(13.5, FontWeight.w700, AppColors.textSecondary),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: Text(
+              'Accept PK',
+              style: ts(13.5, FontWeight.w800, AppColors.primary),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (accept == true) {
+      final r = await ApiService.acceptPk(id);
+      if (!mounted) return;
+      if (!r.isSuccess) showAppSnack(context, r.message);
+      unawaited(_refreshPk());
+    } else {
+      await ApiService.declinePk(id);
+    }
   }
 
   /// Join the room's Agora channel (host = broadcaster, viewer =
@@ -190,6 +352,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// the preview instead of a frozen frame.
   void _onAgoraStatus() {
     if (!mounted) return;
+    // Create the local controller as soon as the engine exists
+    // (join in flight), so the host's main video is the Agora
+    // stream from the start and the camera plugin never opens
+    // the camera a second time alongside the RTC publish.
+    if (_iAmHost && _localVideo == null) {
+      final c = AgoraService.instance.buildLocalVideoController();
+      if (c != null) setState(() => _localVideo = c);
+    }
     final live = AgoraService.instance.isLive;
     if (live == _agoraLive) return;
     setState(() {
@@ -251,6 +421,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
     _remoteVideos.clear();
     unawaited(AgoraService.instance.leave());
+    // Host leaving without the End button (back gesture, app
+    // switch teardown) still ends the room server-side so Home
+    // stops showing it as live.
+    if (_iAmHost && !_ended) {
+      unawaited(ApiService.endRoom(widget.room.id));
+    }
+    _pkPollTimer?.cancel();
     _clock?.cancel();
     _comboTimer?.cancel();
     _pkTimer?.cancel();
@@ -534,6 +711,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       icon: Icons.card_giftcard,
       color: AppColors.goldText,
     );
+    if (!mounted) return;
     setState(() {
       _chat.add(
         ChatMsg(
@@ -829,7 +1007,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       ),
     );
     if (confirm != true || !mounted) return;
-    await ApiService.leaveRoom(widget.room.id);
+    _ended = true;
+    // The HOST ends the room on the server (POST /rooms/:id/end)
+    // — leaveRoom only decrements viewers and left the room
+    // 'live' on Home forever.
+    await ApiService.endRoom(widget.room.id);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -955,7 +1137,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Column(
               children: [
                 _topBar(state),
-                // Batch 13 — honest DEMO label: the host's camera
+                // Batch 13 — honest preview label: the host's camera
                 // is local-only until the Agora engine is live.
                 // Outside a PK only (the Batch 10 PK layout is
                 // pixel-fixed and the bar already shows LIVE).
@@ -1088,7 +1270,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             } else {
               showAppSnack(
                 context,
-                'Not enough coins — recharge first to join the Fans Club (10 coins).',
+                'Fans Club joining is not connected to a verified server service yet. No coins were deducted.',
               );
             }
           },
@@ -1129,16 +1311,28 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget _mainVideo() {
     if (_iAmHost) {
       if (_cameraOff) return _cameraOffView();
-      final local = _agoraLive ? _localVideo : null;
-      final child = local != null
-          ? AgoraVideoView(controller: local)
-          : LocalCameraView(
-              useFront: _useFront,
-              fallback: AnimatedCover(
+      // When Agora is available the RTC stream owns the camera:
+      // never open the camera plugin preview alongside it (two
+      // owners = the publish silently gets no frames and the
+      // other side sees nothing). The plugin preview is only
+      // for true no-backend preview mode.
+      final Widget child;
+      if (AgoraService.isAvailable) {
+        child = _localVideo != null
+            ? AgoraVideoView(controller: _localVideo!)
+            : AnimatedCover(
                 seed: widget.room.seed,
                 watermark: _host.initials,
-              ),
-            );
+              );
+      } else {
+        child = LocalCameraView(
+          useFront: _useFront,
+          fallback: AnimatedCover(
+            seed: widget.room.seed,
+            watermark: _host.initials,
+          ),
+        );
+      }
       return CameraEffects.apply(
         effect: CameraEffects.all[_effectIndex],
         intensity: _effectIntensity,
@@ -1146,9 +1340,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       );
     }
     // Viewer: the host's RTC stream when live, else the cover —
-    // never a fake video.
+    // never a fake video. During a PK the host is matched by
+    // uid base (user_id * 1000 + slot), not join order.
     if (_agoraLive && _remoteVideos.isNotEmpty) {
-      return AgoraVideoView(controller: _remoteVideos.values.first);
+      VideoViewController? hostVideo;
+      if (_pkHostUidBase != null) {
+        for (final e in _remoteVideos.entries) {
+          if (e.key ~/ 1000 == _pkHostUidBase) {
+            hostVideo = e.value;
+            break;
+          }
+        }
+      }
+      return AgoraVideoView(
+        controller: hostVideo ?? _remoteVideos.values.first,
+      );
     }
     return AnimatedCover(seed: widget.room.seed, watermark: _host.initials);
   }
@@ -1165,8 +1371,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           child: Text(
             _agoraError == null
-                ? 'DEMO preview — local camera only'
-                : 'DEMO preview — live streaming unavailable',
+                ? 'Preview — local camera only'
+                : 'Live streaming unavailable',
             style: ts(11, FontWeight.w800, Colors.white),
           ),
         ),
@@ -1182,8 +1388,30 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// Anything else (not live yet, opponent not joined) keeps the
   /// labelled placeholder — never a fake video.
   Widget? _pkOpponentVideo() {
+    // The accepted opponent IS the right panel: show their own
+    // local stream there (the left panel already shows the host
+    // via _mainVideo).
+    if (_pkCoHost) {
+      final local = _localVideo ??= AgoraService.instance
+          .buildLocalVideoController();
+      if (local == null) return null;
+      return AgoraVideoView(controller: local);
+    }
     if (!_agoraLive || _remoteVideos.isEmpty) return null;
-    final int? opponentUid = _iAmHost
+    // RTC uids are user_id * 1000 + slot: match the other side
+    // by its uid base from the battle. The old join-order guess
+    // is only a fallback before the first battle poll lands.
+    final otherBase = _pkCoHost ? _pkHostUidBase : _pkOpponentUidBase;
+    int? opponentUid;
+    if (otherBase != null) {
+      for (final uid in _remoteVideos.keys) {
+        if (uid ~/ 1000 == otherBase) {
+          opponentUid = uid;
+          break;
+        }
+      }
+    }
+    opponentUid ??= _iAmHost
         ? _remoteVideos.keys.first
         : (_remoteVideos.length > 1 ? _remoteVideos.keys.last : null);
     if (opponentUid == null) return null;
@@ -1381,49 +1609,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   /// Send a PK challenge (Batch 6, V1-F5): pick another host to
-  /// battle. Server-connected (2026-11-30 wiring): the opponents
-  /// are the hosts who are LIVE right now (GET /rooms/live) — a
-  /// real challenge goes through POST /pk/challenge. Not
-  /// connected: the demo hosts (seed authors + the welcome team).
+  /// battle. The opponents are the hosts who are LIVE right now
+  /// (GET /rooms/live) — a real challenge goes through
+  /// POST /pk/challenge.
   Future<void> _showPkSheet() async {
-    final demoOpponents = <Host>[
-      const Host(
-        id: 'seed-ayesha',
-        name: 'Ayesha Khan',
-        username: '@ayesha',
-        level: 12,
-        followers: 1200,
-        seed: 3,
-        country: 'PK',
-        tagline: '',
-        verified: false,
-      ),
-      const Host(
-        id: 'seed-bilal',
-        name: 'Bilal Ahmed',
-        username: '@bilal',
-        level: 9,
-        followers: 640,
-        seed: 7,
-        country: 'PK',
-        tagline: '',
-        verified: false,
-      ),
-      const Host(
-        id: 'seed-sara',
-        name: 'Sara Malik',
-        username: '@sara',
-        level: 15,
-        followers: 2100,
-        seed: 5,
-        country: 'PK',
-        tagline: '',
-        verified: true,
-      ),
-    ];
-    var opponents = demoOpponents;
-    var liveMode = false;
-    var emptyLive = false;
+    var opponents = <Host>[];
+    var emptyLive = !ApiConfig.isConfigured;
     if (ApiConfig.isConfigured) {
       // 'Popular' = every live room, viewers desc. An empty
       // category would hit the backend's exact-match branch
@@ -1447,7 +1638,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         live.add(h);
       }
       opponents = live;
-      liveMode = true;
       emptyLive = live.isEmpty;
     }
     if (!mounted) return;
@@ -1481,9 +1671,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                liveMode
-                    ? 'Live hosts — a real PK challenge goes through the server.'
-                    : 'Demo hosts — real PK challenges go through the server once live streaming is connected.',
+                'Live hosts — a real PK challenge goes through the server.',
                 style: ts(
                   12.5,
                   FontWeight.w500,
@@ -1516,8 +1704,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// opponent block ho to PK shuru hi na ho (snack ke saath).
   /// Mid-PK block ki asal waqt par enforcement ko Agora RTC +
   /// server push chahiye — ye check PK shuru hone se pehle hota
-  /// hai. Blocked opponent ki list demo mein /config ke
-  /// `demo_blocked_opponents` se aati hai.
+  /// hai.
   Future<void> _challengePk(Host h, BuildContext sctx) async {
     final blocked = await ApiService.checkPkBlocked(
       roomId: widget.room.id,
@@ -1536,13 +1723,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       showAppSnack(context, blocked.message);
       return;
     }
-    // Batch 13 — a REAL opponent (not a `seed-*` demo host) gets
-    // a real server challenge (POST /pk/challenge). The battle
-    // runs in THIS room's channel: when the opponent accepts on
-    // their side they join the same channel as a broadcaster and
-    // their video arrives as a remote uid (see
-    // [_pkOpponentVideo]). Demo opponents keep the local demo PK.
-    final isRealOpponent = ApiConfig.isConfigured && !h.id.startsWith('seed-');
+    // A real opponent gets a real server challenge
+    // (POST /pk/challenge). The battle runs in THIS room's
+    // channel: when the opponent accepts on their side they join
+    // the same channel as a broadcaster and their video arrives
+    // as a remote uid (see [_pkOpponentVideo]).
+    const isRealOpponent = true;
+    if (!ApiConfig.isConfigured) {
+      showAppSnack(context, 'Live streaming is not connected yet.');
+      return;
+    }
     if (isRealOpponent) {
       final challenge = await ApiService.challengePk(
         roomId: widget.room.id,
@@ -1559,12 +1749,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _pkLeft = 0;
       _pkRight = 0;
     });
-    _startPkTimer();
+    // The countdown starts when the server says 'active'
+    // (opponent accepted) — the poll drives it from ends_at.
+    unawaited(_refreshPk());
     showAppSnack(
       context,
-      isRealOpponent
-          ? 'PK challenge sent to ${h.name}.'
-          : 'PK challenge sent to ${h.name} (DEMO).',
+      'PK challenge sent to ${h.name}.',
     );
   }
 
@@ -1975,21 +2165,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       }
       if (_pkSecondsLeft <= 1) {
         t.cancel();
-        if (_pkOpponentName != null && !widget.room.isPk) {
-          final winner = _pkLeft == _pkRight
-              ? 'It is a draw'
-              : (_pkLeft > _pkRight
-                    ? 'You won the PK'
-                    : '${_pkOpponentName!} won the PK');
-          setState(() {
-            _pkOpponentName = null;
-            _pkLeft = 0;
-            _pkRight = 0;
-          });
-          showAppSnack(context, 'PK ended — $winner.');
-        } else {
-          _startPkTimer();
+        _pkTimer = null;
+        // Round over: the host asks the server to finish (the
+        // server also auto-finishes on read); the next poll
+        // brings the winner. No local winner guessing.
+        if (_iAmHost && _pkBattleId != null) {
+          unawaited(ApiService.finishPk(_pkBattleId!));
         }
+        unawaited(_refreshPk());
         return;
       }
       setState(() => _pkSecondsLeft--);

@@ -106,13 +106,15 @@ class MainActivity : FlutterActivity() {
         /// matches at least one.
         private fun isEmulator(): Boolean {
             val fp = Build.FINGERPRINT ?: ""
-            if (fp.startsWith("generic") || fp.contains("sdk") || fp.contains("emulator") || fp.contains("vbox")) return true
+            if (fp.startsWith("generic") || fp.contains("sdk_gphone") || fp.contains("google_sdk") ||
+                fp.contains("emulator") || fp.contains("vbox")) return true
             val model = Build.MODEL ?: ""
             if (model.contains("Emulator") || model.contains("Android SDK") || model.contains("google_sdk")) return true
             val brand = Build.BRAND ?: ""
             if (brand.startsWith("generic")) return true
             val product = Build.PRODUCT ?: ""
-            if (product.contains("sdk") || product.contains("emulator") || product.contains("vbox")) return true
+            if (product == "sdk" || product.startsWith("sdk_") || product.contains("google_sdk") ||
+                product.contains("sdk_gphone") || product.contains("emulator") || product.contains("vbox")) return true
             val hardware = Build.HARDWARE ?: ""
             if (hardware.contains("goldfish") || hardware.contains("ranchu") || hardware.contains("vbox")) return true
             return Build.MANUFACTURER?.contains("Genymotion") == true

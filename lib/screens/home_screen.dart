@@ -43,29 +43,30 @@ class _HomeScreenState extends State<HomeScreen> {
   List<LiveRoom> _rooms = [];
   bool _loading = true;
   bool _failed = false;
-  // Batch 5: the Home popup shows once per session, not on every
-  // visit — the bell keeps the full list.
-  // Batch 6 fix (V2-I1): the flag was per-State, so every time the
-  // Home tab was rebuilt the popup came back AGAIN AND AGAIN.
-  // Static = one flag for the whole session, and the notification
-  // it shows is marked read, so it can never reappear.
-  static bool _popupShownThisSession = false;
   // Batch 8 (H-02): the banner carousel — auto-slides every 5 s.
   final _bannerController = PageController();
   Timer? _bannerTimer;
   int _bannerPage = 0;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
     _startBannerTimer();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowPopup());
+    // Live rooms change under the user (hosts end, new hosts
+    // start): refresh silently every 20s so an ended room does
+    // not keep showing as live on Home.
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(_load(silent: true)),
+    );
   }
 
   @override
   void dispose() {
     _bannerTimer?.cancel();
+    _refreshTimer?.cancel();
     _bannerController.dispose();
     super.dispose();
   }
@@ -78,48 +79,6 @@ class _HomeScreenState extends State<HomeScreen> {
       final next = (_bannerPage + 1) % count;
       _bannerController.animateToPage(next, duration: AppMotion.med, curve: AppMotion.enter);
     });
-  }
-
-  /// Home popup notifications (Batch 5 — Boss): when Home opens
-  /// with unread notifications, the latest one pops up here AND
-  /// stays in the in-app list (the bell).
-  void _maybeShowPopup() {
-    if (_popupShownThisSession || !mounted) return;
-    final unread = NotificationService.instance.local.where((n) => n.unread).toList();
-    if (unread.isEmpty) return;
-    _popupShownThisSession = true;
-    final n = unread.first;
-    // The user has now seen it — mark it read so the bell badge
-    // drops and the popup can never return for this notification.
-    NotificationService.instance.markRead(n);
-    showDialog<void>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(color: n.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
-              child: Icon(n.icon, size: 20, color: n.color),
-            ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(n.title, style: ts(15.5, FontWeight.w900, AppColors.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        content: Text(n.body, style: ts(13.5, FontWeight.w500, AppColors.textSecondary, height: 1.5)),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dctx).pop(), child: Text('Dismiss', style: ts(13.5, FontWeight.w700, AppColors.textSecondary))),
-          TextButton(
-            onPressed: () {
-              Navigator.of(dctx).pop();
-              widget.onOpenNotifications();
-            },
-            child: Text('View', style: ts(13.5, FontWeight.w800, AppColors.primaryText)),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Opens a Home banner's target page (Batch 6).
@@ -142,18 +101,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     final r = await ApiService.getLiveRooms(_category);
     if (!mounted) return;
     setState(() {
       _loading = false;
       if (r.isSuccess) {
         _rooms = r.data ?? [];
-      } else {
+        _failed = false;
+      } else if (!silent) {
         _failed = true;
         _rooms = [];
       }

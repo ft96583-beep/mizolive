@@ -7,6 +7,7 @@ import '../services/notification_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/payment_flow.dart';
 import 'premium_screen.dart';
 
 /// VidLive Shop (Batch 3): frames, entry banners, chat bubbles
@@ -50,10 +51,8 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _buy(ShopItem item) async {
-    // Server-first (2026-11-29): POST /shop/buy charges the
-    // coins AND grants the item on the server; the app applies
-    // only the server-confirmed balance. The local-only path
-    // runs solely when the service is not connected at all.
+    // Server-only purchase: local-only coin deductions and item grants
+    // are disabled because they cannot establish a real transaction.
     final r = await ApiService.buyShopItem(item.id);
     if (!mounted) return;
     if (r.isSuccess) {
@@ -63,9 +62,13 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
       return;
     }
     if (r.isUnavailable) {
-      final ok = AppState.instance.buyShopItem(item);
-      if (!mounted) return;
-      showAppSnack(context, ok ? 'You own ${item.name} now.' : 'Not enough coins — recharge first.');
+      await showServiceUnavailableSheet(
+        context,
+        title: 'Shop purchases are not available',
+        message: 'A verified server purchase service is required. No coins were deducted and the item was not granted.',
+        summaryLabel: item.name,
+        summaryValue: '${item.priceCoins} coins',
+      );
       return;
     }
     showAppSnack(context, r.message);
@@ -80,8 +83,6 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
   void _sendItem(ShopItem item) {
     final s = AppState.instance;
     final friends = s.chatRequests.where((r) => r.status == ChatRequestStatus.accepted).toList();
-    // Demo friends when no accepted chats exist yet.
-    final demo = <String>['Ayesha Khan', 'Bilal Ahmed', 'Sara Malik'];
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -100,25 +101,19 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
               const SizedBox(height: 4),
               Text('${item.priceCoins} coins — you pay, they receive it.', style: ts(12.5, FontWeight.w500, AppColors.textSecondary)),
               const SizedBox(height: 12),
-              for (final name in friends.isNotEmpty ? friends.map((r) => r.peerName).toList() : demo)
+              if (friends.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text('No friends yet — accept a chat request first, then you can send shop gifts.', style: ts(13, FontWeight.w600, AppColors.textSecondary, height: 1.4)),
+                ),
+              for (final name in friends.map((r) => r.peerName).toList())
                 Pressable(
                   onTap: () async {
                     Navigator.of(bctx).pop();
                     final match = friends.where((r) => r.peerName == name).toList();
                     final friendId = match.isEmpty ? '' : match.first.peerId;
                     if (friendId.isEmpty) {
-                      // Demo name — no server user behind it.
-                      if (!AppState.instance.spendCoins(item.priceCoins)) {
-                        if (mounted) showAppSnack(context, 'Not enough coins — recharge first.');
-                        return;
-                      }
-                      NotificationService.instance.add(
-                        title: 'Shop gift sent',
-                        body: 'You sent ${item.name} to $name.',
-                        icon: Icons.card_giftcard,
-                        color: AppColors.goldText,
-                      );
-                      if (mounted) showAppSnack(context, '${item.name} sent to $name.');
+                      if (mounted) showAppSnack(context, 'This friend is not available on the server yet.');
                       return;
                     }
                     final r = await ApiService.sendShopItem(itemId: item.id, friendId: friendId);
@@ -150,7 +145,6 @@ class _ShopScreenState extends State<ShopScreen> with SingleTickerProviderStateM
                         ),
                         const SizedBox(width: 11),
                         Expanded(child: Text(name, style: ts(14, FontWeight.w800, AppColors.textPrimary))),
-                        if (friends.isEmpty) Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted)),
                       ],
                     ),
                   ),

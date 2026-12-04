@@ -551,24 +551,6 @@ class AppConfig {
   static String expectedApkSignatureSha256 = '';
 
   // ---------------------------------------------------------------
-  // Admin block (Batch 12) — demo/test flags, server-driven live.
-  // ---------------------------------------------------------------
-
-  /// Demo/test flag: true = is account ko admin ne block kar diya
-  /// hai (GET /config -> `demo_account_blocked`). Live mein block
-  /// GET /users/me ke `status: 'blocked'` (ya 403 +
-  /// error_code 'account_blocked') se aata hai — ye flag sirf
-  /// demo/testing ke liye hai taake block flow backend ke baghair
-  /// bhi check ho sake. Admin isay false kar ke unblock bhi kar
-  /// sakta hai.
-  static bool accountBlockedDemo = false;
-
-  /// Demo/test: PK opponents jinhein admin ne block kiya hai
-  /// (GET /config -> `demo_blocked_opponents`, user IDs ki list).
-  /// Live mein PK block GET /rooms/:id se aata hai.
-  static List<String> demoBlockedOpponentIds = [];
-
-  // ---------------------------------------------------------------
   // Share links (Batch 6 — Boss FINAL 2026-11-21).
   // ---------------------------------------------------------------
 
@@ -579,7 +561,8 @@ class AppConfig {
   /// profile /u/<userId>. The web pages behind the links (video
   /// viewer, APK download page) are the backend's job; the app
   /// only builds the links (see BACKEND-HANDOVER.md).
-  static String shareBaseUrl = 'https://mizolive.store';
+  static String shareBaseUrl =
+      'https://mizolive.store';
 
   static String _joinBase(String path) {
     final base = shareBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
@@ -605,11 +588,9 @@ class AppConfig {
   /// Admin-set banners shown on Home INSTEAD of the Premium Club
   /// card (GET /config -> `home_banners`). `target` is one of
   /// 'premium' | 'notifications' | 'posts' | 'discover' |
-  /// 'shop' | 'market' | '' (no action). The list below is the
-  /// DEMO default until the admin sets real banners.
-  static List<HomeBanner> homeBanners = [
-    const HomeBanner(id: 'demo-welcome', title: 'Welcome to Mizo Live', subtitle: 'News, events & announcements from the team', target: 'posts'),
-  ];
+  /// 'shop' | 'market' | '' (no action). Empty until the admin
+  /// sets banners — the app invents none.
+  static List<HomeBanner> homeBanners = [];
 
   // ---------------------------------------------------------------
   // Blue-tick verification plans (Batch 2, system 5).
@@ -712,8 +693,7 @@ class AppConfig {
   static List<GiftOption> giftCatalog = [];
 
   // Coin-market sellers (Batch 4B) — GET /config -> `market_sellers`.
-  /// Official sellers the admin added (`market_sellers`). Empty =
-  /// the built-in DEMO seeds in AppState.marketListings. Each
+  /// Official sellers the admin added (`market_sellers`). Each
   /// entry is a MarketListing (seller + offer + badge).
   static List<MarketListing> marketSellers = [];
 
@@ -790,24 +770,10 @@ class AppConfig {
   // Manual payment methods (Batch 3) — GET /config.
   // ---------------------------------------------------------------
 
-  /// The 5 payment accounts the admin set (`payment_methods`).
-  /// DEMO default (Boss, 2026-11-17: "demo data add kardo") — 5
-  /// clearly fake accounts so the recharge flow can be tested
-  /// end-to-end. The numbers are placeholders (0300-1234567,
-  /// PK00DEMO…), never real accounts. The admin's real accounts
-  /// from GET /config replace them; an empty list from the server
-  /// clears them again ("methods not set yet").
-  static List<PaymentMethod> paymentMethods = [
-    const PaymentMethod(id: 'jazzcash', name: 'JazzCash', accountLabel: 'JazzCash number', accountNumber: '0300-1234567', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'easypaisa', name: 'Easypaisa', accountLabel: 'Easypaisa number', accountNumber: '0301-7654321', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'ubl', name: 'UBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000001', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'hbl', name: 'HBL', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000002', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    const PaymentMethod(id: 'meezan', name: 'Meezan Bank', accountLabel: 'Bank account (IBAN)', accountNumber: 'PK00DEMO0000000000000003', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount, then submit your transaction ID. Coins are credited only after the admin confirms.'),
-    // Batch 7 (Boss, 2026-11-22): Binance payment — USDT. The
-    // account is a DEMO placeholder until the admin sets the real
-    // Binance Pay ID via /config `payment_methods`.
-    const PaymentMethod(id: 'binance', name: 'Binance', accountLabel: 'Binance Pay ID', accountNumber: 'DEMO-BINANCE-0000', accountHolder: 'Mizo Live (Demo)', minRs: 100, maxRs: 100000, instructions: 'Demo account for testing. Send the exact amount in USDT, then submit your transaction ID (numbers only) with a payment screenshot. Coins are credited only after the admin confirms.'),
-  ];
+  /// Payment accounts the admin set (`payment_methods`). Empty
+  /// until the admin adds real accounts — the app never shows a
+  /// placeholder account number.
+  static List<PaymentMethod> paymentMethods = [];
 
   // ---------------------------------------------------------------
   // Cash-out + support + calls (Batch 7 — Hamza video).
@@ -905,11 +871,23 @@ class AppConfig {
   /// Language codes the admin offers in Settings → Language
   /// (`supported_locales`). Default = all 14 built-in languages;
   /// the admin can narrow (or later widen) this list without an
-  /// app update. Codes the app does not know are ignored by the
-  /// Language screen.
-  static List<String> supportedLocales = [
-    'en', 'ur', 'hi', 'ar', 'bn', 'zh', 'es', 'fr', 'de', 'tr', 'id', 'pt', 'ru', 'fa',
-  ];
+  /// app update.
+  static List<String> supportedLocales = ['en', 'ur'];
+
+  /// Google sign-in (admin-managed): enabled only after the
+  /// Firebase/Google OAuth web client ID is set in the admin.
+  static bool googleLoginEnabled = false;
+  static String googleWebClientId = '';
+
+  /// Active languages from the admin panel (`languages`): code +
+  /// display name. Lets the admin add a language the app does not
+  /// bundle yet; its strings come from [localizationStrings].
+  static List<Map<String, String>> serverLanguages = [];
+
+  /// Admin-edited app strings (`localization_strings`): language
+  /// code -> string key -> text. Checked before the built-in
+  /// tables, so panel edits reach the app without an update.
+  static Map<String, Map<String, String>> localizationStrings = {};
 
   /// Default language for fresh installs (`default_locale`).
   static String defaultLocale = 'en';
@@ -934,25 +912,16 @@ class AppConfig {
     CertificatePinner.learnPin(j['ssl_cert_pem']?.toString());
     final expSig = j['expected_apk_signature_sha256'];
     if (expSig is String) expectedApkSignatureSha256 = expSig.trim();
-    // Batch 12 — admin block demo flags (live block /users/me ke
-    // `status` se aata hai; ye flags sirf demo/testing ke liye
-    // hain taake block flow backend ke baghair bhi check ho sake).
-    final demoBlock = j['demo_account_blocked'];
-    if (demoBlock is bool) accountBlockedDemo = demoBlock;
-    final demoBlockedOpps = j['demo_blocked_opponents'];
-    if (demoBlockedOpps is List) {
-      demoBlockedOpponentIds = demoBlockedOpps.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
-    }
     // Batch 6 — share-links base (admin-changeable).
     final base = j['share_base_url'] ?? j['links_base_url'];
     if (base is String && base.trim().isNotEmpty) {
       final clean = base.trim().replaceAll(RegExp(r'/+$'), '');
       if (clean.startsWith('http')) shareBaseUrl = clean;
     }
-    // Batch 6 — admin-set Home banners (replace the DEMO default
-    // when the server sends a non-empty list).
+    // Batch 6 — admin-set Home banners (replace even with an
+    // empty list, so the admin can clear them).
     final hb = j['home_banners'];
-    if (hb is List && hb.isNotEmpty) {
+    if (hb is List) {
       final parsed = <HomeBanner>[];
       for (final raw in hb) {
         if (raw is Map) {
@@ -960,7 +929,7 @@ class AppConfig {
           if (b != null) parsed.add(b);
         }
       }
-      if (parsed.isNotEmpty) homeBanners = parsed;
+      homeBanners = parsed;
     }
     // Batch 7 — cash-out rate, support email, call price.
     final rate = j['cashout_rate_pkr'];
@@ -1005,6 +974,37 @@ class AppConfig {
     }
     final defLocale = j['default_locale'];
     if (defLocale is String && defLocale.trim().isNotEmpty) defaultLocale = defLocale.trim().toLowerCase();
+    final googleEnabled = j['google_login_enabled'];
+    if (googleEnabled is bool) googleLoginEnabled = googleEnabled;
+    final googleClient = j['google_web_client_id'];
+    if (googleClient is String) googleWebClientId = googleClient.trim();
+    // Admin-managed languages + strings (Languages & Strings).
+    final langs = j['languages'];
+    if (langs is List) {
+      final parsed = <Map<String, String>>[];
+      for (final raw in langs) {
+        if (raw is Map) {
+          final code = '${raw['code'] ?? ''}'.trim().toLowerCase();
+          final name = '${raw['name'] ?? ''}'.trim();
+          if (code.isNotEmpty) parsed.add({'code': code, 'name': name.isEmpty ? code : name});
+        }
+      }
+      serverLanguages = parsed;
+    }
+    final strings = j['localization_strings'];
+    if (strings is Map) {
+      final parsed = <String, Map<String, String>>{};
+      strings.forEach((k, v) {
+        if (v is Map) {
+          final inner = <String, String>{};
+          v.forEach((sk, sv) {
+            if (sv is String && sv.isNotEmpty) inner['$sk'] = sv;
+          });
+          if (inner.isNotEmpty) parsed['$k'.trim().toLowerCase()] = inner;
+        }
+      });
+      localizationStrings = parsed;
+    }
     final checkIn = j['checkInRewards'];
     if (checkIn is List && checkIn.isNotEmpty) {
       checkInRewards = checkIn.map((e) => (e as num).toInt()).toList();

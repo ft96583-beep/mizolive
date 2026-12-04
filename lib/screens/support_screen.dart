@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/security.dart';
@@ -121,21 +120,13 @@ class _SupportScreenState extends State<SupportScreen> with SingleTickerProvider
     });
   }
 
-  /// Email support — same mailto guard as Settings' Report a
-  /// Problem: never launch a malformed address, and say so
-  /// honestly when the mail app cannot open.
+  /// Email support — central SafeLinks handles validation + launch.
   Future<void> _emailSupport() async {
     final email = AppConfig.supportEmail.trim().isNotEmpty
         ? AppConfig.supportEmail.trim()
         : SupportService.fallbackSupportEmail;
-    final uri = Uri.parse('mailto:$email?subject=Mizo%20Live%20—%20Support');
-    if (!SafeLinks.isValidMailto(uri.toString())) {
-      if (mounted) showAppSnack(context, 'The support email looks wrong — please tell the admin.');
-      return;
-    }
-    if (!await launchUrl(uri)) {
-      if (mounted) showAppSnack(context, 'Could not open the mail app — the support email is $email.');
-    }
+    final mailto = 'mailto:$email?subject=Mizo%20Live%20—%20Support';
+    await SafeLinks.openSafeLink(context, mailto);
   }
 
   @override

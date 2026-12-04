@@ -12,8 +12,7 @@ import 'txn_history_screen.dart';
 ///
 /// Sellers only — users do NOT post listings. The sellers are the
 /// admin's Official sellers (GET /config -> `market_sellers`) plus
-/// approved user-sellers; DEMO seeds stand in until the backend
-/// serves real ones. A user may apply to become a Coin Seller
+/// approved user-sellers from the backend. A user may apply to become a Coin Seller
 /// from Level 10 (Boss: minimum level ten); the application stays
 /// pending until the admin approves. Badges: Official / New / Old.
 /// Chat with a seller and real trading need the backend — the
@@ -75,8 +74,8 @@ class _MarketScreenState extends State<MarketScreen> {
       body: AnimatedBuilder(
         animation: s,
         builder: (context, _) {
-          // Admin sellers replace the DEMO seeds when the server
-          // sent any; otherwise the seeds show (labelled DEMO).
+          // Admin sellers from the server; otherwise the user's
+          // own real listings.
           final all = AppConfig.marketSellers.isNotEmpty ? AppConfig.marketSellers : s.marketListings;
           final shown = _badgeFilter == 'All' ? all : all.where((m) => m.badge == _badgeFilter).toList();
           return SingleChildScrollView(
@@ -290,12 +289,6 @@ class _MarketScreenState extends State<MarketScreen> {
                   ],
                 ),
               ),
-              if (m.isDemo)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                  child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                ),
             ],
           ),
           const SizedBox(height: 11),

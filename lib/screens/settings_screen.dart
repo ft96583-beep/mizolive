@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/app_config.dart';
+import '../services/api_service.dart';
 import '../services/localization.dart';
 import '../services/security.dart';
 import '../theme/app_theme.dart';
@@ -104,6 +104,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _infoRow('User ID', s.userId),
                 const Divider(height: 1),
                 _infoRow('Premium status', s.isPremium ? s.premiumPlanName : 'Not active'),
+                const Divider(height: 1),
+                _linkRow('Delete Account', _confirmDeleteAccount),
               ],
             ),
           )),
@@ -128,7 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // go to the admin's Support Queue, plus email.
                 _linkRow('Support', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen()))),
                 const Divider(height: 1),
-                _linkRow(tr('settings.appVersion'), null, trailing: '1.2.0'),
+                _linkRow(tr('settings.appVersion'), null, trailing: '1.2.3'),
               ],
             ),
           )),
@@ -233,22 +235,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Report a Problem (Batch 7, F-17): opens the mail app to the
   /// admin's support address. When the admin has not set one yet
   /// the app says so honestly instead of failing silently.
+  Future<void> _confirmDeleteAccount() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: const Text('This permanently deletes your account, coins and data. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: Text('Delete', style: TextStyle(color: AppColors.rose)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final r = await ApiService.deleteAccount();
+    if (!mounted) return;
+    if (r.isSuccess) {
+      widget.onLogout();
+      return;
+    }
+    showAppSnack(
+      context,
+      r.isUnavailable ? 'Account deletion is not available yet. Please contact support.' : r.message,
+    );
+  }
+
   Future<void> _reportProblem() async {
     final email = AppConfig.supportEmail.trim();
     if (email.isEmpty) {
       showAppSnack(context, 'Support email is set by the admin — it is not set yet.');
       return;
     }
-    final uri = Uri.parse('mailto:$email?subject=Mizo%20Live%20—%20Report%20a%20Problem');
-    // Batch 11: the support address comes from admin config —
-    // never launch a malformed mailto.
-    if (!SafeLinks.isValidMailto(uri.toString())) {
-      showAppSnack(context, 'The support email looks wrong — please tell the admin.');
-      return;
-    }
-    if (!await launchUrl(uri)) {
-      if (mounted) showAppSnack(context, 'Could not open the mail app — the support email is $email.');
-    }
+    final mailto = 'mailto:$email?subject=Mizo%20Live%20—%20Report%20a%20Problem';
+    // Central SafeLinks handles validation + launch + honest errors.
+    await SafeLinks.openSafeLink(context, mailto);
   }
 
   Widget _sectionLabel(String label) {

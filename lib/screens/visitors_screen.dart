@@ -6,8 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
 /// Profile visitors (Batch 3 — VidLive): who visited this profile.
-/// Count + list. DEMO seeds (labelled) until the backend reports
-/// real visits.
+/// Count + list from the backend; empty until real visits exist.
 class VisitorsScreen extends StatelessWidget {
   const VisitorsScreen({super.key});
 
@@ -42,7 +41,7 @@ class VisitorsScreen extends StatelessWidget {
                         children: [
                           Text('${s.visitorCount} people visited your profile', style: ts(15, FontWeight.w900, AppColors.textPrimary)),
                           const SizedBox(height: 2),
-                          Text('Demo visitors are shown until the backend reports real visits.', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
+                          Text('Real profile visits from the server.', style: ts(12, FontWeight.w600, AppColors.textMuted, height: 1.35)),
                         ],
                       ),
                     ),
@@ -77,6 +76,13 @@ class VisitorsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               const FadeSlideIn(index: 1, child: SectionHeader(title: 'Recent visitors')),
             const SizedBox(height: 10),
+            if (s.visitors.isEmpty)
+              const EmptyStateView(
+                icon: Icons.visibility_outlined,
+                title: 'No visitors yet',
+                subtitle: 'When people visit your profile, they will appear here.',
+              )
+            else
             SurfaceCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Column(
@@ -103,12 +109,6 @@ class VisitorsScreen extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (s.visitors[i].isDemo)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                              child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                            ),
                           const SizedBox(width: 8),
                           Text(s.visitors[i].visitedLabel, style: ts(11, FontWeight.w700, AppColors.textMuted)),
                         ],

@@ -174,7 +174,6 @@ class PostService extends ChangeNotifier {
   static final PostService instance = PostService._();
 
   static const _kPosts = 'pl_local_posts';
-  static const _kSeeded = 'pl_posts_seeded';
 
   final List<LocalPost> _posts = [];
   bool _loaded = false;
@@ -189,7 +188,7 @@ class PostService extends ChangeNotifier {
   }
 
   /// Feed entry point: server feed when the backend is connected,
-  /// local posts (+ one-time DEMO seeds) otherwise.
+  /// the user's own local posts otherwise.
   Future<void> loadFeed() async {
     if (ApiConfig.isConfigured) {
       final r = await ApiService.getPosts();
@@ -204,6 +203,20 @@ class PostService extends ChangeNotifier {
       return;
     }
     await load();
+  }
+
+  /// Logout: drop this account's cached posts so the next account
+  /// never sees them (and force a fresh load for the next login).
+  Future<void> clearForLogout() async {
+    _posts.clear();
+    _loaded = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kPosts);
+    } catch (_) {
+      // Best effort: in-memory state is already cleared.
+    }
+    notifyListeners();
   }
 
   Future<void> load() async {
@@ -222,68 +235,13 @@ class PostService extends ChangeNotifier {
           // One corrupt entry must not drop the rest.
         }
       }
-      // First launch: three clearly-labelled DEMO posts so the
-      // feed is reviewable before anyone posts. Their counts are
-      // sample data — the card says DEMO.
-      if (_posts.isEmpty && !(prefs.getBool(_kSeeded) ?? false)) {
-        _posts.addAll(_seedPosts());
-        await prefs.setBool(_kSeeded, true);
-        await _persist();
-      }
+      _posts.removeWhere((p) => p.isSeed);
       _posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       notifyListeners();
     } catch (_) {
       // Posts are best-effort device data; a storage hiccup must
       // never break the screen.
     }
-  }
-
-  static List<LocalPost> _seedPosts() {
-    final now = DateTime.now();
-    return [
-      LocalPost(
-        id: 'seed-1',
-        authorId: 'seed-ayesha',
-        authorName: 'Ayesha Khan',
-        authorHandle: '@ayesha',
-        path: '',
-        isVideo: false,
-        caption: 'Evening vibes — new song cover coming tonight! What should I sing first?',
-        createdAt: now.subtract(const Duration(hours: 2)),
-        isSeed: true,
-        likesCount: 128,
-        commentsCount: 12,
-        sharesCount: 9,
-      ),
-      LocalPost(
-        id: 'seed-2',
-        authorId: 'seed-bilal',
-        authorName: 'Bilal Ahmed',
-        authorHandle: '@bilal',
-        path: '',
-        isVideo: true,
-        caption: 'My first week on Mizo Live — thank you for 500 followers!',
-        createdAt: now.subtract(const Duration(hours: 7)),
-        isSeed: true,
-        likesCount: 342,
-        commentsCount: 41,
-        sharesCount: 23,
-      ),
-      LocalPost(
-        id: 'seed-3',
-        authorId: 'seed-sara',
-        authorName: 'Sara Malik',
-        authorHandle: '@sara',
-        path: '',
-        isVideo: false,
-        caption: 'Behind the scenes of my audio room. See you at 9 tonight!',
-        createdAt: now.subtract(const Duration(days: 1, hours: 3)),
-        isSeed: true,
-        likesCount: 87,
-        commentsCount: 8,
-        sharesCount: 4,
-      ),
-    ];
   }
 
   /// Creates a post. Server-connected: the media is uploaded to

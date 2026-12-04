@@ -229,6 +229,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet>
       return;
     }
     if (r.isError || r.data == null) {
+      if (!mounted) return;
       setState(() {
         _phase = _Phase.failed;
         _errorText = r.message;
@@ -237,7 +238,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet>
     }
     _orderId = '${r.data!['orderId'] ?? ''}';
     _paymentUrl = '${r.data!['paymentUrl'] ?? ''}';
-    setState(() => _phase = _Phase.handoff);
+    if (mounted) setState(() => _phase = _Phase.handoff);
   }
 
   Future<void> _openGateway() async {

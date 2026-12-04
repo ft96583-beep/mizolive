@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../data/app_config.dart';
 import '../data/catalog.dart';
 import '../state/app_state.dart';
+import '../services/api_service.dart';
 import 'common.dart';
 import 'remote_media.dart';
 
@@ -41,8 +42,13 @@ class GiftArtwork extends StatelessWidget {
           boxShadow: [BoxShadow(color: gift.colors.first.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3))],
         ),
         alignment: Alignment.center,
+        // Animated gift art (WebP) shows FULL square art, never
+        // an oval crop that cuts the animation's edges.
         child: gift.imageUrl != null
-            ? ClipOval(child: RemoteMedia(url: gift.imageUrl!, size: inner, borderRadius: inner / 2))
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(inner * 0.28),
+                child: RemoteMedia(url: gift.imageUrl!, size: inner, borderRadius: inner * 0.28),
+              )
             : Icon(gift.icon, color: Colors.white, size: inner * 0.52),
       ),
     );
@@ -77,6 +83,18 @@ class _GiftSheetState extends State<GiftSheet> {
   int _qty = 1;
   static const _qtyOptions = [1, 5, 10, 99];
   bool _precached = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The coins chip + affordability check must use the SERVER
+    // balance, not a stale local number — refresh on open.
+    unawaited(
+      ApiService.getWallet().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -188,9 +206,9 @@ class _GiftSheetState extends State<GiftSheet> {
             ),
             const SizedBox(height: 6),
             SizedBox(
-              height: 296,
+              height: 320,
               child: GridView.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.72),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.68),
                 itemCount: gifts.length,
                 itemBuilder: (context, i) {
                   final g = gifts[i];
@@ -216,7 +234,7 @@ class _GiftSheetState extends State<GiftSheet> {
                           // the artwork stays a fixed 42×42, so the
                           // tile never jumps. Selection shows only
                           // through the border + background.
-                          GiftArtwork(gift: g, size: 42),
+                          GiftArtwork(gift: g, size: 52),
                           const SizedBox(height: 6),
                           Text(g.name, style: ts(11, FontWeight.w700, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 2),

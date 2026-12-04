@@ -70,11 +70,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void _showCreateGroupSheet() {
     final nameCtrl = TextEditingController();
     final searchCtrl = TextEditingController();
-    // Suggestion sources: demo seed users + accepted chat peers.
+    // Suggestion source: accepted chat peers only.
     final candidates = <(String, String)>[
-      ('Ayesha Khan', '@ayesha'),
-      ('Bilal Ahmed', '@bilal'),
-      ('Sara Malik', '@sara'),
       for (final r in AppState.instance.chatRequests)
         if (r.status == ChatRequestStatus.accepted) (r.peerName, r.peerUsername),
     ];
@@ -157,7 +154,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      // Dispose after the sheet's exit animation so the TextFields
+      // never touch a disposed controller.
+      Future<void>.delayed(const Duration(milliseconds: 500), () {
+        nameCtrl.dispose();
+        searchCtrl.dispose();
+      });
+    });
   }
 
   /// Accepted chat requests are real conversations (Fix 4 — the
@@ -429,14 +433,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       Row(
                                         children: [
                                           Flexible(child: Text(r.peerName, style: ts(14, FontWeight.w800, AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                                          if (r.isDemo) ...[
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                              decoration: BoxDecoration(color: AppColors.surfaceAlt, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(7)),
-                                              child: Text('DEMO', style: ts(9, FontWeight.w900, AppColors.textMuted, spacing: 0.6)),
-                                            ),
-                                          ],
                                         ],
                                       ),
                                       Text(r.peerUsername, style: ts(11.5, FontWeight.w600, AppColors.textMuted)),

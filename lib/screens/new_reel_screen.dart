@@ -214,13 +214,23 @@ class _NewReelScreenState extends State<NewReelScreen> {
       final stored = path.startsWith('/tmp') || path.contains('cache')
           ? await LocalFiles.copyToAppDir(File(path), LocalFiles.postFileName(isVideo: _isVideo))
           : path;
-      await PostService.instance.addPost(
+      // Server-connected: PostService uploads to POST /posts
+      // (with allow_comments / is_private) and reports false when
+      // the server refuses — nothing is saved locally then.
+      final ok = await PostService.instance.addPost(
         path: stored,
         isVideo: _isVideo,
         caption: _finalCaption,
         allowComments: _allowComments,
         isPrivate: _isPrivate,
       );
+      if (!ok) {
+        if (mounted) {
+          setState(() => _posting = false);
+          showAppSnack(context, 'Could not post. Please try again.');
+        }
+        return;
+      }
       if (_autoSave) {
         // Keep a copy in the app's gallery folder (the app has no
         // MediaStore plugin — the copy is the saved version).
