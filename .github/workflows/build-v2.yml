@@ -1,0 +1,73 @@
+name: Build MIZO LIVE APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze source
+        run: flutter analyze
+      - name: Run automated tests
+        run: flutter test --reporter expanded
+      - name: Release keystore (from GitHub secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are required. Refusing to create a debug-signed release APK."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/mizolive-release.keystore
+          if ! keytool -list -keystore android/app/mizolive-release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Provided release keystore or alias is invalid."
+            exit 1
+          fi
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=mizolive-release.keystore"
+          } > android/key.properties
+      - name: Read app version
+        id: ver
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Build APKs (obfuscated, split per ABI)
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+      - name: Generate APK SHA-256 checksums
+        run: |
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            sha256sum "$apk" > "$apk.sha256"
+          done
+      - name: Upload symbols (private artifact, for crash decoding)
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-symbols
+          path: build/symbols
+          retention-days: 30
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}-run${{ github.run_number }}
+          name: MIZO LIVE ${{ steps.ver.outputs.version }} (build ${{ github.run_number }})
+          files: |
+            build/app/outputs/flutter-apk/*.apk
+            build/app/outputs/flutter-apk/*.apk.sha256
