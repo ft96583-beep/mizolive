@@ -28,13 +28,16 @@ import 'security.dart';
 class ApiConfig {
   ApiConfig._();
 
-  /// Backend base URL (2026-12-04): live domain
-  /// https://mizolive.store.
-  /// The front controller strips an optional /v1 prefix, so the
-  /// root host is the correct base here; all API paths below are
-  /// appended as-is. Every app page uses this one base URL.
+  /// Backend base URL (2026-12-05, Build 12 fix): live API root.
+  /// The API lives under /v1/* (index.php routes /v1/* to api/;
+  /// bare paths do NOT reach the API — /config is even 403'd by
+  /// .htaccess, which protects the config/ directory). The old
+  /// base 'https://mizolive.store' (with a comment claiming the
+/// front controller strips /v1) made EVERY app call fail live,
+/// so no server config ever loaded and the Google button never
+/// appeared. All API paths below are appended as-is to this base.
   static const String baseUrl =
-      'https://mizolive.store';
+      'https://mizolive.store/v1';
 
   /// Optional bearer/API key the backend may require.
   static const String apiKey = '';
