@@ -328,8 +328,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ],
                     const SizedBox(height: 18),
                     GradientButton(label: 'Create account', icon: Icons.arrow_forward_rounded, loading: _sending, onTap: _sending ? null : _submit),
-                    const SizedBox(height: 10),
-                    Pressable(onTap: _sending ? null : _registerGoogle, child: Container(height: 48, decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.g_mobiledata, size: 20, color: AppColors.textPrimary), const SizedBox(width: 7), Text('Continue with Google', style: ts(13.5, FontWeight.w700, AppColors.textPrimary))]))),
+                    // Google button only when the admin enabled it
+                    // (web client ID from /v1/config at runtime).
+                    if (AppConfig.googleLoginEnabled && AppConfig.googleWebClientId.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Pressable(onTap: _sending ? null : _registerGoogle, child: Container(height: 48, decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.g_mobiledata, size: 20, color: AppColors.textPrimary), const SizedBox(width: 7), Text('Continue with Google', style: ts(13.5, FontWeight.w700, AppColors.textPrimary))]))),
+                    ],
                     const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,

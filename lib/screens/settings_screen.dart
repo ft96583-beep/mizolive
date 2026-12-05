@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../data/app_config.dart';
 import '../services/api_service.dart';
 import '../services/localization.dart';
@@ -251,7 +252,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final r = await ApiService.deleteAccount();
+    // API integration A5 (B6): the backend needs proof — the current
+    // password, or a fresh Google sign-in for Google-created accounts
+    // (their password is a random hash nobody knows).
+    final proof = await showDialog<_DeleteProof>(
+      context: context,
+      builder: (dctx) {
+        final pw = TextEditingController();
+        return AlertDialog(
+          title: const Text("Confirm it's you"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pw,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Current password',
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Signed up with Google instead? Verify with Google below — no password needed.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final token = await _googleIdTokenForDelete();
+                if (!dctx.mounted) return;
+                if (token != null) {
+                  Navigator.of(dctx).pop(_DeleteProof.google(token));
+                }
+              },
+              child: const Text('Verify with Google'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dctx).pop(_DeleteProof.password(pw.text)),
+              child: Text('Delete', style: TextStyle(color: AppColors.rose)),
+            ),
+          ],
+        );
+      },
+    );
+    if (proof == null || !mounted) return;
+    final r = proof.isGoogle
+        ? await ApiService.deleteAccount(googleIdToken: proof.value)
+        : await ApiService.deleteAccount(password: proof.value);
     if (!mounted) return;
     if (r.isSuccess) {
       widget.onLogout();
@@ -261,6 +314,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context,
       r.isUnavailable ? 'Account deletion is not available yet. Please contact support.' : r.message,
     );
+  }
+
+  /// Fresh Google ID token for the delete re-auth (same pattern as
+  /// the login screen). Returns null when the user cancels or the
+  /// token is unavailable.
+  Future<String?> _googleIdTokenForDelete() async {
+    if (AppConfig.googleWebClientId.isEmpty) {
+      if (mounted) {
+        showAppSnack(context, 'Google sign-in is not configured yet.');
+      }
+      return null;
+    }
+    try {
+      final google = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: AppConfig.googleWebClientId,
+      );
+      final account = await google.signIn();
+      if (account == null) return null;
+      final auth = await account.authentication;
+      final token = auth.idToken;
+      return (token == null || token.isEmpty) ? null : token;
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(context, 'Google verification failed. Please try again.');
+      }
+      return null;
+    }
   }
 
   Future<void> _reportProblem() async {
@@ -346,4 +427,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+/// API integration A5: proof for account deletion — either the
+/// current password or a fresh Google ID token.
+class _DeleteProof {
+  final bool isGoogle;
+  final String value;
+  const _DeleteProof.password(this.value) : isGoogle = false;
+  const _DeleteProof.google(this.value) : isGoogle = true;
 }
