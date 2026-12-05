@@ -5,7 +5,6 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'services/local_files.dart';
 import 'widgets/common.dart';
 import 'data/app_config.dart';
@@ -128,14 +127,14 @@ enum _Stage { splash, auth, profileSetup, onboarding, home, maintenance }
 class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
   _Stage _stage = _Stage.splash;
 
-  /// Agency + payout wiring (2026-11-29): the running app's
-  /// version (pubspec 1.2.1+4; Settings shows '1.2.1'). The
-  /// admin's min_app_version / apk_version are compared against
-  /// this — keep it in sync with pubspec.yaml on release.
-  static const _appVersion = '1.2.3';
-
   /// Startup-enforcement dialogs, once per app run.
   bool _startupChecksDone = false;
+
+  /// Forced-update dialog: once per app run (a second signal while
+  /// the popup is already up is ignored). The running version is
+  /// ApiService.appVersion — the single source of truth, compared
+  /// against the admin's min_app_version from /config.
+  bool _forceDialogShowing = false;
 
   /// FCM push tap (§11): a room id / notifications request that
   /// arrived before the home stage existed (terminated launch).
@@ -182,6 +181,10 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     // account blocked signs the user out at once + popup.
     ApiService.onAccountBlocked = _handleAccountBlocked;
     ApiService.onSessionExpired = _handleSessionExpired;
+    // Forced update: the server gate (HTTP 426 / error_code
+    // 'app_update_required') refused this build — show the same
+    // non-dismissible update dialog as the startup check.
+    ApiService.onUpdateRequired = _handleUpdateRequired;
     // Batch 12 — config auto-sync: internet wapas aate hi /config
     // dobara fetch ho (logo, banners, prices, gifts, payment
     // methods foran update hon — restart/update nahi chahiye).
@@ -219,17 +222,54 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
     return 0;
   }
 
-  static String _apkSizeLabel(int bytes) {
-    if (bytes <= 0) return '';
-    if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    return '$bytes B';
+  /// The non-dismissible force-update dialog: no 'Later', no
+  /// backdrop dismiss, one button — 'Update now' — that opens the
+  /// update URL through the central allowlist (SafeLinks). Shown
+  /// from the startup check, the resume re-check and the server
+  /// gate (426). The dialog never pops on its own: an old build
+  /// cannot be used again until it is updated.
+  Future<void> _showForceUpdateDialog(String minVersion) async {
+    if (_forceDialogShowing || !mounted) return;
+    _forceDialogShowing = true;
+    final url = AppConfig.forceUpdateUrl.isNotEmpty
+        ? AppConfig.forceUpdateUrl
+        : AppConfig.apkUrl;
+    final navContext = MizoLiveApp.navigatorKey.currentContext;
+    final ctx = navContext ?? context;
+    await showDialog<void>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Update required', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        content: Text(
+          minVersion.isNotEmpty
+              ? 'Mizo Live $minVersion is required to keep using the app. Please update to continue.'
+              : 'A newer Mizo Live is required to keep using the app. Please update to continue.',
+          style: const TextStyle(fontSize: 14, height: 1.5),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () async {
+              if (url.isNotEmpty) {
+                // Always go through the central allowlist (SafeLinks).
+                await SafeLinks.openSafeLink(ctx, url);
+              }
+            },
+            child: const Text('Update now'),
+          ),
+        ],
+      ),
+    );
+    _forceDialogShowing = false;
   }
 
   /// Startup enforcement, once per cold start, from the config
-  /// main() already fetched: maintenance closes the app, a
-  /// min_app_version above the running version forces an
-  /// update, and a newer apk_version shows a dismissible notice.
+  /// main() already fetched: maintenance closes the app, and a
+  /// min_app_version above the running version forces an update.
+  /// There is NO dismissible update notice any more — every newer
+  /// version is forced through min_app_version, so 'Later' cannot
+  /// exist anywhere in the app.
   Future<void> _enforceStartupConfig() async {
     if (_startupChecksDone || !mounted) return;
     _startupChecksDone = true;
@@ -238,67 +278,59 @@ class _MizoLiveAppState extends State<MizoLiveApp> with WidgetsBindingObserver {
       return;
     }
     final minVersion = AppConfig.minAppVersion;
-    if (minVersion.isNotEmpty && _compareVersions(_appVersion, minVersion) < 0) {
-      final url = AppConfig.forceUpdateUrl.isNotEmpty ? AppConfig.forceUpdateUrl : AppConfig.apkUrl;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('Update required', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          content: Text(
-            'Mizo Live $minVersion is required to keep using the app. Please update to continue.',
-            style: const TextStyle(fontSize: 14, height: 1.5),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () async {
-                if (url.isNotEmpty) {
-                  // Always go through the central allowlist (SafeLinks).
-                  await SafeLinks.openSafeLink(context, url);
-                }
-              },
-              child: const Text('Update now'),
-            ),
-          ],
-        ),
-      );
+    if (minVersion.isNotEmpty && _compareVersions(ApiService.appVersion, minVersion) < 0) {
+      await _showForceUpdateDialog(minVersion);
       return;
     }
-    final prefs = await SharedPreferences.getInstance();
-    final apkVersion = AppConfig.apkVersion;
-    if (apkVersion.isNotEmpty && _compareVersions(_appVersion, apkVersion) < 0) {
-      final key = 'mizo_update_notice_$apkVersion';
-      if (!(prefs.getBool(key) ?? false)) {
-        await prefs.setBool(key, true);
-        if (!mounted) return;
-        final size = _apkSizeLabel(AppConfig.apkSizeBytes);
-        await showDialog<void>(
-          context: context,
-          builder: (dctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text('Update available — v$apkVersion', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            content: Text(
-              'A newer Mizo Live is available${size.isEmpty ? '' : ' ($size)'} with the latest fixes. You can keep using this version for now.',
-              style: const TextStyle(fontSize: 14, height: 1.5),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Later')),
-              FilledButton(
-                onPressed: () async {
-                  Navigator.of(dctx).pop();
-                  final url = AppConfig.apkUrl;
-                  if (url.isNotEmpty) {
-                    // Always go through the central allowlist (SafeLinks).
-                    await SafeLinks.openSafeLink(context, url);
-                  }
-                },
-                child: const Text('Download'),
-              ),
-            ],
-          ),
-        );
-      }
+  }
+
+  /// Resume re-check: the admin may have forced a new version while
+  /// this old build sat in the background. Re-fetch /config on
+  /// every foreground return and block at once — no restart needed.
+  /// Maintenance flips the stage; a forced version shows the same
+  /// non-dismissible dialog as the startup check.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_recheckForceUpdate());
+    }
+  }
+
+  Future<void> _recheckForceUpdate() async {
+    if (!mounted || _forceDialogShowing) return;
+    final config = await ApiService.getAppConfig();
+    if (config.isSuccess && config.data != null) {
+      AppConfig.applyFromJson(config.data!);
+    }
+    if (!mounted || _forceDialogShowing) return;
+    if (AppConfig.maintenanceMode) {
+      if (_stage != _Stage.maintenance) setState(() => _stage = _Stage.maintenance);
+      return;
+    }
+    final minVersion = AppConfig.minAppVersion;
+    if (minVersion.isNotEmpty &&
+        _compareVersions(ApiService.appVersion, minVersion) < 0) {
+      await _showForceUpdateDialog(minVersion);
+    }
+  }
+
+  /// Server gate (HTTP 426 / error_code 'app_update_required'): an
+  /// API call was refused because this build is below the admin's
+  /// min_app_version. Re-fetch /config for the fresh min, then
+  /// block with the same non-dismissible dialog. When /config gives
+  /// no min (stale cache), still block — the gate already refused
+  /// this build, so the version is too old whatever the cache says.
+  Future<void> _handleUpdateRequired() async {
+    if (_forceDialogShowing) return;
+    final config = await ApiService.getAppConfig();
+    if (config.isSuccess && config.data != null) {
+      AppConfig.applyFromJson(config.data!);
+    }
+    if (!mounted || _forceDialogShowing) return;
+    final minVersion = AppConfig.minAppVersion;
+    if (minVersion.isEmpty ||
+        _compareVersions(ApiService.appVersion, minVersion) < 0) {
+      await _showForceUpdateDialog(minVersion);
     }
   }
 

@@ -76,6 +76,40 @@ class _ChatScreenState extends State<ChatScreen> {
     if (r != null && r.status == ChatRequestStatus.pending) {
       _msgs.add(_Msg(r.message, mine: r.outgoing));
     }
+    // API integration A13: load the server thread (fresh installs
+    // used to see an empty conversation).
+    _loadServerHistory();
+  }
+
+  /// Load server history (GET /chats/:id/messages). The server is
+  /// the source of truth for text; local voice clips stay (voice is
+  /// device-local — the server never receives them). Server voice
+  /// messages render as a text row: their voice_url is remote, but
+  /// the player only plays local files.
+  Future<void> _loadServerHistory() async {
+    if (!ApiConfig.isConfigured) return;
+    final r = await ApiService.getChatMessages(widget.peer.id);
+    if (!mounted || !r.isSuccess) return;
+    final myId = AppState.instance.userId;
+    final server = r.data!.reversed.map((m) {
+      final isVoice = m['is_voice'] == true || m['is_voice'] == 1;
+      final text = '${m['text'] ?? ''}';
+      if (isVoice) return _Msg(text.isNotEmpty ? text : '[Voice message]');
+      return _Msg(text, mine: '${m['from_id'] ?? ''}' == myId);
+    }).toList();
+    setState(() {
+      final localVoice = _msgs.where((m) => m.isVoice).toList();
+      _msgs
+        ..clear()
+        ..addAll(server)
+        ..addAll(localVoice);
+      // Keep the pending-request row at the end if it was there.
+      final req = _request;
+      if (req != null && req.status == ChatRequestStatus.pending) {
+        _msgs.add(_Msg(req.message, mine: req.outgoing));
+      }
+    });
+    _scrollDown();
   }
 
   /// The composer is locked while a request waits or was declined;

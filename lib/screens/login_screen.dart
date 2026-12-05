@@ -267,18 +267,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 18),
                         GradientButton(label: tr('auth.login'), icon: Icons.login_rounded, loading: _sending, onTap: _sending ? null : _loginPassword),
                         const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            const Expanded(child: Divider()),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              child: Text('or continue with', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
-                            ),
-                            const Expanded(child: Divider()),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        _socialButton('Google', Icons.g_mobiledata, _loginGoogle),
+                        // Google button only when the admin enabled it
+                        // (web client ID from /v1/config at runtime).
+                        if (AppConfig.googleLoginEnabled && AppConfig.googleWebClientId.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              const Expanded(child: Divider()),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text('or continue with', style: ts(11.5, FontWeight.w600, AppColors.textMuted)),
+                              ),
+                              const Expanded(child: Divider()),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          _socialButton('Google', Icons.g_mobiledata, _loginGoogle),
+                        ],
                       ],
                     ),
                   ),

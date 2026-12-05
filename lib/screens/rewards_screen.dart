@@ -34,8 +34,18 @@ class RewardsScreen extends StatelessWidget {
       return;
     }
     // Server granted the reward and returned the new balance.
+    // API integration A6 (B7): the backend returns {coins: <reward>,
+    // balance_coins: <new balance>} — applying `coins` as the balance
+    // used to corrupt the displayed wallet. Use balance_coins when
+    // present; otherwise refresh the wallet from the server.
     final d = r.data ?? const {};
-    if (d['coins'] is num) AppState.instance.applyServerWallet(coins: (d['coins'] as num).toInt());
+    if (d['balance_coins'] is num) {
+      AppState.instance.applyServerWallet(
+        coins: (d['balance_coins'] as num).toInt(),
+      );
+    } else {
+      await ApiService.refreshWallet();
+    }
     showAppSnack(context, 'Check-in reward added to your wallet.');
   }
 

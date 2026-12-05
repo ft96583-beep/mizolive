@@ -236,8 +236,25 @@ class _CheckoutSheetState extends State<_CheckoutSheet>
       });
       return;
     }
-    _orderId = '${r.data!['orderId'] ?? ''}';
-    _paymentUrl = '${r.data!['paymentUrl'] ?? ''}';
+    // API integration A3 (B2): the backend answers snake_case
+    // {order_id, payment_url, gateway_url} — the old camelCase read
+    // (orderId/paymentUrl) was always '' so the gateway page never
+    // opened. No gateway merchant keys are configured yet, so the
+    // backend honestly returns a null payment_url — treat an empty
+    // URL as a failed phase with an honest message instead of
+    // stalling on "checking payment status".
+    _orderId = '${r.data!['order_id'] ?? ''}';
+    _paymentUrl = '${r.data!['payment_url'] ?? r.data!['gateway_url'] ?? ''}';
+    if (_paymentUrl!.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _phase = _Phase.failed;
+          _errorText =
+              'Online payment is not connected yet — please use manual top-up (JazzCash / Easypaisa) instead.';
+        });
+      }
+      return;
+    }
     if (mounted) setState(() => _phase = _Phase.handoff);
   }
 
