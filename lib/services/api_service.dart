@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -11,6 +12,7 @@ import '../data/chat_request.dart';
 import '../data/live_goal.dart';
 import '../state/app_state.dart';
 import 'certificate_pinning.dart';
+import 'secure_store.dart';
 import 'security.dart';
 
 /// ============================================================
@@ -216,6 +218,13 @@ typedef ApiTestTransport = Future<ApiResult<dynamic>?> Function(
 class ApiService {
   ApiService._();
 
+  /// The running app's version (pubspec 1.2.3+6; Settings shows
+  /// '1.2.3'). Sent as X-App-Version on every call so the server
+  /// gate (AppVersionGate) can reject builds below the admin's
+  /// min_app_version. main.dart compares this same value against
+  /// /config — keep it in sync with pubspec.yaml on release.
+  static const String appVersion = '1.2.3';
+
   /// Set when a password login is refused because the account
   /// is unverified: the email/phone the OTP code goes to. The
   /// login screen reads (and clears) it to open OTP verification.
@@ -241,6 +250,23 @@ class ApiService {
   /// (token expired / revoked). main.dart signs the user out and
   /// shows the login screen.
   static void Function()? onSessionExpired;
+
+  /// Called when the server refuses this build (HTTP 426, or a
+  /// payload with error_code 'app_update_required'): the running
+  /// version is below the admin's min_app_version. main.dart
+  /// shows the non-dismissible force-update dialog.
+  static void Function()? onUpdateRequired;
+
+  /// Fire [onUpdateRequired] when a backend payload carries the
+  /// force-update error code. Called from the real transport AND
+  /// the test-transport short-circuit, so widget tests can drive
+  /// it with a fake 426 payload.
+  static void _reportUpdateRequiredIfAny(Object? payload) {
+    if (payload is Map<String, dynamic> &&
+        payload['error_code'] == 'app_update_required') {
+      onUpdateRequired?.call();
+    }
+  }
 
   /// True when a decoded server payload marks the account blocked.
   /// Accepts `status` / `account_status` == 'blocked' (or
@@ -287,8 +313,17 @@ class ApiService {
 
   static Future<void> signOut() async {
     _sessionGeneration++;
+    // API integration A12: tell the server to revoke this token
+    // (H20) before dropping it locally — best-effort; a failed
+    // logout must never block the local sign-out.
+    final token = _sessionToken;
     _sessionToken = null;
     await _tokenStore.clear();
+    if (token != null && token.isNotEmpty && ApiConfig.isConfigured) {
+      try {
+        await _request('POST', '/auth/logout');
+      } catch (_) {}
+    }
   }
 
   // ---------------------------------------------------------------
@@ -328,9 +363,41 @@ class ApiService {
   /// the keystore is briefly busy; the memory token still works
   /// for this session.
   static void _setToken(String token) {
+    // API integration A9 (M2): an empty token must never replace a
+    // live session — the honeypot 201 path used to clear it.
+    if (token.isEmpty) return;
     if (token != _sessionToken) _sessionGeneration++;
     _sessionToken = token;
     unawaited(_tokenStore.save(token));
+  }
+
+  // ---------------------------------------------------------------
+  // API integration A1/A2 — request identity.
+  // [_newUuid] builds a RFC 4122 v4 UUID from Random.secure (no
+  // uuid package in pubspec). [_deviceId] is a stable per-install
+  // id in secure storage, sent as X-Device-Id on every call and as
+  // device_id in auth bodies so the server can bind sessions.
+  // ---------------------------------------------------------------
+  static String _newUuid() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40; // version 4
+    b[8] = (b[8] & 0x3f) | 0x80; // variant 10xx
+    final h = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+  }
+
+  static String? _deviceIdCache;
+
+  static Future<String> _deviceId() async {
+    if (_deviceIdCache != null) return _deviceIdCache!;
+    var id = await SecureLocalStore.read('mizolive_device_id');
+    if (id == null || id.isEmpty) {
+      id = _newUuid();
+      await SecureLocalStore.write('mizolive_device_id', id);
+    }
+    _deviceIdCache = id;
+    return id;
   }
 
   /// Batch 11 — the backend address must be HTTPS. A plain-http
@@ -395,7 +462,10 @@ class ApiService {
     final test = testTransport;
     if (test != null) {
       final fake = await test(method, path, body: body, money: money);
-      if (fake != null) return fake;
+      if (fake != null) {
+        _reportUpdateRequiredIfAny(fake.data);
+        return fake;
+      }
     }
     if (!ApiConfig.isConfigured)
       return ApiResult.unavailable('Backend is not connected yet.');
@@ -415,6 +485,15 @@ class ApiService {
       };
       req.headers.contentType = ContentType.json;
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      // Forced-update gate: the server rejects authenticated calls
+      // from builds below min_app_version (HTTP 426).
+      req.headers.set('X-App-Version', appVersion);
+      // API integration A2: stable per-install device id.
+      req.headers.set('X-Device-Id', await _deviceId());
+      // API integration A1 (B8): a fresh UUID v4 per money call —
+      // the server replays a completed key for 24 h instead of
+      // charging twice (double-tap / network retry).
+      if (money) req.headers.set('Idempotency-Key', _newUuid());
       if (ApiConfig.apiKey.isNotEmpty)
         req.headers.set('X-Api-Key', ApiConfig.apiKey);
       if (_sessionToken != null)
@@ -436,6 +515,9 @@ class ApiService {
       if (res.statusCode == 401 && _sessionToken != null && !path.startsWith('/auth/')) {
         onSessionExpired?.call();
       }
+      // Server gate: this build is below min_app_version — even
+      // with an empty body, the version is too old to continue.
+      if (res.statusCode == 426) onUpdateRequired?.call();
       final httpOk = res.statusCode >= 200 && res.statusCode < 300;
       if (text.isEmpty) {
         return httpOk
@@ -444,6 +526,7 @@ class ApiService {
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
+        _reportUpdateRequiredIfAny(decoded);
         // A body-level `ok:true` must never override an HTTP failure.
         if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
         if (httpOk && decoded['ok'] == true) return ApiResult.success(decoded['data']);
@@ -502,7 +585,10 @@ class ApiService {
     final test = testTransport;
     if (test != null) {
       final fake = await test('MULTIPART', path, body: fields, money: money);
-      if (fake != null) return fake;
+      if (fake != null) {
+        _reportUpdateRequiredIfAny(fake.data);
+        return fake;
+      }
     }
     if (!ApiConfig.isConfigured)
       return ApiResult.unavailable('Backend is not connected yet.');
@@ -522,6 +608,13 @@ class ApiService {
         'multipart/form-data; boundary=$boundary',
       );
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      // Forced-update gate: the server rejects authenticated calls
+      // from builds below min_app_version (HTTP 426).
+      req.headers.set('X-App-Version', appVersion);
+      // API integration A2: stable per-install device id.
+      req.headers.set('X-Device-Id', await _deviceId());
+      // API integration A1 (B8): fresh UUID v4 per money call.
+      if (money) req.headers.set('Idempotency-Key', _newUuid());
       if (ApiConfig.apiKey.isNotEmpty)
         req.headers.set('X-Api-Key', ApiConfig.apiKey);
       if (_sessionToken != null)
@@ -562,11 +655,15 @@ class ApiService {
       if (res.statusCode == 401 && _sessionToken != null && !path.startsWith('/auth/')) {
         onSessionExpired?.call();
       }
+      // Server gate: this build is below min_app_version — even
+      // with an empty body, the version is too old to continue.
+      if (res.statusCode == 426) onUpdateRequired?.call();
       if (text.isEmpty) {
         return httpOk ? ApiResult.success(null) : ApiResult.error('Server returned ${res.statusCode}.', res.statusCode);
       }
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic>) {
+        _reportUpdateRequiredIfAny(decoded);
         if (decoded['error_code'] == 'account_blocked') onAccountBlocked?.call();
         if (httpOk && decoded['ok'] == true) return ApiResult.success(decoded['data']);
         return ApiResult.errorWithData('${decoded['error'] ?? decoded['message'] ?? 'Request failed (${res.statusCode}).'}', res.statusCode, decoded);
@@ -625,13 +722,15 @@ class ApiService {
     final r = await _request(
       'POST',
       '/auth/verify-otp',
-      body: {'target': target, 'code': code},
+      body: {'target': target, 'code': code, 'device_id': await _deviceId()},
     );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) _reportBlockedIfAny(data.cast<String, dynamic>());
     final token = data is Map ? '${data['token'] ?? ''}'.trim() : '';
-    if (token.isEmpty) return ApiResult.error('OTP was accepted without an authentication session. Please sign in again.');
+    // API integration A10 (M3): an empty token means no account
+    // was found for this target — say so plainly.
+    if (token.isEmpty) return ApiResult.error('No account found for this number or email. Please register first.');
     _setToken(token);
     return ApiResult.success(true);
   }
@@ -660,7 +759,11 @@ class ApiService {
     final r = await _request(
       'POST',
       '/auth/login',
-      body: {'identifier': identifier.trim(), 'password': password},
+      body: {
+        'identifier': identifier.trim(),
+        'password': password,
+        'device_id': await _deviceId(),
+      },
     );
     if (!r.isSuccess) {
       // Preserve the backend error payload so unverified-account
@@ -683,7 +786,11 @@ class ApiService {
   /// verifies it and returns true when a new account was created.
   static Future<ApiResult<bool>> loginWithGoogle(String idToken) async {
     if (!ApiConfig.isConfigured) return ApiResult.unavailable('Sign-in service is not available yet.');
-    final r = await _request('POST', '/auth/google', body: {'id_token': idToken});
+    final r = await _request(
+      'POST',
+      '/auth/google',
+      body: {'id_token': idToken, 'device_id': await _deviceId()},
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     final data = r.data;
     if (data is Map) {
@@ -723,6 +830,7 @@ class ApiService {
         'username': username,
         if (contactIsPhone) 'phone': contact else 'email': contact,
         'password': password,
+        'device_id': await _deviceId(),
         if (referralCode != null && referralCode.trim().isNotEmpty)
           'referral_code': referralCode.trim(),
       },
@@ -837,6 +945,33 @@ class ApiService {
     if (!ApiConfig.isConfigured)
       return ApiResult.unavailable('Support service is not connected yet.');
     final r = await _request('GET', '/support/tickets/mine');
+    if (!r.isSuccess) return ApiResult.error(r.message);
+    // API integration A4 (B5): the backend returns a map
+    // {items, limit, offset, total}, not a bare list.
+    final d = r.data;
+    if (d is Map) return ApiResult.success(_listOf(d['items']));
+    return ApiResult.success(_listOf(d));
+  }
+
+  // ---------------------------------------------------------------
+  // Chat history — GET /chats/:id/messages (API integration A13).
+  // The app used to send messages but never load server history,
+  // so a fresh install saw an empty thread. Bare list of
+  // mizo_chat_message_json: {id, from_id, to_id, text, is_voice,
+  // voice_url, voice_duration_sec, read_at, created_at} — newest
+  // first, limit 1–50 (default 20).
+  // ---------------------------------------------------------------
+  static Future<ApiResult<List<Map<String, dynamic>>>> getChatMessages(
+    String peerId, {
+    int limit = 20,
+  }) async {
+    if (!ApiConfig.isConfigured) {
+      return ApiResult.unavailable('Messaging service is not connected yet.');
+    }
+    final r = await _request(
+      'GET',
+      '/chats/${Uri.encodeComponent(peerId)}/messages?limit=$limit',
+    );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(_listOf(r.data));
   }
@@ -957,11 +1092,25 @@ class ApiService {
   /// Account deletion (required by Google Play): DELETE /users/me.
   /// The backend must erase or anonymise the account and revoke
   /// its tokens, then answer `{ok:true}`.
-  static Future<ApiResult<dynamic>> deleteAccount() async {
+  /// API integration A5 (B6): the backend requires proof — the
+  /// current password, or a fresh Google ID token for Google-created
+  /// accounts (their password is a random hash nobody knows).
+  static Future<ApiResult<dynamic>> deleteAccount({
+    String? password,
+    String? googleIdToken,
+  }) async {
     if (!ApiConfig.isConfigured) {
       return ApiResult.unavailable('Backend is not connected yet.');
     }
-    return _request('DELETE', '/users/me');
+    return _request(
+      'DELETE',
+      '/users/me',
+      body: {
+        if (password != null && password.isNotEmpty) 'password': password,
+        if (googleIdToken != null && googleIdToken.isNotEmpty)
+          'google_id_token': googleIdToken,
+      },
+    );
   }
 
   /// Report a user: POST /users/:id/report {reason}.
@@ -1001,9 +1150,8 @@ class ApiService {
     final d = (r.data as Map?)?.cast<String, dynamic>() ?? const {};
     // Batch 12 — admin block: server ke `status: 'blocked'` par
     // foran sign-out + popup (callback main.dart mein hai).
-    // NOTE (backend): user_me_json mein `status` field abhi nahi
-    // hai — backend ko aik line add karni hai
-    // (`'status' => $u['status']`) taake ye live chale.
+    // API integration A11 (M7): user_me_json DOES return `status`
+    // (and `google_linked`) — the old "not yet added" note was stale.
     _reportBlockedIfAny(d);
     // Agency + payout wiring (2026-11-29): the /users/me
     // result used to be discarded (main.dart called getMe and
@@ -1026,6 +1174,25 @@ class ApiService {
       AppState.instance.setAgencyHolder(
         holder == '1' || holder.toLowerCase() == 'true',
       );
+    // M6 follow-up (2026-12-05, Boss: proper working): the tick
+    // must show after an admin grant — /users/me returns `verified`
+    // + `verification_plan` (+ `verification_expires_at`), so sync
+    // it here on every profile load. NEVER pass the whole `d` to
+    // _applyVerificationJson: d['status'] is the ACCOUNT status
+    // ('active'/'suspended'/'banned') and `d` has no `plan` key —
+    // passing it would CLEAR the tick. Only an explicit small map
+    // is applied. Ambiguous payloads (verified true but no plan,
+    // or no verified flag at all) leave the local tick alone.
+    final verPlan = d['verification_plan'];
+    if (d['verified'] == true && verPlan is String && verPlan.isNotEmpty) {
+      _applyVerificationJson(<String, dynamic>{
+        'plan': verPlan,
+        'expires_at': d['verification_expires_at'],
+        'granted_by_admin': true,
+      });
+    } else if (d['verified'] == false || verPlan == null) {
+      AppState.instance.applyVerification(plan: null);
+    }
     return ApiResult.success(d);
   }
 
@@ -2035,9 +2202,13 @@ class ApiService {
 
   /// Verification buy (money endpoint, path obfuscated — see
   /// SecureEndpoints) { plan } — blue-tick purchase.
-  /// Demo: payments are NOT live, so this is always
-  /// "unavailable" — a purchase is never faked. Connected: the
-  /// server confirms the payment and returns the active plan.
+  ///
+  /// The server only ever returns `pending_payment` here: the
+  /// order is created and the tick is granted ONLY after the
+  /// admin confirms the manual payment — never from this call.
+  /// The screen then opens the manual payment flow
+  /// (ManualPaymentScreen, kind 'blue-tick') for the TID +
+  /// screenshot proof. Demo (not configured): "unavailable".
   static Future<ApiResult<Map<String, dynamic>>> buyVerification(
     String planId,
   ) async {
@@ -2073,6 +2244,12 @@ class ApiService {
   }
 
   static void _applyVerificationJson(Map<String, dynamic> d) {
+    // M6 (2026-12-05, Boss: Buy wapas lagao): a `pending_payment`
+    // record is NOT a grant — applying it would store a plan with
+    // no expiry. Only a real grant (expiry / admin flag) may set
+    // the tick; the buy flow's tick arrives only after the admin
+    // confirms the manual payment.
+    if (d['status'] == 'pending_payment') return;
     final raw = '${d['plan'] ?? ''}';
     final plan = VerificationPlanKind.values.firstWhere(
       (e) => e.name == raw,
@@ -2155,20 +2332,35 @@ class ApiService {
   }
 
   /// POST /posts/:id/comments { text } -> { comment, comments_count }.
+  /// API integration A7 (M5): a local file path is NOT an image_path
+  /// — the backend accepts only https:// URLs, uploads/... paths,
+  /// or a multipart `image` file. Local picks go multipart.
   static Future<ApiResult<Map<String, dynamic>>> commentPost(
     String postId,
     String text, {
     String? imagePath,
   }) async {
     if (!ApiConfig.isConfigured) return ApiResult.success(const {});
-    final r = await _request(
-      'POST',
-      '/posts/$postId/comments',
-      body: {
-        'text': text,
-        if (imagePath != null && imagePath.isNotEmpty) 'image_path': imagePath,
-      },
-    );
+    final isLocalFile =
+        imagePath != null &&
+        imagePath.isNotEmpty &&
+        !imagePath.startsWith('http') &&
+        !imagePath.startsWith('uploads/');
+    final r = isLocalFile
+        ? await _multipart(
+            '/posts/$postId/comments',
+            {'text': text},
+            {'image': imagePath},
+          )
+        : await _request(
+            'POST',
+            '/posts/$postId/comments',
+            body: {
+              'text': text,
+              if (imagePath != null && imagePath.isNotEmpty)
+                'image_path': imagePath,
+            },
+          );
     if (!r.isSuccess) return ApiResult.error(r.message);
     return ApiResult.success(
       (r.data as Map?)?.cast<String, dynamic>() ?? const {},
@@ -2307,6 +2499,11 @@ class ApiService {
           )
           .toList();
       return ApiResult.success((hosts: hosts, rooms: rooms));
+    }
+    // API integration A8 (M4): the server 400s on q < 2 chars —
+    // short queries return empty results client-side instead.
+    if (query.trim().length < 2) {
+      return ApiResult.success((hosts: <Host>[], rooms: <LiveRoom>[]));
     }
     final r = await _request(
       'GET',
