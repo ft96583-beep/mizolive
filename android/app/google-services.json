@@ -1,26 +1,44 @@
 {
   "project_info": {
-    "project_number": "834901936819",
-    "project_id": "mizo-live",
-    "storage_bucket": "mizo-live.firebasestorage.app"
+    "project_number": "84754529153",
+    "project_id": "best-smm-panel-5a486",
+    "storage_bucket": "best-smm-panel-5a486.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:834901936819:android:a696e6d3e6bf9e1f58bec6",
+        "mobilesdk_app_id": "1:84754529153:android:414ac9e0a57efd36ae8680",
         "android_client_info": {
           "package_name": "com.mizolive.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "84754529153-5psj6cip2h49vcmbt5sj76684p891mch.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mizolive.app",
+            "certificate_hash": "907fa2373f5e2f1966f564c923b9de6bcea1cb67"
+          }
+        },
+        {
+          "client_id": "84754529153-j8urboa70pkon2q9f45rnq9fs15db6gv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyDx2YRjlBp8xqfTeqvp3KsMMOL90je9H-w"
+          "current_key": "AIzaSyBTjB4pQDwA43skYl9E0j3y-Jq3o5-xMbk"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "84754529153-j8urboa70pkon2q9f45rnq9fs15db6gv.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
